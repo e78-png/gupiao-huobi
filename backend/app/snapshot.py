@@ -14,7 +14,7 @@
 
 規則：
 
-* 只抓既有公開端點（mis.twse.com.tw、www.twse.com.tw、Binance、yfinance、RSS、Stocktwits、GDELT）。
+* 只抓既有公開端點（mis.twse.com.tw、www.twse.com.tw、Binance／Kraken／Coinbase／CoinGecko、yfinance、RSS、Stocktwits、GDELT）。
 * 每個來源各自 try/except；抓不到就在 meta.json 記下 status 與原因，
   **不以假資料頂替**，該項目在介面上顯示「尚未提供」與原因。
 * 不含任何本機路徑；輸出目錄由命令列參數指定。
@@ -35,7 +35,7 @@ from . import tutorial as tutorial_mod
 from .config import load_symbols
 from .knowledge import teaching_fields
 from .net import make_client
-from .providers import binance, gdelt
+from .providers import binance, crypto, gdelt
 from .providers import news as news_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse as twse_provider
@@ -132,16 +132,14 @@ async def _fetch_crypto(client, cfg: dict, limit: int) -> tuple[list[dict], dict
         symbol = item.get("symbol")
         if not symbol:
             continue
-        try:
-            bars = await binance.fetch_klines(client, symbol, "1d", 300)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{symbol}: {type(exc).__name__}")
+        bars, source, failures = await crypto.fetch_klines(client, symbol, "1d", 300)
+        if not bars:
+            errors.append(f"{symbol}: " + ("；".join(failures) or "沒有資料"))
             continue
-        if bars:
-            out.append({"symbol": symbol, "bars": bars})
+        out.append({"symbol": symbol, "bars": bars, "source": source})
     if not out:
-        return [], _fail("；".join(errors) or "Binance 沒有回傳資料")
-    return out, _ok(f"{binance.rest_host()}：{len(out)} 檔日線")
+        return [], _fail("；".join(errors) or "加密來源都沒有回傳資料")
+    return out, _ok(f"{out[0].get('source', '加密來源')}：{len(out)} 檔日線")
 
 
 def _tutorial_payload(
@@ -274,12 +272,17 @@ async def run(args: argparse.Namespace) -> int:
         # 加密即時報價（24hr）
         crypto_quotes: list[dict] = []
         try:
-            crypto_quotes = await binance.fetch_24hr(
+            crypto_quotes, quote_source, quote_errors = await crypto.fetch_quotes(
                 client, [row["symbol"] for row in crypto_rows]
             )
-            sources["binance_quote"] = _ok(
-                f"{binance.rest_host()}：{len(crypto_quotes)} 檔 24hr 報價"
-            )
+            if crypto_quotes:
+                sources["binance_quote"] = _ok(
+                    f"{quote_source}：{len(crypto_quotes)} 檔 24hr 報價"
+                )
+            else:
+                sources["binance_quote"] = _fail(
+                    "；".join(quote_errors) or "加密來源都沒有回傳報價"
+                )
         except Exception as exc:  # noqa: BLE001
             sources["binance_quote"] = _fail(f"{type(exc).__name__}: {exc}")
 

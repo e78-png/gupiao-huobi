@@ -1,0 +1,17 @@
+.git
+.github
+.tooling
+site
+data
+.local
+artifacts
+.playwright-mcp
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+*.log
+frontend/node_modules
+frontend/dist
+frontend/dist-pages*
+frontend/public/data

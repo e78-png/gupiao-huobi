@@ -1,13 +1,31 @@
 # 股鰾貨幣 · 投資行情 Web 檢視器
 
 台股（上市）＋美股＋加密貨幣的行情檢視器，外加新聞、Stocktwits 社群情緒與 GDELT 全球事件地圖。
-純本機（127.0.0.1）、Windows 原生執行，不需要 Docker。
+可在本機跑（127.0.0.1）、也可用容器部署到外部常駐平台（Docker／Compose 都備好了）。
 架構依據 `docs/2026-12-11-開源方案調查與架構建議.md` 的「組合 A」，
 2026-12-13 的擴充（美股／新聞／社群／事件地圖）規格見 `docs/2026-12-13-擴充實作規格.md`。
 
-## 網頁版（GitHub Pages）與 PWA
+## 容器部署（常駐後端，可放外部平台）
+
+同一個容器同時提供前端與後端 API，連接埠與資料目錄都用環境變數，
+所以搬到任何常駐平台都不用改程式碼（也不需要任何 API key 或憑證）。
+
+```powershell
+docker build -t gupiao-huobi .
+docker run -d --name gupiao -p 8000:8000 -v gupiao-data:/data gupiao-huobi
+Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
+```
+
+或 `docker compose up -d`。環境變數：`GUP_HOST`／`GUP_PORT`（平台注入 `PORT` 也認得）、
+`GUP_DATA_DIR`、`GUP_DB_PATH`、`GUP_FRONTEND_DIST`、`GUP_CORS_ORIGINS`、`TZ`。
+各平台（Render／Railway／Fly.io／Cloud Run／ECS／ACA／App Platform／自架 VPS）的
+逐步部署與「需要你本人準備什麼」寫在
+[docs/2026-12-13-外部平台部署指南.md](docs/2026-12-13-外部平台部署指南.md)。
+
+## 網頁版（GitHub Pages，備援）與 PWA
 
 不用在本機跑任何東西也能開：**https://e78-png.github.io/gupiao-huobi/**
+（這是**靜態快照備援**：每 15 分鐘抓一次，不是逐筆即時；常駐版本請用上面的容器部署。）
 
 - 資料由 GitHub Actions **每 15 分鐘**抓一次公開來源寫成靜態 JSON（排程更新，**不是逐筆即時**；
   介面頁首條一直寫著資料時間與更新頻率）。抓取與部署都在 GitHub 的 runner 上跑；
@@ -55,8 +73,8 @@ scripts\start-frontend-dev.bat    :: Vite dev server，http://127.0.0.1:5173
 | 台股上市日線 | `www.twse.com.tw/exchangeReport/STOCK_DAY` | 開機回填 ＋ 盤後增量 |
 | 美股 | yfinance（Yahoo Finance **每日收盤**，非即時） | 排程輪詢；每筆報價附 `as_of` 資料時間 |
 | 美股備援 | FinMind `USStockPrice`（需 token，免 token 會回 400，失敗時回明確錯誤） | 僅在主來源失敗時嘗試 |
-| 加密貨幣 | Binance WebSocket `wss://stream.binance.com/stream` ＋ REST `/api/v3/ticker/24hr` | WS tick ＋ REST 快取 |
-| 加密 K 線 | Binance REST `/api/v3/klines`（1m／1h／1d） | 排程回填 |
+| 加密貨幣 | Binance WebSocket `wss://stream.binance.com/stream` ＋ REST；REST 走備援鏈：`api.binance.com` → `data-api.binance.vision` → `api.kraken.com` → `api.exchange.coinbase.com` → `api.coingecko.com` | WS tick ＋ REST 快取 |
+| 加密 K 線 | Binance REST `/api/v3/klines`（1m／1h／1d），同樣走上面那條備援鏈（K 線備援到 Kraken／Coinbase） | 排程回填 |
 | 台股新聞 | 鉅亨（headline／tw_stock）、MoneyDJ（即時／財經）、中央社財經、Yahoo 股市 | RSS 排程輪詢 |
 | 美股新聞 | CNBC、MarketWatch、Investing.com | RSS 排程輪詢 |
 | 美股社群情緒 | Stocktwits API v2（免 key） | 排程輪詢 |
@@ -66,7 +84,12 @@ scripts\start-frontend-dev.bat    :: Vite dev server，http://127.0.0.1:5173
 前端不寫死這些說明文字。
 
 不使用（實測不可用或被紅線排除）：Google News RSS、Yahoo Finance RSS（授權文字與 robots.txt
-禁止非個人使用）、櫃買 mis.tpex 端點（已失效）、Coinbase（台灣司法封鎖）。
+禁止非個人使用）、櫃買 mis.tpex 端點（已失效）。
+
+外部平台的出口 IP 會被部分來源擋（實測：`api.binance.com` 在雲端 IP 回 451、
+`api.bybit.com` 回 403），所以加密資料才做備援鏈；各來源的實測矩陣與
+「在目標平台自己跑一次檢查」的方法見
+[docs/2026-12-13-外部平台部署指南.md](docs/2026-12-13-外部平台部署指南.md)。
 
 ## 資料來源與散布邊界
 

@@ -30,7 +30,7 @@ from .config import (
     load_symbols,
 )
 from .net import make_client
-from .providers import binance, gdelt
+from .providers import binance, crypto, gdelt
 from .providers import news as news_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse, us
@@ -88,7 +88,12 @@ class MarketScheduler:
             return
         async with self._crypto_lock:
             try:
-                rows = await binance.fetch_24hr(self.client, self.crypto_symbols)
+                rows, source, errors = await crypto.fetch_quotes(
+                    self.client, self.crypto_symbols
+                )
+                if not rows:
+                    db.log_fetch("crypto_rest", False, "；".join(errors) or "沒有資料")
+                    return
             except Exception as exc:
                 db.log_fetch("crypto_rest", False, repr(exc))
                 return
@@ -121,13 +126,22 @@ class MarketScheduler:
 
         async def one(symbol: str, interval: str) -> None:
             async with sem:
-                try:
-                    bars = await binance.fetch_klines(self.client, symbol, interval, 300)
-                except Exception as exc:
-                    db.log_fetch(f"klines:{symbol}:{interval}", False, repr(exc))
+                bars, source, errors = await crypto.fetch_klines(
+                    self.client, symbol, interval, 300
+                )
+                if not bars:
+                    db.log_fetch(
+                        f"klines:{symbol}:{interval}",
+                        False,
+                        "；".join(errors) or "沒有資料",
+                    )
                     return
                 db.upsert_candles(symbol, interval, bars)
-                db.log_fetch(f"klines:{symbol}:{interval}", True, f"{len(bars)} bars")
+                db.log_fetch(
+                    f"klines:{symbol}:{interval}",
+                    True,
+                    f"{len(bars)} bars（{source}）",
+                )
 
         tasks = []
         for symbol in self.crypto_symbols:

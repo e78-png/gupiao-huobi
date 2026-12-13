@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, indicators
 from .config import (
     BINANCE_REST_INTERVAL_SECONDS,
+    CORS_ORIGINS,
     EVENTS_REFRESH_MINUTES,
     FRONTEND_DIST,
     NEWS_REFRESH_MINUTES,
@@ -34,7 +36,9 @@ log = logging.getLogger("market.api")
 app = FastAPI(title="股鰾貨幣 Web 檢視器 API", version="1.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    # 前後端同源部署時不需要跨來源；分開部署時用 GUP_CORS_ORIGINS 指定。
+    allow_origins=CORS_ORIGINS
+    or ["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -68,6 +72,20 @@ async def on_startup() -> None:
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
     await scheduler.stop()
+
+
+@app.get("/healthz")
+async def healthz() -> dict:
+    """容器／平台的健康檢查端點。
+
+    不碰任何外部資料來源，只回報行程狀態，所以可以設很短的超時。
+    """
+    return {
+        "status": "ok",
+        "service": "gupiao-huobi",
+        "version": app.version,
+        "time": int(datetime.now(timezone.utc).timestamp()),
+    }
 
 
 @app.get("/api/health")

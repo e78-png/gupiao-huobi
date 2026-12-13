@@ -1,15 +1,51 @@
-"""全域設定：路徑、端點常數、節流參數。"""
+"""全域設定：路徑、端點常數、節流參數。
+
+部署到外部平台時，路徑與連接埠全部用環境變數覆寫，
+所以同一份程式碼可以在本機、容器、任何 PaaS 上跑，不需要改程式碼：
+
+* ``GUP_DATA_DIR``       SQLite 與資料檔的目錄（預設 ``<專案根>/data``）
+* ``GUP_DB_PATH``        SQLite 檔案路徑（預設 ``$GUP_DATA_DIR/market.db``）
+* ``GUP_FRONTEND_DIST``  前端靜態檔目錄（預設 ``<專案根>/frontend/dist``）
+* ``GUP_HOST`` / ``GUP_PORT``  API 監聽位址與埠
+* ``GUP_CORS_ORIGINS``   允許跨來源的前端網域（逗號分隔）
+"""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND_DIR = ROOT / "backend"
-DATA_DIR = ROOT / "data"
-FRONTEND_DIST = ROOT / "frontend" / "dist"
+
+
+def _env_path(name: str, default: Path) -> Path:
+    """環境變數指定的路徑；沒設定就用預設值。"""
+    raw = os.environ.get(name, "").strip()
+    return Path(raw).expanduser() if raw else default
+
+
+DATA_DIR = _env_path("GUP_DATA_DIR", ROOT / "data")
+FRONTEND_DIST = _env_path("GUP_FRONTEND_DIST", ROOT / "frontend" / "dist")
 SYMBOLS_FILE = BACKEND_DIR / "config" / "symbols.json"
-DB_PATH = DATA_DIR / "market.db"
+DB_PATH = _env_path("GUP_DB_PATH", DATA_DIR / "market.db")
+
+# 監聽位址與埠：容器與 PaaS 一定要 0.0.0.0，由平台注入的 PORT 決定。
+# 多數平台（Render／Cloud Run／Railway…）注入的是 PORT，所以這裡兩種都认得：
+#   GUP_PORT 優先，其次 PORT，最後 8000。
+API_HOST = os.environ.get("GUP_HOST", "127.0.0.1").strip() or "127.0.0.1"
+API_PORT = int(
+    os.environ.get("GUP_PORT", "").strip()
+    or os.environ.get("PORT", "").strip()
+    or "8000"
+)
+
+# 額外允許跨來源的來源（前端與後端分開部署時用）。
+CORS_ORIGINS = [
+    item.strip()
+    for item in os.environ.get("GUP_CORS_ORIGINS", "").split(",")
+    if item.strip()
+]
 
 TWSE_REALTIME_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
 TWSE_DAILY_URL = "https://www.twse.com.tw/exchangeReport/STOCK_DAY"
