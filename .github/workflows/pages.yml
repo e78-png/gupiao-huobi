@@ -4,7 +4,7 @@ name: 資料快照與 GitHub Pages 發佈
 # 本 workflow 不含任何本機路徑，也不寫死行情數值。
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
   push:
     branches:
