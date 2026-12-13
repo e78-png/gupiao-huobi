@@ -10,7 +10,7 @@ import { OverlayList } from "./components/panels/OverlayList";
 import { QuoteCard, QuoteDetail, QuoteSummary } from "./components/panels/QuoteCard";
 import { SentimentPanel } from "./components/panels/SentimentPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
-import { StrategyTutorial } from "./components/panels/StrategyTutorial";
+import { TutorialWorkbench } from "./components/panels/TutorialWorkbench";
 import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
 import { AnalysisPanel } from "./components/panels/AnalysisPanel";
 import { BacktestPanel } from "./components/panels/BacktestPanel";
@@ -49,7 +49,6 @@ import type {
   Quote,
   SentimentPayload,
   Strategy,
-  StrategyTutorial as StrategyTutorialPayload,
   SymbolsPayload,
 } from "./types";
 
@@ -208,12 +207,8 @@ export function App() {
     return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   });
 
-  /* 教學模式 */
+  /* 教學模式：獨立視圖，不動主圖的預設顯示 */
   const [tutorialStrategyId, setTutorialStrategyId] = useState<string | null>(null);
-  const [tutorial, setTutorial] = useState<StrategyTutorialPayload | null>(null);
-  const [tutorialLoading, setTutorialLoading] = useState(false);
-  const [tutorialError, setTutorialError] = useState<string | null>(null);
-  const [tutorialStep, setTutorialStep] = useState(0);
 
   const items = symbols?.[market] ?? [];
   const currentSymbol = selected[market];
@@ -544,44 +539,6 @@ export function App() {
     };
   }, [market, selected, intervals, activeStrategies]);
 
-  /* 教學內容：依實際 K 線算出最後一步的訊號與價位 */
-  useEffect(() => {
-    if (!tutorialStrategyId || !currentSymbol) {
-      setTutorial(null);
-      return;
-    }
-    let alive = true;
-    setTutorialLoading(true);
-    setTutorialError(null);
-    setTutorialStep(0);
-    api
-      .tutorial(currentSymbol, tutorialStrategyId, intervals[market])
-      .then((data) => {
-        if (!alive) return;
-        setTutorial(data);
-        setTutorialLoading(false);
-      })
-      .catch((error) => {
-        if (!alive) return;
-        setTutorial(null);
-        setTutorialError(message(error));
-        setTutorialLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tutorialStrategyId, currentSymbol, intervals[market]]);
-
-  /* 教學目前這一步要強化的圖上標註 */
-  const chartHighlight = useMemo(() => {
-    const focus = tutorial?.steps[tutorialStep]?.focus;
-    if (!focus) return null;
-    return {
-      strategyId: focus.strategyId,
-      annotationId: focus.annotationId,
-    };
-  }, [tutorial, tutorialStep]);
-
   /* 全球事件地圖（只在事件分頁需要時才抓） */
   useEffect(() => {
     if (tab !== "events") return;
@@ -635,18 +592,9 @@ export function App() {
     [activeStrategies],
   );
 
-  /* 開啟教學：順手把這個策略套到圖表（使用者明確點了教學），並捲到 K 線圖 */
+  /* 開啟教學：進入獨立教學視圖；主圖維持使用者原本的設定不動 */
   const openTutorial = useCallback((id: string) => {
     setTutorialStrategyId(id);
-    setTutorialStep(0);
-    pulseToken.current += 1;
-    setPulse({ strategyId: id, token: pulseToken.current });
-    setActiveStrategies((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    // 教學最後一步要看圖上的標註，所以回到行情分頁
-    setTab("quote");
-    window.setTimeout(() => {
-      document.getElementById("kline-card")?.scrollIntoView({ block: "start" });
-    }, 120);
   }, []);
 
   /* 選標的：桌機直接換；手機在底部面板裡選完就關閉面板 */
@@ -682,9 +630,6 @@ export function App() {
 
   const closeTutorial = useCallback(() => {
     setTutorialStrategyId(null);
-    setTutorial(null);
-    setTutorialError(null);
-    setTutorialStep(0);
   }, []);
 
   const toggleMotion = useCallback(() => {
@@ -1314,7 +1259,6 @@ export function App() {
                       activeStrategies={activeStrategies}
                       strategyNames={strategyNames}
                       hoveredAnnotationId={hoveredAnnotationId}
-                      highlight={chartHighlight}
                       pulse={pulse}
                       motionEnabled={motionEnabled}
                       chartType={settings.chart.type}
@@ -1435,7 +1379,7 @@ export function App() {
                 activeCount={activeStrategies.length}
                 hoveredId={hoveredAnnotationId}
                 onHover={setHoveredAnnotationId}
-                focusId={chartHighlight?.annotationId ?? null}
+                focusId={null}
               />
             ) : null}
           </div>
@@ -1666,14 +1610,21 @@ export function App() {
       <ShortcutHelp open={shortcutOpen} onClose={() => setShortcutOpen(false)} />
 
       {tutorialStrategyId ? (
-        <StrategyTutorial
-          payload={tutorial}
-          loading={tutorialLoading}
-          error={tutorialError}
-          stepIndex={tutorialStep}
-          onStepChange={setTutorialStep}
-          onClose={closeTutorial}
+        <TutorialWorkbench
+          symbol={currentSymbol}
+          market={market}
+          interval={intervals[market]}
+          strategies={strategies}
+          strategyId={tutorialStrategyId}
+          onStrategyChange={setTutorialStrategyId}
+          bars={candles?.bars ?? []}
+          loading={candles === null && candlesError === null}
+          error={candlesError}
           motionEnabled={motionEnabled}
+          theme={settings.layout.theme}
+          showGrid={settings.chart.grid}
+          dataTo={candles?.bars.length ? candles.bars[candles.bars.length - 1].ts : null}
+          onClose={closeTutorial}
         />
       ) : null}
     </div>
