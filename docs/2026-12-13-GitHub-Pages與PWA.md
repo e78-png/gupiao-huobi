@@ -169,15 +169,16 @@ iOS Safari 分享 →「加入主畫面」即可以 standalone 模式開啟。
 | 最近一次成功執行 | run `49065051935`（`workflow_dispatch`，由本機排程器觸發），conclusion `success` |
 | 成功執行總數 | 12 筆（push 與手動觸發皆成功；`event: schedule` 目前 0 筆，原因見 2.1） |
 | Pages 版資料時間 | `2026-12-13 12:12`（UTC 04:12:59） |
-| Pages 版筆數 | 報價 14（台股 10／美股 4／加密 0）、新聞 229（台 179／美 50）、情緒 120、事件 0、標的 14 |
-| 來源狀態（Actions 環境） | twse_realtime／twse_daily／binance_quote／yfinance／news_rss（9 來源）／stocktwits＝可用；**binance＝抓不到（HTTPStatusError）**；**gdelt＝抓不到（HTTP 429 速率限制）** |
+| Pages 版筆數 | 報價 14（台股 10／美股 4／加密 0）、新聞 229（台 179／美 50）、情緒 120、事件 75、標的 14 |
+| 來源狀態（Actions 環境，最近一次） | twse_realtime／twse_daily／binance_quote／yfinance／news_rss（9 來源）／stocktwits／gdelt＝可用；**binance＝抓不到（HTTPStatusError）** |
 | PWA | `manifest.webmanifest` 200、`sw.js` 200、四個圖示 200；service worker `activated`，scope `https://e78-png.github.io/gupiao-huobi/` |
 | iOS 加入主畫面 | `apple-touch-icon` 200、`apple-mobile-web-app-capable=yes` |
 | 版本檢查 | 頁尾顯示「版本 v0.1.0　已是最新版本（v0.1.0）　重新檢查」；按「重新檢查」會實際向 `api.github.com/.../releases/latest` 發一次請求（實測有攔到該請求） |
 | 前端 console | 0 errors、0 warnings |
 | 水平溢出 | 0（1440 寬視窗） |
 
-**Actions 環境抓不到的來源**：`binance`（Binance 公開端點回 HTTPStatusError）與
-`gdelt`（HTTP 429 速率限制）。兩者都在 `meta.json` 的 `sources` 裡標為 `unavailable`
-並附原因，介面頁首條會直接列出；加密報價因此為 0 筆、事件地圖為空，
-**不用任何假資料頂替**。
+**Actions 環境抓不到的來源**：目前固定抓不到的是 `binance`（Binance 公開端點回 HTTPStatusError，
+GitHub runner 的 IP 被擋）；`gdelt` 會間歇性回 HTTP 429（速率限制「每 5 秒 1 次」），
+所以事件數在 0～數十則之間跳動——最近一次成功抓到 75 則，早前幾次是 0 則。
+所有抓不到的來源都在 `meta.json` 的 `sources` 裡標為 `unavailable` 並附原因，
+介面頁首條會直接列出；**不用任何假資料頂替**。
