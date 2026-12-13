@@ -13,6 +13,12 @@
     python -m app.cli events --query economy
     python -m app.cli strategies
     python -m app.cli tutorial 2330 --strategy rsi_reversion
+    python -m app.cli gold
+    python -m app.cli macro
+    python -m app.cli analysis 2330
+    python -m app.cli param-test 2330 --strategy sma_cross --param fast --values 5,10,20
+    python -m app.cli world
+    python -m app.cli settings
 所有指令都可加 --json 取得機器可讀輸出；--json 是全域旗標，要放在子指令「前面」
 （例：python -m app.cli --json quote 2330）。
 """
@@ -61,6 +67,27 @@ def signed(value, places: int | None = None) -> str:
         return "—"
     p = digits(value) if places is None else places
     return ("+" if value > 0 else "−" if value < 0 else "") + f"{abs(float(value)):,.{p}f}"
+
+
+def _date_to_ms(value: str, end_of_day: bool = False) -> int | None:
+    """YYYY-MM-DD → Unix 毫秒（台北時間）。"""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+
+    try:
+        day = _dt.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        raise QueryError(
+            "invalid_argument",
+            f"日期格式錯誤：{value}（需 YYYY-MM-DD）",
+            {"value": value},
+        ) from None
+    tz = _tz(_td(hours=8))
+    if end_of_day:
+        return int(_dt(day.year, day.month, day.day, 23, 59, 59, tzinfo=tz).timestamp() * 1000)
+    return int(_dt(day.year, day.month, day.day, tzinfo=tz).timestamp() * 1000)
 
 
 def when(ts_ms: int | None) -> str:
@@ -401,6 +428,133 @@ def human_backtest(payload: dict) -> str:
     return "\n".join(lines)
 
 
+def human_gold(payload: dict) -> str:
+    lines = [f"股鰾貨幣 · {payload['label']}"]
+    for quote in payload.get("quotes", []):
+        lines.append(
+            f"  {quote.get('symbol'):<10} {quote.get('name') or ''}"
+        )
+        lines.append(
+            f"      最新 {fnum(quote.get('price'))}　漲跌 {signed(quote.get('change'))} ({signed(quote.get('change_pct'), 2)}%)"
+        )
+        lines.append(
+            f"      來源 {quote.get('source') or '—'}　資料時間 {quote.get('as_of') or when(quote.get('ts'))}"
+        )
+    for source in payload.get("sources", []):
+        delay = source.get("delay_minutes")
+        delay_text = "尚未提供" if delay is None else f"{fnum(delay, 1)} 分鐘"
+        flag = "延遲" if source.get("delayed") else "即時"
+        lines.append(
+            f"  {source.get('symbol'):<10} {flag}　落後 {delay_text}　{source.get('source') or '—'}"
+        )
+        if source.get("note"):
+            lines.append(f"      {source['note']}")
+    lines.append(f"  {payload.get('note', '')}")
+    return "\n".join(lines)
+
+
+def human_macro(payload: dict) -> str:
+    lines = ["股鰾貨幣 · 總體經濟指標"]
+    for series in payload.get("series", []):
+        lines.append(f"  {series['name']}（{series['unit']}，{series['frequency']}）")
+        lines.append(
+            f"      最新 {fnum(series.get('latest'))}　前期 {fnum(series.get('previous'))}"
+            f"　變化 {signed(series.get('change'))}"
+        )
+        lines.append(
+            f"      資料期 {series.get('latest_period') or '尚未提供'}"
+            f"　落後 {series.get('delay_days') if series.get('delay_days') is not None else '尚未提供'} 天"
+            f"　來源 {series.get('source') or '—'}"
+        )
+        if series.get("note"):
+            lines.append(f"      {series['note']}")
+    for source in payload.get("sources", []):
+        need = "需要金鑰" if source.get("key_required") else "免金鑰"
+        label = source["label"]
+        # label 本身可能已含「免金鑰」字樣，避免重複印出
+        suffix = "" if need in label else f"（{need}）"
+        lines.append(f"  來源 {label}{suffix} {source['url']}")
+    lines.append(f"  {payload.get('note', '')}")
+    return "\n".join(lines)
+
+
+def human_analysis(payload: dict) -> str:
+    lines = [
+        f"股鰾貨幣 · 分析結論 {payload['symbol']} {payload.get('name') or ''}"
+        f"（{payload['interval']}，{payload['bars_used']} 根，資料截至 {when(payload.get('data_to'))}）",
+        f"  總結　{payload.get('summary') or '尚未提供'}",
+    ]
+    for item in payload.get("conclusions", []):
+        lines.append("")
+        lines.append(f"  【{item['topic']}】{item['stance']}")
+        lines.append(f"      {item['text']}")
+        for evidence in item.get("evidence", []):
+            lines.append(f"      依據　{evidence}")
+        lines.append(f"      失效　{item.get('invalidation') or '尚未提供'}")
+        lines.append(f"      計算　{item.get('basis') or '尚未提供'}")
+    lines.append("")
+    lines.append(f"  {payload.get('disclaimer')}")
+    return "\n".join(lines)
+
+
+def human_param_test(payload: dict) -> str:
+    lines = [
+        f"股鰾貨幣 · 參數測試 {payload['symbol']} {payload['strategy']}（測 {payload['param']}，{payload['interval']}）",
+    ]
+    for row in payload.get("rows", []):
+        params = "、".join(f"{k}={v}" for k, v in (row.get("params") or {}).items())
+        if row.get("status") not in ("ok", "signal", "flat"):
+            lines.append(f"  {params:<28} 狀態 {row.get('status')}：{row.get('reason')}")
+            continue
+        win = row.get("win_rate")
+        win_text = "—" if win is None else f"{fnum(win * 100, 1)}%"
+        lines.append(
+            f"  {params:<28} 總報酬 {signed(pct(row.get('total_return')), 2)}%"
+            f"　夏普 {fnum(row.get('sharpe'), 2)}"
+            f"　回撤 {signed(pct(row.get('max_drawdown')), 2)}%"
+            f"　勝率 {win_text}"
+            f"　交易 {row.get('trade_count')} 筆"
+        )
+    lines.append(f"  計算於 {when(payload.get('computed_at'))}")
+    lines.append(f"  {payload.get('disclaimer')}")
+    return "\n".join(lines)
+
+
+def human_world(payload: dict) -> str:
+    lines = [
+        f"股鰾貨幣 · 世界局勢摘要（query={payload['query']}，{payload['count']} 則／{payload['countries']} 國，"
+        f"更新於 {when(payload.get('updated_at'))}）"
+    ]
+    lines.append("  國家分布")
+    for item in payload.get("top_countries", [])[:8]:
+        lines.append(
+            f"    {item['country_name']:<10} {item['count']:>3} 筆　占比 {fnum(item['share'], 1)}%"
+        )
+    keywords = payload.get("keywords", [])[:10]
+    if keywords:
+        lines.append("  關鍵詞　" + "、".join(f"{k['word']}({k['count']})" for k in keywords))
+    lines.append("  最新標題")
+    for item in payload.get("headlines", [])[:8]:
+        lines.append(f"    {when(item['published_at'])}  {item['country_name']}  {item['title']}")
+    lines.append(f"  {payload.get('note', '')}")
+    return "\n".join(lines)
+
+
+def human_settings(payload: dict) -> str:
+    import json as _json
+
+    settings = payload.get("settings", {})
+    lines = [
+        "股鰾貨幣 · 使用者自訂設定",
+        f"  更新於 {when(payload.get('updated_at'))}",
+    ]
+    if not settings:
+        lines.append("  （尚未儲存任何設定；前端會使用自己的預設值）")
+        return "\n".join(lines)
+    lines.append(_json.dumps(settings, ensure_ascii=False, indent=2))
+    return "\n".join(lines)
+
+
 def human_health(payload: dict) -> str:
     dbinfo = payload["database"]
     lines = [
@@ -507,6 +661,39 @@ def build_parser() -> argparse.ArgumentParser:
     bt.add_argument("--strategy", required=True, help="策略 id（見 strategies）")
     bt.add_argument("--interval", default="1d")
     bt.add_argument("--limit", type=int, default=400)
+    bt.add_argument("--params", default="", help="覆寫策略參數的 JSON 物件，例如 {\"fast\": 10}")
+    bt.add_argument("--from", dest="from_date", default="", help="回測起始日 YYYY-MM-DD")
+    bt.add_argument("--to", dest="to_date", default="", help="回測結束日 YYYY-MM-DD")
+
+    sub.add_parser("gold", help="黃金（XAU/USD）：PAXG 即時代理＋COMEX 期貨")
+
+    sub.add_parser("macro", help="總體經濟指標（美國失業率、非農就業人數）")
+
+    an = sub.add_parser("analysis", help="分析結論（趨勢／動能／波動／支撐壓力／量價）")
+    an.add_argument("symbol")
+    an.add_argument("--interval", default="1d")
+    an.add_argument("--limit", type=int, default=300)
+
+    pt = sub.add_parser("param-test", help="參數測試：同一策略不同參數並排比較")
+    pt.add_argument("symbol")
+    pt.add_argument("--strategy", required=True, help="策略 id（見 strategies）")
+    pt.add_argument("--param", required=True, help="要測的參數名（見 strategies 的 params）")
+    pt.add_argument("--values", required=True, help="逗號分隔的測試值，例如 5,10,20,30")
+    pt.add_argument("--base-params", default="", help="其他參數的固定值，JSON 物件")
+    pt.add_argument("--interval", default="1d")
+    pt.add_argument("--limit", type=int, default=400)
+
+    wd = sub.add_parser("world", help="世界局勢摘要（GDELT 事件彙整）")
+    wd.add_argument("--query", default="economy")
+    wd.add_argument("--limit", type=int, default=100)
+
+    sub.add_parser("settings", help="顯示自訂設定（本機儲存）")
+
+    se = sub.add_parser("settings-export", help="匯出自訂設定成 JSON 檔")
+    se.add_argument("file", help="輸出檔案路徑")
+
+    si = sub.add_parser("settings-import", help="匯入自訂設定 JSON 檔")
+    si.add_argument("file", help="輸入檔案路徑")
 
     tu = sub.add_parser("tutorial", help="策略教學（說明、優缺點、這張圖上怎麼看訊號）")
     tu.add_argument("symbol")
@@ -591,8 +778,69 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
 
         if args.command == "backtest":
-            payload = query.run_backtest(args.symbol, args.strategy, args.interval, args.limit)
+            overrides = json.loads(args.params) if args.params.strip() else {}
+            from_ts = _date_to_ms(args.from_date)
+            to_ts = _date_to_ms(args.to_date, end_of_day=True)
+            payload = query.run_backtest(
+                args.symbol, args.strategy, args.interval, args.limit, overrides, from_ts, to_ts
+            )
             emit_json({"ok": True, "command": "backtest", "data": payload}) if as_json else emit_human(human_backtest(payload))
+            return EXIT_OK
+
+        if args.command == "gold":
+            payload = query.get_gold()
+            emit_json({"ok": True, "command": "gold", "data": payload}) if as_json else emit_human(human_gold(payload))
+            return EXIT_OK
+
+        if args.command == "macro":
+            payload = query.get_macro()
+            emit_json({"ok": True, "command": "macro", "data": payload}) if as_json else emit_human(human_macro(payload))
+            return EXIT_OK
+
+        if args.command == "analysis":
+            payload = query.get_analysis(args.symbol, args.interval, args.limit)
+            emit_json({"ok": True, "command": "analysis", "data": payload}) if as_json else emit_human(human_analysis(payload))
+            return EXIT_OK
+
+        if args.command == "param-test":
+            values = [item.strip() for item in args.values.split(",") if item.strip()]
+            base = json.loads(args.base_params) if args.base_params.strip() else {}
+            payload = query.run_param_test(
+                args.symbol, args.strategy, args.param, values, args.interval, args.limit, base
+            )
+            emit_json({"ok": True, "command": "param-test", "data": payload}) if as_json else emit_human(human_param_test(payload))
+            return EXIT_OK
+
+        if args.command == "world":
+            payload = query.get_world_summary(args.query, args.limit)
+            emit_json({"ok": True, "command": "world", "data": payload}) if as_json else emit_human(human_world(payload))
+            return EXIT_OK
+
+        if args.command == "settings":
+            payload = query.get_settings()
+            emit_json({"ok": True, "command": "settings", "data": payload}) if as_json else emit_human(human_settings(payload))
+            return EXIT_OK
+
+        if args.command == "settings-export":
+            from . import settings as settings_store
+
+            text = settings_store.export_settings()
+            with open(args.file, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            emit_json({"ok": True, "command": "settings-export", "data": {"file": args.file, "bytes": len(text)}}) if as_json else emit_human(
+                f"已匯出設定到 {args.file}（{len(text)} bytes）"
+            )
+            return EXIT_OK
+
+        if args.command == "settings-import":
+            from . import settings as settings_store
+
+            with open(args.file, "r", encoding="utf-8") as fh:
+                text = fh.read()
+            payload = settings_store.import_settings(text)
+            emit_json({"ok": True, "command": "settings-import", "data": payload}) if as_json else emit_human(
+                f"已匯入設定（更新於 {when(payload.get('updated_at'))}）"
+            )
             return EXIT_OK
 
         if args.command == "tutorial":

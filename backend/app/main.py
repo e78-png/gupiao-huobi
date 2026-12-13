@@ -5,7 +5,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -59,6 +59,35 @@ async def no_store_api_cache(request, call_next):
     return response
 
 
+def _date_to_ms(value: str, end_of_day: bool = False) -> int | None:
+    """YYYY-MM-DD → Unix 毫秒（台北時間；end_of_day 取當日 23:59:59）。"""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    try:
+        day = datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"日期格式錯誤：{value}（需 YYYY-MM-DD）")
+    tz = timezone(timedelta(hours=8))
+    if end_of_day:
+        return int(datetime(day.year, day.month, day.day, 23, 59, 59, tzinfo=tz).timestamp() * 1000)
+    return int(datetime(day.year, day.month, day.day, tzinfo=tz).timestamp() * 1000)
+
+
+def _parse_ma_periods(raw: str) -> tuple[int, ...]:
+    """解析使用者設定的均線週期（逗號分隔）；沒有就用預設 (5, 20, 60)。"""
+    items = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    periods: list[int] = []
+    for item in items:
+        try:
+            value = int(item)
+        except ValueError:
+            continue
+        if 2 <= value <= 500 and value not in periods:
+            periods.append(value)
+    return tuple(periods) if periods else (5, 20, 60)
+
+
 scheduler = MarketScheduler()
 
 
@@ -106,6 +135,12 @@ async def health() -> dict:
                 "note": "每日收盤資料，非即時",
             },
             "crypto": {"status": "available", "label": "加密貨幣", "delayed": False},
+            "gold": {
+                "status": "available",
+                "label": "黃金（PAXG 代理價／GC 期貨）",
+                "delayed": False,
+                "note": "PAXG/USDT 即時代理價；GC=F 為 COMEX 期貨每日結算價。",
+            },
         },
         "twse_symbols": len(cfg.get("twse", [])),
         "us_symbols": len(cfg.get("us", [])),
@@ -169,6 +204,17 @@ async def meta() -> dict:
                 "refresh_seconds": BINANCE_REST_INTERVAL_SECONDS,
                 "note": "WebSocket tick 毫秒級；REST 快取每 15 秒。",
             },
+            "gold": {
+                "label": "黃金（PAXG 代理價／GC 期貨）",
+                "status": "available",
+                "delayed": False,
+                "quote_source": "data-api.binance.vision（PAXGUSDT）／Yahoo Finance（GC=F）",
+                "history_source": "Yahoo Finance（GC=F 日線）／Binance PAXGUSDT 日線",
+                "intervals": cfg.get("gold_intervals", ["1d"]),
+                "symbol_count": len(cfg.get("gold", [])),
+                "refresh_seconds": BINANCE_REST_INTERVAL_SECONDS,
+                "note": "PAXG 為黃金代幣化代理價、非現貨官方報價；GC=F 為期貨每日結算價。",
+            },
         },
         "news": {
             "refresh_minutes": NEWS_REFRESH_MINUTES,
@@ -215,10 +261,12 @@ async def symbols() -> dict:
         "twse": [{**s, "quote": quotes.get(s["code"])} for s in cfg.get("twse", [])],
         "us": [{**s, "quote": quotes.get(s["code"])} for s in cfg.get("us", [])],
         "crypto": [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("crypto", [])],
+        "gold": [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("gold", [])],
         "intervals": {
             "twse": cfg.get("twse_intervals", ["1d"]),
             "us": cfg.get("us_intervals", ["1d"]),
             "crypto": cfg.get("crypto_intervals", ["1m", "1h", "1d"]),
+            "gold": cfg.get("gold_intervals", ["1d"]),
         },
     }
 
@@ -240,21 +288,25 @@ async def candles(
     symbol: str = Query(...),
     interval: str = Query("1d"),
     limit: int = Query(300, ge=20, le=1000),
+    ma_periods: str = Query(""),
+    rsi_period: int = Query(14, ge=2, le=200),
 ) -> dict:
+    """K 線＋指標。ma_periods（逗號分隔）與 rsi_period 由使用者設定決定。"""
+    periods = _parse_ma_periods(ma_periods)
     bars = db.get_candles(symbol, interval, limit)
     if not bars:
         return {
             "symbol": symbol,
             "interval": interval,
             "bars": [],
-            "indicators": indicators.compute([]),
+            "indicators": indicators.compute([], periods, rsi_period),
             "quote": db.get_quote(symbol),
         }
     return {
         "symbol": symbol,
         "interval": interval,
         "bars": bars,
-        "indicators": indicators.compute(bars),
+        "indicators": indicators.compute(bars, periods, rsi_period),
         "quote": db.get_quote(symbol),
     }
 
@@ -371,12 +423,32 @@ async def backtest(
     strategy: str = Query(...),
     interval: str = Query("1d"),
     limit: int = Query(400, ge=30, le=1000),
+    params: str = Query(""),
+    from_date: str = Query(""),
+    to_date: str = Query(""),
 ) -> dict:
-    """用實際 K 線回測策略（統計皆由資料算出，含資料期間與計算時間）。"""
+    """用實際 K 線回測策略（統計皆由資料算出，含資料期間與計算時間）。
+
+    params：JSON 物件，覆寫策略參數（例如 {"fast": 10}）。
+    from_date／to_date：YYYY-MM-DD，限定回測期間。
+    """
     from . import query
 
+    overrides: dict = {}
+    if params.strip():
+        try:
+            parsed = json.loads(params)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="params 必須是 JSON 物件")
+        if not isinstance(parsed, dict):
+            raise HTTPException(status_code=400, detail="params 必須是 JSON 物件")
+        overrides = parsed
+    from_ts = _date_to_ms(from_date)
+    to_ts = _date_to_ms(to_date, end_of_day=True)
     try:
-        return query.run_backtest(symbol, strategy, interval, limit)
+        return query.run_backtest(
+            symbol, strategy, interval, limit, overrides, from_ts, to_ts
+        )
     except query.QueryError as err:
         raise HTTPException(status_code=400, detail=err.to_dict()["error"])
 
@@ -399,6 +471,104 @@ async def tutorial(
         return query.get_strategy_tutorial(symbol, strategy, interval, limit)
     except query.QueryError as err:
         raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/gold")
+async def gold() -> dict:
+    """黃金（XAU/USD）：PAXG 即時代理價＋COMEX 期貨價，含各來源實際延遲。"""
+    from . import query
+
+    return query.get_gold()
+
+
+@app.get("/api/macro")
+async def macro() -> dict:
+    """總體經濟指標：美國失業率、非農就業人數（含實際落後天數）。"""
+    from . import query
+
+    return query.get_macro()
+
+
+@app.get("/api/analysis")
+async def analysis(
+    symbol: str = Query(...),
+    interval: str = Query("1d"),
+    limit: int = Query(300, ge=30, le=1000),
+) -> dict:
+    """分析結論：趨勢／動能／波動／支撐壓力／量價，含依據與失效條件。"""
+    from . import query
+
+    try:
+        return query.get_analysis(symbol, interval, limit)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/param-test")
+async def param_test(
+    symbol: str = Query(...),
+    strategy: str = Query(...),
+    param: str = Query(...),
+    values: str = Query(...),
+    interval: str = Query("1d"),
+    limit: int = Query(400, ge=30, le=1000),
+    base_params: str = Query(""),
+) -> dict:
+    """參數測試：同一策略不同參數並排比較（數字由實際 K 線算出）。"""
+    from . import query
+
+    raw_values = [item.strip() for item in (values or "").split(",") if item.strip()]
+    base: dict = {}
+    if base_params.strip():
+        try:
+            parsed = json.loads(base_params)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="base_params 必須是 JSON 物件")
+        if not isinstance(parsed, dict):
+            raise HTTPException(status_code=400, detail="base_params 必須是 JSON 物件")
+        base = parsed
+    try:
+        return query.run_param_test(
+            symbol, strategy, param, raw_values, interval, limit, base
+        )
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/world-summary")
+async def world_summary(
+    query: str = Query("economy"),
+    limit: int = Query(100, ge=1, le=250),
+) -> dict:
+    """世界局勢摘要（GDELT 事件資料的彙整）。"""
+    from . import query as query_layer
+
+    try:
+        return query_layer.get_world_summary(query, limit)
+    except query_layer.QueryError as err:
+        raise HTTPException(status_code=404, detail=err.to_dict()["error"])
+
+
+@app.get("/api/settings")
+async def settings_get() -> dict:
+    """讀取使用者自訂設定（本機 SQLite）。"""
+    from . import query as query_layer
+
+    return query_layer.get_settings()
+
+
+@app.put("/api/settings")
+async def settings_put(payload: dict) -> dict:
+    """寫入使用者自訂設定（本機 SQLite）。"""
+    from . import query as query_layer
+
+    settings = payload.get("settings") if isinstance(payload, dict) else None
+    if not isinstance(settings, dict):
+        raise HTTPException(status_code=400, detail="body 必須是 {settings: {...}}")
+    try:
+        return query_layer.save_settings(settings)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
 
 
 @app.get("/api/stream")

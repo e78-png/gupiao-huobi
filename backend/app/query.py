@@ -12,6 +12,8 @@ from typing import Any
 from . import db
 from .config import load_symbols
 
+import pandas as pd
+
 # 市場支援狀態：只列這一輪真的做出來的
 MARKETS: dict[str, dict[str, Any]] = {
     "twse": {
@@ -30,6 +32,15 @@ MARKETS: dict[str, dict[str, Any]] = {
         "intervals": ["1d"],
         "delayed": True,
         "note": "免費非即時資料：每日收盤價，介面必須標示延遲。",
+    },
+    "gold": {
+        "status": "available",
+        "label": "黃金（XAU/USD）",
+        "quote_source": "Binance PAXGUSDT（PAX Gold 即時代理）＋ Yahoo Finance GC=F（COMEX 期貨）",
+        "history_source": "Binance /api/v3/klines（PAXG）＋ yfinance（GC=F）",
+        "intervals": ["1d"],
+        "delayed": False,
+        "note": "PAXG 為即時代理價；GC=F 為每日結算價（延遲），兩者皆非現貨金價官方報價。",
     },
     "crypto": {
         "status": "available",
@@ -103,6 +114,10 @@ def market_of(symbol: str) -> str:
             if rest in {s["symbol"] for s in cfg.get("crypto", [])}:
                 return "crypto"
             raise QueryError("symbol_not_found", f"自選清單中沒有加密標的 {rest}")
+        if prefix in ("gold", "xau"):
+            if rest in {s["symbol"] for s in cfg.get("gold", [])}:
+                return "gold"
+            raise QueryError("symbol_not_found", f"自選清單中沒有黃金代號 {rest}")
         if prefix in ("us", "usa", "nyse", "nasdaq"):
             if rest in _us_codes():
                 return "us"
@@ -111,10 +126,12 @@ def market_of(symbol: str) -> str:
                 f"自選清單中沒有美股代號 {rest}",
                 {"market": "us", "symbol": rest},
             )
-        raise QueryError("invalid_argument", f"未知的市場前綴 {prefix}（可用：twse、crypto、us）")
+        raise QueryError("invalid_argument", f"未知的市場前綴 {prefix}（可用：twse、crypto、us、gold）")
 
     if upper in {s["symbol"] for s in cfg.get("crypto", [])}:
         return "crypto"
+    if upper in {s["symbol"] for s in cfg.get("gold", [])}:
+        return "gold"
     if upper in {s["code"] for s in cfg.get("twse", [])}:
         return "twse"
     if upper in _us_codes():
@@ -137,7 +154,7 @@ def canonical_symbol(symbol: str) -> str:
     cfg = _cfg()
     if market == "crypto":
         return symbol.strip().upper()
-    if market == "us":
+    if market in ("us", "gold"):
         return symbol.strip().upper()
     return symbol.strip()
 
@@ -158,7 +175,7 @@ def list_watchlist(market: str | None = None) -> dict:
         )
     quotes = {q["symbol"]: q for q in db.get_all_quotes()}
     out: dict[str, list[dict]] = {}
-    for key in ("twse", "us", "crypto"):
+    for key in ("twse", "us", "crypto", "gold"):
         if market and key != market:
             continue
         rows = []
@@ -504,8 +521,21 @@ def get_strategy_tutorial(symbol: str, strategy_id: str, interval: str = "1d",
     }
 
 
-def run_backtest(symbol: str, strategy_id: str, interval: str = "1d", limit: int = 400) -> dict:
-    """用實際 K 線回測指定策略；沒有 K 線就回明確錯誤。"""
+def run_backtest(
+    symbol: str,
+    strategy_id: str,
+    interval: str = "1d",
+    limit: int = 400,
+    params: dict | None = None,
+    from_ts: int | None = None,
+    to_ts: int | None = None,
+) -> dict:
+    """用實際 K 線回測指定策略；沒有 K 線就回明確錯誤。
+
+    params：覆寫策略參數（例如 {"fast": 10}）；from_ts／to_ts：限定回測期間。
+    """
+    from dataclasses import replace
+
     from . import backtest
     from .strategies import BY_ID, STRATEGIES
 
@@ -516,7 +546,43 @@ def run_backtest(symbol: str, strategy_id: str, interval: str = "1d", limit: int
             {"strategy": strategy_id},
         )
     market, key, df = _strategy_frame(symbol, interval, limit)
-    payload = backtest.run(BY_ID[strategy_id], df, interval)
+    if from_ts or to_ts:
+        ts = df["ts"]
+        mask = pd.Series(True, index=df.index)
+        if from_ts:
+            mask &= ts >= int(from_ts)
+        if to_ts:
+            mask &= ts <= int(to_ts)
+        df = df[mask].reset_index(drop=True)
+        if len(df) < 2:
+            raise QueryError(
+                "data_not_available",
+                "指定的回測期間內沒有足夠的 K 線（至少需要 2 根）。",
+                {"symbol": key, "interval": interval, "from_ts": from_ts, "to_ts": to_ts},
+            )
+    strategy = BY_ID[strategy_id]
+    if params:
+        available = list((strategy.params or {}).keys())
+        unknown = [k for k in params if k not in available]
+        if unknown:
+            raise QueryError(
+                "invalid_argument",
+                f"策略 {strategy_id} 沒有參數 {', '.join(unknown)}；可用：{', '.join(available) or '無'}",
+                {"strategy": strategy_id, "unknown": unknown, "available": available},
+            )
+        merged = {**(strategy.params or {})}
+        for key_name, value in params.items():
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise QueryError(
+                    "invalid_argument",
+                    f"參數 {key_name} 必須是數字",
+                    {"strategy": strategy_id, "param": key_name},
+                ) from None
+            merged[key_name] = int(number) if number.is_integer() else number
+        strategy = replace(strategy, params=merged)
+    payload = backtest.run(strategy, df, interval)
     payload["symbol"] = key
     payload["market"] = market
     payload["interval"] = interval
@@ -599,3 +665,288 @@ def unbuilt_feature(feature: str) -> None:
         UNBUILT_FEATURES[key],
         {"feature": key},
     )
+
+
+# ------------------------------------------------------------------ *
+# 2026-12-13 擴充：黃金、總體、分析、參數測試、世界局勢摘要、設定
+# ------------------------------------------------------------------ *
+
+
+def get_gold() -> dict:
+    """黃金報價（PAXG 即時代理＋GC=F 期貨）與各來源的實際延遲。"""
+    from .providers import gold as gold_provider
+
+    quotes = [row for row in db.get_all_quotes() if row.get("market") == "gold"]
+    notes = {
+        gold_provider.PAXG_SYMBOL: gold_provider.PAXG_NOTE,
+        gold_provider.GOLD_FUTURE_CODE: gold_provider.FUTURE_NOTE,
+    }
+    sources = []
+    for row in quotes:
+        symbol = row.get("symbol")
+        sources.append(
+            {
+                "symbol": symbol,
+                "name": row.get("name"),
+                "source": row.get("source"),
+                "delayed": bool(row.get("delayed")),
+                "delay_minutes": gold_provider.delay_minutes(row.get("ts")),
+                "as_of": quote_as_of(row),
+                "note": notes.get(symbol, ""),
+            }
+        )
+    return {
+        "label": MARKETS["gold"]["label"],
+        "quotes": quotes,
+        "sources": sources,
+        "updated_at": int(time.time() * 1000),
+        "note": MARKETS["gold"]["note"],
+    }
+
+
+def get_macro() -> dict:
+    """總體經濟指標（失業率、非農就業人數）與實際落後天數。"""
+    from .providers import macro as macro_provider
+
+    series = []
+    for series_id, meta in macro_provider.SERIES.items():
+        rows = db.list_macro(series_id, 24)
+        if not rows:
+            continue
+        latest = rows[0]
+        previous = rows[1] if len(rows) > 1 else None
+        latest_value = latest.get("value")
+        previous_value = previous.get("value") if previous else None
+        change = None
+        if latest_value is not None and previous_value is not None:
+            change = round(float(latest_value) - float(previous_value), 4)
+        series.append(
+            {
+                "id": series_id,
+                "name": meta["name"],
+                "unit": meta["unit"],
+                "frequency": meta["frequency"],
+                "latest": latest_value,
+                "latest_period": latest.get("period"),
+                "previous": previous_value,
+                "change": change,
+                "as_of": latest.get("period"),
+                "source": latest.get("source"),
+                "delay_days": macro_provider.delay_days(latest.get("period")),
+                "note": meta["note"],
+                "history": [
+                    {"period": row["period"], "value": row["value"]} for row in rows
+                ],
+            }
+        )
+    return {
+        "series": series,
+        "updated_at": int(time.time() * 1000),
+        "note": "資料為每月發布；delay_days 是資料期結束到今天的實際落差天數。",
+        "sources": [
+            {
+                "id": "bls",
+                "label": "U.S. Bureau of Labor Statistics Public Data API v1（免金鑰）",
+                "url": "https://api.bls.gov/publicAPI/v1/timeseries/data/",
+                "key_required": False,
+            },
+            {
+                "id": "fred",
+                "label": "FRED 公開 CSV（備援，免金鑰）",
+                "url": "https://fred.stlouisfed.org/graph/fredgraph.csv",
+                "key_required": False,
+            },
+        ],
+    }
+
+
+def get_analysis(symbol: str, interval: str = "1d", limit: int = 300) -> dict:
+    """分析結論（趨勢／動能／波動／支撐壓力／量價），全部由實際 K 線算出。"""
+    from . import analysis as analysis_module
+
+    market, key, df = _strategy_frame(symbol, interval, limit)
+    name = None
+    for item in _cfg().get(market, []):
+        code = item.get("code") or item.get("symbol")
+        if code == key:
+            name = item.get("name")
+            break
+    return analysis_module.analyze(key, name, market, df, interval)
+
+
+def run_param_test(
+    symbol: str,
+    strategy_id: str,
+    param: str,
+    values: list,
+    interval: str = "1d",
+    limit: int = 400,
+    base_params: dict | None = None,
+) -> dict:
+    """參數測試：同一策略不同參數並排比較（數字皆由實際 K 線算出）。"""
+    from . import paramtest
+    from .strategies import BY_ID, DISCLAIMER
+
+    if strategy_id not in BY_ID:
+        raise QueryError(
+            "invalid_argument",
+            f"未知策略 {strategy_id}；可用：{', '.join(BY_ID)}",
+            {"strategy": strategy_id},
+        )
+    strategy = BY_ID[strategy_id]
+    available = list((strategy.params or {}).keys())
+    if param not in available:
+        raise QueryError(
+            "invalid_argument",
+            f"策略 {strategy_id} 沒有可測參數 {param}；可用：{', '.join(available) or '無'}",
+            {"strategy": strategy_id, "param": param, "available": available},
+        )
+    cleaned: dict[str, float] = {}
+    for key, value in (base_params or {}).items():
+        if key not in available:
+            raise QueryError(
+                "invalid_argument",
+                f"策略 {strategy_id} 沒有參數 {key}；可用：{', '.join(available) or '無'}",
+                {"strategy": strategy_id, "param": key, "available": available},
+            )
+        try:
+            cleaned[key] = float(value)
+        except (TypeError, ValueError):
+            raise QueryError(
+                "invalid_argument",
+                f"參數 {key} 必須是數字",
+                {"strategy": strategy_id, "param": key},
+            ) from None
+    cleaned = {k: int(v) if float(v).is_integer() else v for k, v in cleaned.items()}
+    parsed_values: list = []
+    for item in values:
+        try:
+            parsed_values.append(float(item))
+        except (TypeError, ValueError):
+            raise QueryError(
+                "invalid_argument",
+                f"參數測試值必須是數字：{item}",
+                {"strategy": strategy_id, "param": param},
+            ) from None
+    if not parsed_values:
+        raise QueryError(
+            "invalid_argument",
+            "參數測試至少要有一個測試值",
+            {"strategy": strategy_id, "param": param},
+        )
+    market, key, df = _strategy_frame(symbol, interval, limit)
+    rows = paramtest.sweep(strategy, df, interval, param, parsed_values, cleaned)
+    return {
+        "symbol": key,
+        "market": market,
+        "strategy": strategy_id,
+        "param": param,
+        "interval": interval,
+        "rows": rows,
+        "computed_at": int(time.time() * 1000),
+        "disclaimer": DISCLAIMER,
+    }
+
+
+def get_world_summary(query: str = "economy", limit: int = 100) -> dict:
+    """世界局勢摘要：GDELT 事件的國家分布、時間軸、關鍵詞與最新標題。"""
+    rows = db.list_events((query or "economy").strip() or "economy", limit)
+    if not rows:
+        raise QueryError(
+            "data_not_available",
+            f"本機快取沒有 {query} 的事件資料。請先啟動後端服務讓排程器抓取。",
+            {"query": query},
+        )
+    counts: dict[str, dict] = {}
+    for row in rows:
+        code = row.get("country") or "--"
+        entry = counts.setdefault(
+            code,
+            {
+                "country": code,
+                "country_name": row.get("country_name") or code,
+                "count": 0,
+            },
+        )
+        entry["count"] += 1
+    total = sum(item["count"] for item in counts.values()) or 1
+    top = sorted(counts.values(), key=lambda item: (-item["count"], item["country"]))[:12]
+    for item in top:
+        item["share"] = round(item["count"] / total * 100.0, 1)
+
+    timeline_map: dict[str, int] = {}
+    for row in rows:
+        ts = row.get("published_at")
+        if not ts:
+            continue
+        try:
+            stamp = datetime.fromtimestamp(int(ts) / 1000, tz=timezone(timedelta(hours=8)))
+        except (TypeError, ValueError, OSError):
+            continue
+        key = stamp.strftime("%m-%d %H:00")
+        timeline_map[key] = timeline_map.get(key, 0) + 1
+    timeline = [
+        {"period": key, "count": value}
+        for key, value in sorted(timeline_map.items())[-24:]
+    ]
+
+    stopwords = {
+        "the", "and", "for", "with", "from", "that", "this", "has", "have", "was", "were",
+        "are", "but", "not", "you", "his", "her", "its", "their", "they", "will", "says",
+        "say", "said", "after", "over", "into", "amid", "about", "what", "who", "how",
+        "的", "了", "在", "和", "與", "也", "就", "是", "有", "被", "對", "中", "將",
+    }
+    word_map: dict[str, int] = {}
+    for row in rows:
+        title = (row.get("title") or "").strip()
+        if not title:
+            continue
+        for token in "".join(ch if ch.isalnum() else " " for ch in title).split():
+            key = token.lower()
+            if len(key) < 3 or key in stopwords or key.isdigit():
+                continue
+            word_map[key] = word_map.get(key, 0) + 1
+    keywords = [
+        {"word": word, "count": count}
+        for word, count in sorted(word_map.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+    ]
+
+    headlines = []
+    for row in sorted(
+        rows, key=lambda item: int(item.get("published_at") or 0), reverse=True
+    )[:10]:
+        headlines.append(
+            {
+                "title": row.get("title"),
+                "country": row.get("country") or "--",
+                "country_name": row.get("country_name") or "--",
+                "published_at": int(row.get("published_at") or 0),
+                "link": row.get("link"),
+            }
+        )
+
+    return {
+        "query": (query or "economy").strip() or "economy",
+        "count": len(rows),
+        "countries": len(counts),
+        "updated_at": db.events_updated_at((query or "economy").strip() or "economy"),
+        "top_countries": top,
+        "timeline": timeline,
+        "keywords": keywords,
+        "headlines": headlines,
+        "note": "摘要由 GDELT DOC 2.0 事件資料在本機彙整（關鍵詞為標題斷詞統計，僅供快速掌握輪廓）。",
+    }
+
+
+def get_settings() -> dict:
+    """讀取使用者自訂設定（本機 SQLite）。"""
+    from . import settings as settings_store
+
+    return settings_store.get_settings()
+
+
+def save_settings(payload: dict) -> dict:
+    """寫入使用者自訂設定（本機 SQLite）。"""
+    from . import settings as settings_store
+
+    return settings_store.save_settings(payload)

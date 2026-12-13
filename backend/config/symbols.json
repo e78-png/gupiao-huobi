@@ -216,5 +216,18 @@
   ],
   "us_intervals": [
     "1d"
+  ],
+  "gold": [
+    {
+      "symbol": "PAXGUSDT",
+      "name": "黃金即時代理（PAX Gold）"
+    },
+    {
+      "symbol": "GCF",
+      "name": "黃金期貨（COMEX GC=F）"
+    }
+  ],
+  "gold_intervals": [
+    "1d"
   ]
 }

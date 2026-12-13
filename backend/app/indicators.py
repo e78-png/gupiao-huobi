@@ -107,8 +107,12 @@ def kdj(highs, lows, closes, period: int = 9, k_period: int = 3, d_period: int =
     return k, d, j
 
 
-def compute(bars: list[dict], ma_periods=(5, 20, 60)) -> dict:
-    """把指標算好對齊到每根 K 線，回傳與 bars 等長的陣列。"""
+def compute(bars: list[dict], ma_periods=(5, 20, 60), rsi_period: int = 14) -> dict:
+    """把指標算好對齊到每根 K 線，回傳與 bars 等長的陣列。
+
+    ma_periods：使用者設定的均線週期；rsi_period：RSI 期間（key 為 rsi{期間}）。
+    預設值與舊版一致，既有呼叫端不受影響。
+    """
     closes = [b["close"] for b in bars if b.get("close") is not None]
     highs = [b["high"] for b in bars if b.get("high") is not None]
     lows = [b["low"] for b in bars if b.get("low") is not None]

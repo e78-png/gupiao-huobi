@@ -27,7 +27,7 @@ server = MCPServer(
     name="guba-market",
     version="1.0.0",
     instructions=(
-        "股鰾貨幣行情查詢（台股上市＋美股＋加密貨幣＋新聞＋社群情緒＋全球事件）。"
+        "股鰾貨幣行情查詢（台股上市＋美股＋加密貨幣＋黃金＋新聞＋社群情緒＋全球事件＋總體）。"
         "所有工具都是唯讀，資料來自本機 SQLite 快取"
         "（由 scripts\\start-all.bat 啟動的後端服務持續寫入）。"
         "美股為 yfinance 每日收盤的非即時資料，介面與回傳都必須標示延遲。"
@@ -379,6 +379,141 @@ def get_events(query: str = "economy", limit: int = 100) -> dict:
             "published_at": "發布時間（Unix 毫秒）",
         },
     }
+
+
+@server.tool(
+    name="get_gold",
+    description=(
+        "取得黃金（XAU/USD）報價：PAXGUSDT 即時代理價（Binance）與 COMEX GC=F 期貨價（Yahoo）。"
+        "每個來源都附實際延遲分鐘數、資料時間與來源標籤；抓不到就回錯誤，不回假數值。"
+    ),
+)
+def get_gold() -> dict:
+    """回傳黃金報價、來源與延遲。"""
+    try:
+        payload = _query.get_gold()
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
+    name="get_macro",
+    description=(
+        "取得美國總體經濟指標：失業率（LNS14000000）與非農就業人數（CES0000000001）。"
+        "資料來自 BLS Public Data API（免金鑰），每個序列附最新值、前期值、資料期與實際落後天數。"
+    ),
+)
+def get_macro() -> dict:
+    """回傳總體指標序列。"""
+    try:
+        payload = _query.get_macro()
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
+    name="get_analysis",
+    description=(
+        "取得某標的的分析結論：趨勢／動能／波動／支撐壓力／量價五個面向。"
+        "每條結論都含白話判斷、依據（數值與時間區間）與失效條件；數字全由實際 K 線算出。"
+    ),
+)
+def get_analysis(symbol: str, interval: str = "1d", limit: int = 300) -> dict:
+    """symbol：標的代號；interval：K 線週期；limit：使用的 K 線根數。"""
+    try:
+        payload = _query.get_analysis(symbol, interval, limit)
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
+    name="run_param_test",
+    description=(
+        "參數測試：同一策略用不同參數並排回測比較。"
+        "回傳每一組參數的總報酬、年化、夏普、最大回撤、勝率與交易筆數（全部由實際 K 線算出）。"
+        "values 用逗號分隔，例如 \"5,10,20,30\"。"
+    ),
+)
+def run_param_test(
+    symbol: str,
+    strategy: str,
+    param: str,
+    values: str,
+    interval: str = "1d",
+    limit: int = 400,
+    base_params: str = "",
+) -> dict:
+    """symbol：標的；strategy：策略 id；param：要測的參數名；values：逗號分隔的測試值。"""
+    parsed: dict = {}
+    if base_params.strip():
+        try:
+            loaded = json.loads(base_params)
+        except (TypeError, ValueError):
+            raise ToolError("base_params 必須是 JSON 物件") from None
+        if not isinstance(loaded, dict):
+            raise ToolError("base_params 必須是 JSON 物件") from None
+        parsed = loaded
+    items = [item.strip() for item in (values or "").split(",") if item.strip()]
+    try:
+        payload = _query.run_param_test(
+            symbol, strategy, param, items, interval, limit, parsed
+        )
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
+    name="get_world_summary",
+    description=(
+        "取得世界局勢摘要（GDELT DOC 2.0 事件資料的本機彙整）："
+        "國家分布與占比、時間軸、關鍵詞統計與最新標題。"
+    ),
+)
+def get_world_summary(query: str = "economy", limit: int = 100) -> dict:
+    """query：GDELT 關鍵字（預設 economy）；limit：彙整的文章筆數。"""
+    try:
+        payload = _query.get_world_summary(query, limit)
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
+    name="get_settings",
+    description=(
+        "讀取本機儲存的使用者自訂設定（自選清單、圖表、指標、策略參數、資料來源、版面與主題）。"
+        "回傳 {settings: {...}, updated_at: Unix 毫秒}。"
+    ),
+)
+def get_settings() -> dict:
+    """回傳目前設定。"""
+    try:
+        return _query.get_settings()
+    except QueryError as err:
+        raise _fail(err)
+
+
+@server.tool(
+    name="set_settings",
+    description=(
+        "寫入使用者自訂設定到本機 SQLite（會覆蓋整份設定）。"
+        "settings 是 JSON 物件；建議先 get_settings 取得現況再修改後回寫。"
+    ),
+)
+def set_settings(settings: dict) -> dict:
+    """settings：完整設定物件（會覆蓋既有設定）。"""
+    if not isinstance(settings, dict):
+        raise ToolError("settings 必須是 JSON 物件") from None
+    try:
+        return _query.save_settings(settings)
+    except QueryError as err:
+        raise _fail(err)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
 
 
 def main() -> None:

@@ -1,6 +1,7 @@
 """SQLite 儲存層：報價快照、K 線、新聞、社群情緒、事件、擷取紀錄。"""
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -78,6 +79,20 @@ CREATE TABLE IF NOT EXISTS events (
     fetched_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_events_query ON events(query, published_at DESC);
+CREATE TABLE IF NOT EXISTS macro_series (
+    series_id  TEXT NOT NULL,
+    period     TEXT NOT NULL,
+    value      REAL,
+    source     TEXT,
+    fetched_at INTEGER,
+    PRIMARY KEY (series_id, period)
+);
+CREATE INDEX IF NOT EXISTS idx_macro_series ON macro_series(series_id, period DESC);
+CREATE TABLE IF NOT EXISTS user_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS fetch_log (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     ts     INTEGER,
@@ -410,3 +425,102 @@ def recent_logs(limit: int = 20) -> list[dict]:
     conn = get_conn()
     rows = conn.execute("SELECT * FROM fetch_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+# ---------- 總體經濟指標（BLS／FRED） ----------
+
+def upsert_macro(rows: Iterable[dict]) -> int:
+    """寫入總體指標資料列（series_id + period 為主鍵，重複時覆寫）。"""
+    conn = get_conn()
+    now = int(time.time() * 1000)
+    count = 0
+    with _lock:
+        for row in rows:
+            conn.execute(
+                "INSERT INTO macro_series (series_id, period, value, source, fetched_at) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(series_id, period) DO UPDATE SET "
+                "value = excluded.value, source = excluded.source, fetched_at = excluded.fetched_at",
+                (
+                    row["series_id"],
+                    row["period"],
+                    row.get("value"),
+                    row.get("source"),
+                    now,
+                ),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def list_macro(series_id: str, limit: int = 24) -> list[dict]:
+    """某個總體序列的歷史（新到舊）。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM macro_series WHERE series_id = ? ORDER BY period DESC LIMIT ?",
+        (series_id, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def macro_series_ids() -> list[str]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT DISTINCT series_id FROM macro_series ORDER BY series_id"
+    ).fetchall()
+    return [r["series_id"] for r in rows]
+
+
+def macro_total() -> int:
+    conn = get_conn()
+    row = conn.execute("SELECT COUNT(*) AS c FROM macro_series").fetchone()
+    return int(row["c"])
+
+
+# ---------- 使用者自訂設定 ----------
+
+def get_setting(key: str) -> dict | None:
+    """讀取設定（JSON 字串）；沒有就回 None。"""
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT value, updated_at FROM user_settings WHERE key = ?", (key,)
+    ).fetchone()
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["value"])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    payload["_updated_at"] = int(row["updated_at"] or 0)
+    return payload
+
+
+def set_setting(key: str, payload: dict) -> int:
+    """寫入設定；回傳寫入時間（Unix 毫秒）。"""
+    conn = get_conn()
+    now = int(time.time() * 1000)
+    with _lock:
+        conn.execute(
+            "INSERT INTO user_settings (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (key, json.dumps(payload, ensure_ascii=False), now),
+        )
+        conn.commit()
+    return now
+
+
+def list_settings() -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute("SELECT key, updated_at FROM user_settings ORDER BY key").fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_setting(key: str) -> bool:
+    conn = get_conn()
+    with _lock:
+        cur = conn.execute("DELETE FROM user_settings WHERE key = ?", (key,))
+        conn.commit()
+    return cur.rowcount > 0

@@ -6,6 +6,8 @@
 新聞：RSS 輪詢（10 分鐘）。
 社群：Stocktwits 輪詢（15 分鐘）。
 事件：GDELT 輪詢（5 分鐘；API 本身限每 5 秒 1 次，provider 內有間隔保護）。
+黃金：PAXGUSDT 即時代理（15 秒）＋ COMEX GC=F 每日結算價。
+總體：BLS 免金鑰 API（6 小時）。
 """
 from __future__ import annotations
 
@@ -13,6 +15,9 @@ import asyncio
 import contextlib
 import logging
 import time
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -31,6 +36,8 @@ from .config import (
 )
 from .net import make_client
 from .providers import binance, crypto, gdelt
+from .providers import gold as gold_provider
+from .providers import macro as macro_provider
 from .providers import news as news_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse, us
@@ -60,6 +67,8 @@ class MarketScheduler:
         self._news_lock = asyncio.Lock()
         self._sentiment_lock = asyncio.Lock()
         self._events_lock = asyncio.Lock()
+        self._gold_lock = asyncio.Lock()
+        self._macro_lock = asyncio.Lock()
         self._last_publish = 0.0
         # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
         self._ws_last: dict[str, float] = {}
@@ -259,6 +268,60 @@ class MarketScheduler:
             db.log_fetch("events", True, f"{len(rows)} articles")
             await broadcaster.publish("events", {"query": query, "count": len(rows)})
 
+    # ---------- 黃金（PAXG 即時代理＋COMEX 期貨） ----------
+    async def refresh_gold(self) -> None:
+        if self._gold_lock.locked():
+            return
+        async with self._gold_lock:
+            try:
+                quote = await gold_provider.fetch_paxg_quote(self.client)
+            except Exception as exc:
+                db.log_fetch("gold:paxg", False, repr(exc))
+                quote = None
+            if quote:
+                db.upsert_quotes([quote])
+                db.log_fetch("gold:paxg", True, str(quote.get("price")))
+                await broadcaster.publish("quote", quote)
+            try:
+                bars, source = await asyncio.to_thread(gold_provider.fetch_futures_daily, 6)
+            except Exception as exc:
+                db.log_fetch("gold:futures", False, repr(exc))
+                return
+            db.upsert_candles(gold_provider.GOLD_FUTURE_CODE, "1d", bars)
+            try:
+                futures = gold_provider.quote_from_futures_bars(
+                    gold_provider.GOLD_FUTURE_NAME, bars, source
+                )
+            except Exception as exc:
+                db.log_fetch("gold:futures", False, repr(exc))
+                return
+            db.upsert_quotes([futures])
+            db.log_fetch("gold:futures", True, f"{len(bars)} bars")
+            await broadcaster.publish("quote", futures)
+
+    async def refresh_gold_candles(self) -> None:
+        try:
+            bars, _source = await gold_provider.fetch_paxg_daily(self.client, 400)
+        except Exception as exc:
+            db.log_fetch("gold:paxg_candles", False, repr(exc))
+            return
+        db.upsert_candles(gold_provider.PAXG_SYMBOL, "1d", bars)
+        db.log_fetch("gold:paxg_candles", True, f"{len(bars)} bars")
+
+    # ---------- 總體經濟（BLS 免金鑰） ----------
+    async def refresh_macro(self) -> None:
+        if self._macro_lock.locked():
+            return
+        async with self._macro_lock:
+            try:
+                rows = await macro_provider.fetch_all(self.client)
+            except Exception as exc:
+                db.log_fetch("macro", False, repr(exc))
+                return
+            count = db.upsert_macro(rows)
+            db.log_fetch("macro", True, f"{count} points")
+            await broadcaster.publish("macro", {"count": count})
+
     # ---------- 生命週期 ----------
     async def start(self) -> None:
         self.scheduler.add_job(
@@ -300,6 +363,33 @@ class MarketScheduler:
             id="us_quotes",
             max_instances=1,
             coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_gold,
+            "interval",
+            seconds=BINANCE_REST_INTERVAL_SECONDS,
+            id="gold_quotes",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_gold_candles,
+            "interval",
+            seconds=CANDLE_REFRESH_SECONDS,
+            id="gold_candles",
+            max_instances=1,
+            coalesce=True,
+        )
+        # APScheduler 的 interval 觸發第一次會延遲一個週期，
+        # 所以總體指標明確指定 next_run_time＝啟動後立刻抓一次。
+        self.scheduler.add_job(
+            self.refresh_macro,
+            "interval",
+            minutes=360,
+            id="macro",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
         )
         self.scheduler.add_job(
             self.refresh_news,
