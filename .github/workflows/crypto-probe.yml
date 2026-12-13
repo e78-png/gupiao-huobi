@@ -1,0 +1,40 @@
+name: crypto-source-probe
+
+# 暫時性探測：確認哪些免 key 公開加密來源在 GitHub Actions runner 上抓得到。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: probe endpoints
+        run: |
+          set +e
+          UA='Mozilla/5.0 (compatible; gupiao-huobi/0.1)'
+          probe() {
+            name="$1"; url="$2"
+            out=$(curl -sS -m 25 -o /tmp/body.txt -w '%{http_code}' -A "$UA" "$url" 2>/tmp/err.txt)
+            size=$(wc -c < /tmp/body.txt 2>/dev/null | tr -d ' ')
+            head=$(head -c 180 /tmp/body.txt 2>/dev/null | tr -d '\n')
+            printf 'PROBE|%s|http=%s|bytes=%s|head=%s\n' "$name" "$out" "$size" "$head"
+          }
+          probe binance_vision_ticker 'https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT'
+          probe binance_vision_klines 'https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=3'
+          probe binance_api 'https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT'
+          probe kraken_ticker 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD,ETHUSD,SOLUSD'
+          probe kraken_ohlc 'https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1440'
+          probe coinbase_ticker 'https://api.exchange.coinbase.com/products/BTC-USD/ticker'
+          probe coinbase_candles 'https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400'
+          probe coingecko 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true'
+          probe bybit 'https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT'
+          probe okx 'https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT'
+          probe coincap 'https://api.coincap.io/v2/assets?ids=bitcoin'
+          probe binance_vision_exchange 'https://data-api.binance.vision/api/v3/exchangeInfo?symbol=BTCUSDT'
+          echo '--- runner ip ---'
+          curl -sS -m 15 https://api.ipify.org || true
+          echo
