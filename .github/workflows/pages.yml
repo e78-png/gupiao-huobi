@@ -17,7 +17,9 @@ permissions:
 
 concurrency:
   group: pages-publish
-  cancel-in-progress: false
+  # 新的部署取代舊的：Pages 的部署本身是「整包置換」，
+  # 讓舊的半成品部署繼續跑只會多燒 runner 與造成部署互相取消。
+  cancel-in-progress: true
 
 jobs:
   snapshot:
