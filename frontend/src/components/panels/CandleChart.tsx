@@ -197,6 +197,10 @@ export function CandleChart({
 
   /* 十字游標：最新 bars 與秒級時間軸（給二分搜尋用） */
   const barsRef = useRef(bars);
+  /** 目前區間顯示幾根 K 線：時間軸標籤用「日期」還是「年/月」由它決定（避免同月重複標籤） */
+  const visibleBarsRef = useRef(bars.length);
+  /** 目前週期（formatter 只在建立圖表時綁一次，靠 ref 拿到最新值） */
+  const intervalRef = useRef(interval);
   const barSecondsRef = useRef<number[]>([]);
   const legendEnabledRef = useRef(showCrosshairLegend);
   const hoverIndexRef = useRef<number | null>(null);
@@ -238,6 +242,12 @@ export function CandleChart({
         rightOffset: 3,
         timeVisible: interval !== "1d",
         secondsVisible: false,
+        // 刻度標籤一律由時間本身算出，且在同一種格式下必然唯一：
+        // 日線在區間窄（≤ 90 根）時顯示「月/日」（12/1、12/8），
+        // 區間寬時顯示「年/月」（2026/12）；小時線顯示「時:分」，
+        // 換日的第一個刻度帶上「月/日」。這樣不會出現兩個一模一樣的「12月」。
+        tickMarkFormatter: (time: Time, tickMarkType: number) =>
+          tickLabelOf(time, tickMarkType, interval, bars.length),
       },
       crosshair: {
         mode: CrosshairMode.Normal,
@@ -353,8 +363,37 @@ export function CandleChart({
   }, [chartType]);
 
   useEffect(() => {
+    intervalRef.current = interval;
     chartRef.current?.timeScale().applyOptions({ timeVisible: interval !== "1d" });
   }, [interval]);
+
+  /* 可見範圍改變時記下顯示幾根，時間軸標籤格式才不會出現重複的同月標籤 */
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const timeScale = chart.timeScale();
+    const applyTicks = () => {
+      // 每次給一個新的 formatter 實例，圖表才會重畫刻度（內容仍由時間算出）
+      chart.applyOptions({
+        timeScale: {
+          tickMarkFormatter: (time: Time, tickMarkType: number) =>
+            tickLabelOf(time, tickMarkType, intervalRef.current, visibleBarsRef.current),
+        },
+      });
+    };
+    const update = () => {
+      const range = timeScale.getVisibleLogicalRange();
+      visibleBarsRef.current = range
+        ? Math.max(0, Math.round(range.to - range.from))
+        : barsRef.current.length;
+      applyTicks();
+    };
+    update();
+    timeScale.subscribeVisibleLogicalRangeChange(update);
+    return () => {
+      timeScale.unsubscribeVisibleLogicalRangeChange(update);
+    };
+  }, [bars]);
 
   /* 配色／格線：theme 或 showGrid 改變時即時套用 */
   useEffect(() => {
@@ -831,6 +870,46 @@ function businessDayToSeconds(day: Time): number | null {
     Date.UTC(day.year, day.month - 1, day.day) / 1000,
   );
   return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * 時間軸刻度文字。
+ *
+ * 刻意讓同一種格式下標籤必然唯一，避免窄畫面出現兩個「12月」：
+ * - 日線區間 ≤ 90 根：月/日（12/1、12/8）
+ * - 日線區間 > 90 根：年/月（2026/12）
+ * - 小時線：時:分；跨日的第一個刻度帶月/日
+ */
+function tickLabelOf(time: Time, tickMarkType: number, interval: string, visibleBars: number): string {
+  const seconds = timeToSeconds(time);
+  if (seconds === null) return "";
+  const date = new Date(seconds * 1000);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
+  const day = date.getUTCDate();
+  const hour = String(date.getUTCHours()).padStart(2, "0");
+  const minute = String(date.getUTCMinutes()).padStart(2, "0");
+  if (interval !== "1d") {
+    // tickMarkType：0=Year 1=Month 2=Day 3=Time 4=TimeWithSeconds
+    return tickMarkType >= 2 ? month + "/" + day + " " + hour + ":" + minute : hour + ":" + minute;
+  }
+  if (visibleBars <= 90) return month + "/" + day;
+  return year + "/" + String(month).padStart(2, "0");
+}
+
+/** 把 lightweight-charts 的 Time 轉成秒（UTC）；BusinessDay 或字串也能處理 */
+function timeToSeconds(time: Time): number | null {
+  if (typeof time === "number") return Number.isFinite(time) ? time : null;
+  if (typeof time === "string") {
+    const parsed = Date.parse(time);
+    return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : null;
+  }
+  if (time && typeof time === "object" && "year" in time) {
+    const day = time as { year: number; month: number; day: number };
+    const value = Date.UTC(day.year, day.month - 1, day.day) / 1000;
+    return Number.isFinite(value) ? value : null;
+  }
+  return null;
 }
 
 /** 時間顯示：依 interval 決定要不要帶時分（用 UTC 與圖表座標軸一致） */

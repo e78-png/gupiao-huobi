@@ -336,7 +336,17 @@ export function App() {
   /* 版本更新檢查：有新版／已是最新／查詢失敗三種狀態分開處理。
      載入時自動檢查一次，另外提供「重新檢查」按鈕讓使用者隨時再查。 */
   const runVersionCheck = useCallback(() => {
-    setVersion({ state: "checking", latest: null, url: null, publishedAt: null, message: null });
+    setVersion({
+      state: "checking",
+      latest: null,
+      url: null,
+      publishedAt: null,
+      message: null,
+      checkedAt: null,
+      stale: false,
+      fromCache: false,
+    });
+    // 6 小時內用快取、60 秒內重複點不會再打 GitHub；失敗才有機會顯示上次結果
     checkLatestRelease()
       .then((result) => setVersion(result))
       .catch(() =>
@@ -345,7 +355,10 @@ export function App() {
           latest: null,
           url: null,
           publishedAt: null,
-          message: "查詢 GitHub Releases 失敗",
+          message: "目前無法連到 GitHub，稍後再試",
+          checkedAt: Date.now(),
+          stale: false,
+          fromCache: false,
         }),
       );
   }, []);
@@ -1545,8 +1558,9 @@ export function App() {
           </p>
         ) : null}
 
-        <p className="mono mt-1 text-label text-fg-3">
-          版本 {CURRENT_VERSION}　
+        <p className="mono mt-1 text-label text-fg-3" data-version-line="">
+          版本 {CURRENT_VERSION}
+          <span aria-hidden>　·　</span>
           {version.state === "checking" ? (
             "檢查版本中…"
           ) : version.state === "up-to-date" ? (
@@ -1568,6 +1582,12 @@ export function App() {
           ) : (
             "版本檢查失敗：" + (version.message ?? "查不到 GitHub Releases")
           )}
+          {version.state !== "checking" && version.checkedAt ? (
+            <span data-version-meta="" className={version.stale ? "text-accent" : undefined}>
+              {version.stale && version.message ? "　·　" + version.message : ""}
+              {"（" + formatDateTime(version.checkedAt) + " 檢查" + (version.fromCache ? "・快取" : "") + "）"}
+            </span>
+          ) : null}
           <button
             type="button"
             onClick={runVersionCheck}
