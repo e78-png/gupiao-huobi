@@ -62,11 +62,11 @@ export function ShortcutHelp({ open, onClose }: Props) {
         className="relative w-full max-w-[520px] rounded-panel border border-line bg-ink-900 p-5"
       >
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-sm font-bold text-fg">鍵盤快捷鍵</h2>
+          <h2 className="text-secondary font-bold text-fg">鍵盤快捷鍵</h2>
           <button
             type="button"
             onClick={onClose}
-            className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+            className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
           >
             關閉
           </button>
@@ -75,15 +75,15 @@ export function ShortcutHelp({ open, onClose }: Props) {
         <div className="mt-3 flex flex-col gap-3">
           {GROUPS.map((group) => (
             <section key={group.title}>
-              <h3 className="text-[11px] font-bold text-fg-3">{group.title}</h3>
+              <h3 className="text-label font-bold text-fg-3">{group.title}</h3>
               <ul className="mt-1 flex flex-col">
                 {group.items.map((item) => (
                   <li
                     key={item.keys}
                     className="flex items-baseline justify-between gap-4 border-b border-line/60 py-1.5 last:border-b-0"
                   >
-                    <span className="text-xs text-fg-2">{item.desc}</span>
-                    <kbd className="mono shrink-0 rounded-[4px] border border-line-strong px-1.5 py-0.5 text-[11px] text-fg">
+                    <span className="text-label text-fg-2">{item.desc}</span>
+                    <kbd className="mono shrink-0 rounded-[4px] border border-line-strong px-1.5 py-0.5 text-label text-fg">
                       {item.keys}
                     </kbd>
                   </li>
@@ -93,7 +93,7 @@ export function ShortcutHelp({ open, onClose }: Props) {
           ))}
         </div>
 
-        <p className="mt-3 border-t border-line pt-2 text-[11px] text-fg-3">
+        <p className="mt-3 border-t border-line pt-2 text-label text-fg-3">
           焦點在輸入框時快捷鍵不會觸發。快捷鍵只影響畫面，不會送出任何下單指令。
         </p>
       </div>

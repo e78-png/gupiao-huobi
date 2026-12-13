@@ -32,6 +32,15 @@
   --font-sans: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
   --font-mono: "Noto Sans Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
+  /* 字級層級（唯一來源）：標籤／內文／輔助／標題／主數字。
+     全站不再使用 text-[11px] 之類的零散字級。 */
+  --text-label: 11px;
+  --text-body: 13px;
+  --text-secondary: 14px;
+  --text-title: 18px;
+  --text-display: 36px;
+  --text-display-sm: 22px;
+
   /* 單一 easing */
   --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
 }

@@ -1,6 +1,32 @@
 export type MarketKey = "twse" | "us" | "crypto" | "gold";
 export type NewsMarket = "tw" | "us";
 
+/** 五檔的一個價位 */
+export interface OrderBookLevel {
+  price: number | null;
+  /** 數量；台股為張 */
+  size: number | null;
+}
+
+/**
+ * 五檔（買賣五檔）。
+ *
+ * 資料來自後端實際抓到的來源（目前只有台股 MIS 提供）；抓不到就是 null，
+ * 前端顯示「尚未提供」，不填任何示範數值。
+ */
+export interface OrderBook {
+  /** 賣五檔；index 0 ＝ 賣一（最接近現價） */
+  asks: OrderBookLevel[];
+  /** 買五檔；index 0 ＝ 買一（最接近現價） */
+  bids: OrderBookLevel[];
+  best_bid: number | null;
+  best_ask: number | null;
+  /** 來源提供的報價時間（HH:MM:SS） */
+  time: string | null;
+  /** 來源提供的報價日期（YYYYMMDD） */
+  date: string | null;
+}
+
 export interface Quote {
   symbol: string;
   market: string;
@@ -19,6 +45,8 @@ export interface Quote {
   delayed?: boolean | number | null;
   market_label?: string | null;
   as_of?: string | null;
+  /** 五檔；沒有資料就是 null */
+  order_book?: OrderBook | null;
 }
 
 export interface ListItem {

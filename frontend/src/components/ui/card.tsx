@@ -28,11 +28,11 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h2 className={cn("text-sm font-bold text-fg", className)} {...props} />;
+  return <h2 className={cn("text-secondary font-bold text-fg", className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("text-xs text-fg-3", className)} {...props} />;
+  return <p className={cn("text-label text-fg-3", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -42,7 +42,7 @@ export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivEleme
 export function CardFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("border-t border-line px-5 py-3 text-xs text-fg-3", className)}
+      className={cn("border-t border-line px-5 py-3 text-label text-fg-3", className)}
       {...props}
     />
   );

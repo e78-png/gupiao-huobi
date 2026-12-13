@@ -36,7 +36,7 @@ export function NewsPanel({ payload, error, loading, title }: Props) {
 
       <CardContent className="max-h-[520px] min-h-0 flex-1 overflow-y-auto">
         {sources.length > 0 ? (
-          <p className="mb-3 flex flex-wrap items-center gap-1.5 text-[11px] text-fg-3">
+          <p className="mb-3 flex flex-wrap items-center gap-1.5 text-label text-fg-3">
             <span>來源</span>
             {sources.map((source) => (
               <Badge key={source} variant="muted">
@@ -47,9 +47,9 @@ export function NewsPanel({ payload, error, loading, title }: Props) {
         ) : null}
 
         {error ? (
-          <p className="py-4 text-xs text-fg-3">{error}</p>
+          <p className="py-4 text-label text-fg-3">{error}</p>
         ) : items.length === 0 ? (
-          <p className="py-4 text-xs text-fg-3">{loading ? "載入中" : MISSING}</p>
+          <p className="py-4 text-label text-fg-3">{loading ? "載入中" : MISSING}</p>
         ) : (
           <ul className="flex flex-col">
             {items.map((item) => {
@@ -61,18 +61,18 @@ export function NewsPanel({ payload, error, loading, title }: Props) {
                     href={item.link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="t-fast block text-[13px] font-medium leading-snug text-fg hover:text-accent"
+                    className="t-fast block text-body font-medium leading-snug text-fg hover:text-accent"
                   >
                     {item.title}
                   </a>
 
                   {item.summary ? (
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-2">
+                    <p className="mt-1 line-clamp-2 text-label leading-relaxed text-fg-2">
                       {item.summary}
                     </p>
                   ) : null}
 
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-fg-3">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-label text-fg-3">
                     <Badge variant="outline">{item.source}</Badge>
                     {valid ? (
                       <RelativeTime

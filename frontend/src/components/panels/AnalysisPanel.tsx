@@ -112,7 +112,7 @@ export function AnalysisPanel({
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
             aria-expanded={!collapsed}
-            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
           >
             {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
             {collapsed ? "展開" : "收合"}
@@ -122,24 +122,24 @@ export function AnalysisPanel({
 
       {!collapsed ? (
         <CardContent>
-          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
+          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-label font-medium text-accent">
             {payload?.disclaimer?.trim() ? payload.disclaimer : DISCLAIMER}
           </p>
 
           {error ? (
-            <p className="py-4 text-xs text-fg-3">{error}（分析結論 {MISSING}）</p>
+            <p className="py-4 text-label text-fg-3">{error}（分析結論 {MISSING}）</p>
           ) : loading && !payload ? (
-            <p className="py-4 text-xs text-fg-3">載入中</p>
+            <p className="py-4 text-label text-fg-3">載入中</p>
           ) : !payload ? (
-            <p className="py-4 text-xs text-fg-3">{MISSING}</p>
+            <p className="py-4 text-label text-fg-3">{MISSING}</p>
           ) : (
             <>
               <section className="rounded-key border border-line px-3 py-3">
-                <h3 className="text-xs font-bold text-fg-2">一句話總結</h3>
-                <p className="mt-1 text-sm leading-relaxed text-fg">
+                <h3 className="text-label font-bold text-fg-2">一句話總結</h3>
+                <p className="mt-1 text-secondary leading-relaxed text-fg">
                   {payload.summary?.trim() ? payload.summary : MISSING}
                 </p>
-                <p className="mono tnum mt-2 text-[11px] text-fg-3">
+                <p className="mono tnum mt-2 text-label text-fg-3">
                   共 {num(payload.bars_used, 0)} 根 K 線，資料截至 {dataTo}
                   {dataFrom === "—" ? "" : "（起 " + dataFrom + "）"}
                   {" · 計算時間 "}
@@ -148,7 +148,7 @@ export function AnalysisPanel({
               </section>
 
               {conclusions.length === 0 ? (
-                <p className="mt-4 text-xs text-fg-3">結論 {MISSING}</p>
+                <p className="mt-4 text-label text-fg-3">結論 {MISSING}</p>
               ) : (
                 <ul className="mt-4 flex flex-col gap-3">
                   {conclusions.map((item, index) => {
@@ -159,39 +159,39 @@ export function AnalysisPanel({
                         className="rounded-key border border-line px-3 py-3"
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-[13px] font-bold text-fg">
+                          <h3 className="text-body font-bold text-fg">
                             {item.topic?.trim() ? item.topic : MISSING}
                           </h3>
                           <span
-                            className={"t-fast text-[11px] font-bold " + stanceClass(item.stance ?? "")}
+                            className={"t-fast text-label font-bold " + stanceClass(item.stance ?? "")}
                           >
                             {item.stance?.trim() ? item.stance : MISSING}
                           </span>
                         </div>
 
-                        <p className="mt-1 text-xs leading-relaxed text-fg-2">
+                        <p className="mt-1 text-label leading-relaxed text-fg-2">
                           {item.text?.trim() ? item.text : MISSING}
                         </p>
 
                         {evidence.length > 0 ? (
                           <div className="mt-2">
-                            <p className="text-[11px] font-bold text-fg-3">依據</p>
+                            <p className="text-label font-bold text-fg-3">依據</p>
                             <ul className="mt-1 space-y-1">
                               {evidence.map((line, i) => (
-                                <li key={i} className="mono tnum text-[11px] leading-relaxed text-fg-2">
+                                <li key={i} className="mono tnum text-label leading-relaxed text-fg-2">
                                   ・{line}
                                 </li>
                               ))}
                             </ul>
                           </div>
                         ) : (
-                          <p className="mt-2 text-[11px] text-fg-3">依據 {MISSING}</p>
+                          <p className="mt-2 text-label text-fg-3">依據 {MISSING}</p>
                         )}
 
-                        <p className="mt-2 text-[11px] leading-relaxed text-fg-3">
+                        <p className="mt-2 text-label leading-relaxed text-fg-3">
                           反面條件（失效條件）：{item.invalidation?.trim() ? item.invalidation : MISSING}
                         </p>
-                        <p className="mt-1 text-[11px] leading-relaxed text-fg-3">
+                        <p className="mt-1 text-label leading-relaxed text-fg-3">
                           計算依據：{item.basis?.trim() ? item.basis : MISSING}
                         </p>
                       </li>
@@ -201,11 +201,11 @@ export function AnalysisPanel({
               )}
 
               <section className="mt-4 rounded-key border border-line px-3 py-3">
-                <h3 className="text-xs font-bold text-fg-2">原始數值</h3>
+                <h3 className="text-label font-bold text-fg-2">原始數值</h3>
                 {metricEntries.length === 0 ? (
-                  <p className="mt-1 text-[11px] text-fg-3">{MISSING}</p>
+                  <p className="mt-1 text-label text-fg-3">{MISSING}</p>
                 ) : (
-                  <dl className="mono tnum mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+                  <dl className="mono tnum mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-label sm:grid-cols-2">
                     {metricEntries.map(([key, value]) => (
                       <div key={key} className="flex items-baseline gap-2">
                         <dt

@@ -21,7 +21,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "t-fast rounded-[6px] px-3 py-1 text-xs font-medium text-fg-3",
+        "t-fast rounded-[6px] px-3 py-1 text-label font-medium text-fg-3",
         "hover:text-fg-2",
         "data-[state=active]:bg-ink-900 data-[state=active]:text-accent",
         "data-[state=active]:shadow-[inset_0_0_0_1px_rgba(238,240,245,0.08)]",

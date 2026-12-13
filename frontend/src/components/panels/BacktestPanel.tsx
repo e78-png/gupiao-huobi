@@ -32,8 +32,8 @@ const PARAM_LABEL: Record<string, string> = {
 };
 
 const CONTROL =
-  "t-fast rounded-key border border-line bg-ink-800 px-2 py-1 text-xs text-fg hover:border-line-strong";
-const LABEL = "text-[11px] text-fg-3";
+  "t-fast rounded-key border border-line bg-ink-800 px-2 py-1 text-label text-fg hover:border-line-strong";
+const LABEL = "text-label text-fg-3";
 
 /* ------------------------------------------------------------------ *
  * 後端 payload 的讀取層
@@ -672,7 +672,7 @@ export function BacktestPanel({
           type="button"
           onClick={() => setCollapsed((prev) => !prev)}
           aria-expanded={!collapsed}
-          className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+          className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
         >
           {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
           {collapsed ? "展開" : "收合"}
@@ -681,7 +681,7 @@ export function BacktestPanel({
 
       {!collapsed ? (
         <CardContent>
-          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
+          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-label font-medium text-accent">
             {row?.disclaimer?.trim() ? row.disclaimer : DISCLAIMER}
           </p>
 
@@ -690,7 +690,7 @@ export function BacktestPanel({
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div className="flex flex-col gap-1">
                 <span className={LABEL}>標的</span>
-                <p className="mono tnum rounded-key border border-line bg-ink-800 px-2 py-1 text-xs text-fg">
+                <p className="mono tnum rounded-key border border-line bg-ink-800 px-2 py-1 text-label text-fg">
                   {symbol || MISSING}
                 </p>
               </div>
@@ -754,9 +754,9 @@ export function BacktestPanel({
             </div>
 
             {strategiesError ? (
-              <p className="mt-2 text-[11px] text-fg-3">策略清單載入失敗：{strategiesError}</p>
+              <p className="mt-2 text-label text-fg-3">策略清單載入失敗：{strategiesError}</p>
             ) : views.length > 0 && available.length === 0 ? (
-              <p className="mt-2 text-[11px] text-fg-3">
+              <p className="mt-2 text-label text-fg-3">
                 目前沒有可回測的策略（後端尚未建置這些策略的訊號）。
               </p>
             ) : null}
@@ -771,7 +771,7 @@ export function BacktestPanel({
                     onClick={() => setParamMode("default")}
                     aria-pressed={paramMode === "default"}
                     className={
-                      "t-fast rounded-key border px-2 py-1 text-[11px] " +
+                      "t-fast rounded-key border px-2 py-1 text-label " +
                       (paramMode === "default"
                         ? "border-accent bg-accent-soft text-accent"
                         : "border-line text-fg-3 hover:text-fg-2")
@@ -784,7 +784,7 @@ export function BacktestPanel({
                     onClick={() => setParamMode("custom")}
                     aria-pressed={paramMode === "custom"}
                     className={
-                      "t-fast rounded-key border px-2 py-1 text-[11px] " +
+                      "t-fast rounded-key border px-2 py-1 text-label " +
                       (paramMode === "custom"
                         ? "border-accent bg-accent-soft text-accent"
                         : "border-line text-fg-3 hover:text-fg-2")
@@ -796,7 +796,7 @@ export function BacktestPanel({
               </div>
 
               {paramKeys.length === 0 ? (
-                <p className="mt-2 text-[11px] text-fg-3">
+                <p className="mt-2 text-label text-fg-3">
                   {current ? "這個策略沒有可調參數" : "尚未選擇策略"}
                 </p>
               ) : (
@@ -831,11 +831,11 @@ export function BacktestPanel({
                   type="button"
                   onClick={() => void runBacktest()}
                   disabled={running || !strategyId}
-                  className="t-fast rounded-key border border-accent/50 bg-accent-soft px-3 py-1.5 text-xs font-bold text-accent disabled:opacity-40"
+                  className="t-fast rounded-key border border-accent/50 bg-accent-soft px-3 py-1.5 text-label font-bold text-accent disabled:opacity-40"
                 >
                   {running ? "計算中…" : "執行回測"}
                 </button>
-                <span className="text-[11px] text-fg-3">
+                <span className="text-label text-fg-3">
                   以下數字皆由 {symbol} 的實際 {intervalSel} K 線（{limitValue} 根）算出。
                 </span>
               </div>
@@ -844,23 +844,23 @@ export function BacktestPanel({
 
           {/* 回測統計 */}
           {result?.error ? (
-            <p className="mt-3 rounded-key border border-line px-3 py-2 text-xs text-fg-3">
+            <p className="mt-3 rounded-key border border-line px-3 py-2 text-label text-fg-3">
               {result.error}（回測統計 {MISSING}）
             </p>
           ) : !row ? (
-            <p className="mt-3 text-xs text-fg-3">
+            <p className="mt-3 text-label text-fg-3">
               {running ? "計算中…" : "尚未執行回測"}
             </p>
           ) : (
             <>
               <section className="mt-3 rounded-key border border-line px-3 py-3">
-                <h3 className="text-xs font-bold text-fg-2">
+                <h3 className="text-label font-bold text-fg-2">
                   回測統計
                   {row.strategy ? " · " + row.strategy : ""}
                   {row.status ? " · " + row.status : ""}
                 </h3>
 
-                <dl className="mono tnum mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs lg:grid-cols-3">
+                <dl className="mono tnum mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-label lg:grid-cols-3">
                   <div className="flex items-baseline gap-2">
                     <dt className={LABEL}>總報酬</dt>
                     <dd className={pctTone(row.totalReturn)}>{pct(row.totalReturn)}</dd>
@@ -923,7 +923,7 @@ export function BacktestPanel({
                   </div>
                 </dl>
 
-                <p className="mono tnum mt-2 text-[11px] text-fg-3">
+                <p className="mono tnum mt-2 text-label text-fg-3">
                   資料期間{" "}
                   {formatDateTime(row.dataFrom) === "—" || formatDateTime(row.dataTo) === "—"
                     ? MISSING
@@ -935,18 +935,18 @@ export function BacktestPanel({
                 </p>
 
                 {row.note ? (
-                  <p className="mt-2 text-[11px] leading-relaxed text-fg-3">備註：{row.note}</p>
+                  <p className="mt-2 text-label leading-relaxed text-fg-3">備註：{row.note}</p>
                 ) : null}
                 {row.reason ? (
-                  <p className="mt-1 text-[11px] leading-relaxed text-fg-2">{row.reason}</p>
+                  <p className="mt-1 text-label leading-relaxed text-fg-2">{row.reason}</p>
                 ) : null}
                 {row.method ? (
-                  <p className="mt-1 text-[11px] leading-relaxed text-fg-3">
+                  <p className="mt-1 text-label leading-relaxed text-fg-3">
                     計算方法：{row.method}
                   </p>
                 ) : null}
                 {row.hasOpenPosition ? (
-                  <p className="mt-2 text-[11px] text-fg-3">
+                  <p className="mt-2 text-label text-fg-3">
                     資料期間結束時仍有未平倉部位（未平倉不計入勝率，總報酬含未實現損益）。
                   </p>
                 ) : null}
@@ -955,8 +955,8 @@ export function BacktestPanel({
               {/* 交易明細 */}
               <section className="mt-3 rounded-key border border-line px-3 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold text-fg-2">交易明細</h3>
-                  <p className="mono text-[11px] text-fg-3">
+                  <h3 className="text-label font-bold text-fg-2">交易明細</h3>
+                  <p className="mono text-label text-fg-3">
                     {trades.length === 0
                       ? MISSING
                       : truncated
@@ -966,12 +966,12 @@ export function BacktestPanel({
                 </div>
 
                 {trades.length === 0 ? (
-                  <p className="mt-2 text-[11px] text-fg-3">{MISSING}</p>
+                  <p className="mt-2 text-label text-fg-3">{MISSING}</p>
                 ) : (
                   <div className="mt-2 max-h-[320px] overflow-auto">
-                    <table className="w-full border-collapse text-xs">
+                    <table className="w-full border-collapse text-label">
                       <thead className="sticky top-0 bg-ink-900">
-                        <tr className="border-b border-line text-left text-[11px] text-fg-3">
+                        <tr className="border-b border-line text-left text-label text-fg-3">
                           <th className="py-1 pr-3 font-medium">進場時間</th>
                           <th className="py-1 pr-3 font-medium">進場價</th>
                           <th className="py-1 pr-3 font-medium">出場時間</th>
@@ -1017,7 +1017,7 @@ export function BacktestPanel({
 
           {/* 參數測試 */}
           <section className="mt-3 rounded-key border border-line px-3 py-3">
-            <h3 className="text-xs font-bold text-fg-2">參數測試</h3>
+            <h3 className="text-label font-bold text-fg-2">參數測試</h3>
 
             <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="flex flex-col gap-1">
@@ -1060,7 +1060,7 @@ export function BacktestPanel({
                   type="button"
                   onClick={() => void runParamTest()}
                   disabled={paramRunning || !testParam || !strategyId}
-                  className="t-fast rounded-key border border-line-strong px-3 py-1.5 text-xs text-fg-2 hover:border-accent/60 hover:text-accent disabled:opacity-40"
+                  className="t-fast rounded-key border border-line-strong px-3 py-1.5 text-label text-fg-2 hover:border-accent/60 hover:text-accent disabled:opacity-40"
                 >
                   {paramRunning ? "計算中…" : "執行參數測試"}
                 </button>
@@ -1068,22 +1068,22 @@ export function BacktestPanel({
             </div>
 
             {paramError ? (
-              <p className="mt-2 text-[11px] text-fg-3">{paramError}</p>
+              <p className="mt-2 text-label text-fg-3">{paramError}</p>
             ) : !paramRows ? (
-              <p className="mt-2 text-[11px] text-fg-3">
+              <p className="mt-2 text-label text-fg-3">
                 {paramRunning ? "計算中…" : "尚未執行參數測試"}
               </p>
             ) : paramRows.length === 0 ? (
-              <p className="mt-2 text-[11px] text-fg-3">{MISSING}</p>
+              <p className="mt-2 text-label text-fg-3">{MISSING}</p>
             ) : (
               <>
-                <p className="mono mt-2 text-[11px] text-fg-3">
+                <p className="mono mt-2 text-label text-fg-3">
                   同一組基準參數下比較 {testParam} 的不同取值（數字皆由實際 {intervalSel} K 線算出）。
                 </p>
                 <div className="mt-2 max-h-[320px] overflow-auto">
-                  <table className="w-full border-collapse text-xs">
+                  <table className="w-full border-collapse text-label">
                     <thead className="sticky top-0 bg-ink-900">
-                      <tr className="border-b border-line text-left text-[11px] text-fg-3">
+                      <tr className="border-b border-line text-left text-label text-fg-3">
                         <th className="py-1 pr-3 font-medium">{testParam}</th>
                         <th className="py-1 pr-3 font-medium">全部參數</th>
                         <th className="py-1 pr-3 font-medium">總報酬</th>
@@ -1113,13 +1113,13 @@ export function BacktestPanel({
                                 ? num(item.params[testParam], digitsOf(item.params[testParam]))
                                 : MISSING}
                             </td>
-                            <td className="mono py-1 pr-3 text-[11px] text-fg-3">
+                            <td className="mono py-1 pr-3 text-label text-fg-3">
                               {paramText || MISSING}
                             </td>
                             <td className={"mono tnum py-1 pr-3 " + pctTone(item.totalReturn)}>
                               {pct(item.totalReturn)}
                               {isBest ? (
-                                <span className="ml-1 text-[10px] font-bold text-accent">最佳</span>
+                                <span className="ml-1 text-label font-bold text-accent">最佳</span>
                               ) : null}
                             </td>
                             <td className={"mono tnum py-1 pr-3 " + pctTone(item.cagr)}>
@@ -1150,7 +1150,7 @@ export function BacktestPanel({
                     {paramRows
                       .filter((item) => item.reason)
                       .map((item, index) => (
-                        <li key={index} className="text-[11px] text-fg-3">
+                        <li key={index} className="text-label text-fg-3">
                           {Object.entries(item.params)
                             .map(([key, value]) => key + "=" + value)
                             .join(" ")}

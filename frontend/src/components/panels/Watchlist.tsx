@@ -81,7 +81,7 @@ export function Watchlist({
           onChange={(event) => setQuery(event.target.value)}
           placeholder="搜尋名稱或代號"
           aria-label="搜尋標的"
-          className="mono min-w-0 flex-1 rounded-[6px] border border-line bg-ink-900 px-2 py-1 text-[11px] text-fg placeholder:text-fg-3"
+          className="mono min-w-0 flex-1 rounded-[6px] border border-line bg-ink-900 px-2 py-1 text-label text-fg placeholder:text-fg-3"
         />
         <button
           type="button"
@@ -89,7 +89,7 @@ export function Watchlist({
           aria-pressed={sort === "change"}
           title="依漲跌幅排序"
           className={cn(
-            "t-fast shrink-0 rounded-[6px] border px-1.5 py-1 text-[11px]",
+            "t-fast shrink-0 rounded-[6px] border px-1.5 py-1 text-label",
             sort === "change"
               ? "border-accent/50 bg-accent-soft text-accent"
               : "border-line text-fg-3 hover:text-fg-2",
@@ -109,7 +109,7 @@ export function Watchlist({
               onClick={() => onGroupChange?.(item.id)}
               aria-pressed={(activeGroup ?? "") === item.id}
               className={cn(
-                "t-fast shrink-0 rounded-[6px] border px-2 py-0.5 text-[11px]",
+                "t-fast shrink-0 rounded-[6px] border px-2 py-0.5 text-label",
                 (activeGroup ?? "") === item.id
                   ? "border-accent/50 bg-accent-soft text-accent"
                   : "border-line text-fg-3 hover:text-fg-2",
@@ -123,7 +123,7 @@ export function Watchlist({
       ) : null}
 
       {/* 欄位表頭 */}
-      <div className="flex items-baseline justify-between gap-3 border-b border-line px-4 py-1.5 text-[11px] text-fg-3">
+      <div className="flex items-baseline justify-between gap-3 border-b border-line px-4 py-1.5 text-label text-fg-3">
         <span>標的</span>
         <span className="flex shrink-0 gap-2">
           <span>最新</span>
@@ -132,7 +132,7 @@ export function Watchlist({
       </div>
 
       {rows.length === 0 ? (
-        <p className="px-4 py-3 text-xs text-fg-3">
+        <p className="px-4 py-3 text-label text-fg-3">
           {items.length === 0 ? "尚未提供" : "沒有符合的標的"}
         </p>
       ) : null}
@@ -157,33 +157,33 @@ export function Watchlist({
             )}
           >
             <span className="flex min-w-0 flex-col">
-              <span className="truncate text-[13px] font-medium leading-tight text-fg">
+              <span className="truncate text-body font-medium leading-tight text-fg">
                 {item.name}
               </span>
-              <span className="mono truncate text-[11px] leading-tight text-fg-3">{symbol}</span>
+              <span className="mono truncate text-label leading-tight text-fg-3">{symbol}</span>
             </span>
 
             <span className="flex shrink-0 items-baseline gap-2">
-              <span className="mono tnum text-[13px] font-medium leading-tight text-fg">
+              <span className="mono tnum text-body font-medium leading-tight text-fg">
                 {quote?.price === null || quote?.price === undefined
                   ? "尚未提供"
                   : num(quote.price, digits)}
               </span>
               <span className="flex w-[62px] flex-col items-end">
                 {change === null || change === undefined ? (
-                  <span className="text-[11px] leading-tight text-fg-3">尚未提供</span>
+                  <span className="text-label leading-tight text-fg-3">尚未提供</span>
                 ) : (
-                  <span className="mono tnum text-[11px] leading-tight text-fg-2">
+                  <span className="mono tnum text-label leading-tight text-fg-2">
                     {signed(change, digits)}
                   </span>
                 )}
                 {changePct === null ? (
-                  <span className="text-[11px] leading-tight text-fg-3">尚未提供</span>
+                  <span className="text-label leading-tight text-fg-3">尚未提供</span>
                 ) : (
                   <TickerPriceChange
                     change={changePct}
                     isPercent
-                    className="text-[11px] leading-tight"
+                    className="text-label leading-tight"
                   />
                 )}
               </span>

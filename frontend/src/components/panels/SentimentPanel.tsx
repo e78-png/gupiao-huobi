@@ -53,7 +53,7 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
 
       <CardContent className="max-h-[520px] min-h-0 flex-1 overflow-y-auto">
         {error ? (
-          <p className="py-4 text-xs text-fg-3">{error}</p>
+          <p className="py-4 text-label text-fg-3">{error}</p>
         ) : (
           <>
             <div className="flex h-2 w-full overflow-hidden rounded-key bg-ink-800">
@@ -62,7 +62,7 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
               <div className="bg-fg-3" style={{ width: share(counts.neutral) + "%" }} />
             </div>
 
-            <div className="mt-2 flex flex-wrap gap-4 text-xs text-fg-2">
+            <div className="mt-2 flex flex-wrap gap-4 text-label text-fg-2">
               <span className="flex items-center gap-1.5">
                 <span aria-hidden className="size-2 rounded-full bg-up" />
                 看多 <span className="mono tnum">{counts.bullish}</span>
@@ -78,7 +78,7 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
             </div>
 
             {items.length === 0 ? (
-              <p className="py-4 text-xs text-fg-3">{loading ? "載入中" : MISSING}</p>
+              <p className="py-4 text-label text-fg-3">{loading ? "載入中" : MISSING}</p>
             ) : (
               <ul className="mt-3 flex flex-col">
                 {items.map((item) => {
@@ -87,14 +87,14 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
                   return (
                     <li key={item.id} className="border-b border-line py-3 last:border-b-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-medium text-fg">{item.author}</span>
+                        <span className="text-body font-medium text-fg">{item.author}</span>
                         <Badge variant={VARIANT[item.sentiment]}>{LABEL[item.sentiment]}</Badge>
                         {valid ? (
                           <RelativeTime
                             time={time}
                             dateFormatOptions={{ year: "numeric", month: "2-digit", day: "2-digit" }}
                             timeFormatOptions={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-                            className="inline-flex items-center gap-1.5 text-[11px] text-fg-3"
+                            className="inline-flex items-center gap-1.5 text-label text-fg-3"
                           >
                             <RelativeTimeZone zone="Asia/Taipei">
                               <RelativeTimeZoneDate />
@@ -104,9 +104,9 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
                         ) : null}
                       </div>
 
-                      <p className="mt-1 text-[13px] leading-relaxed text-fg-2">{item.body}</p>
+                      <p className="mt-1 text-body leading-relaxed text-fg-2">{item.body}</p>
 
-                      <div className="mt-2 flex items-center gap-2 text-[11px] text-fg-3">
+                      <div className="mt-2 flex items-center gap-2 text-label text-fg-3">
                         <span className="mono flex items-center gap-1 tnum">
                           <HeartIcon aria-hidden width={12} height={12} />
                           {item.likes}

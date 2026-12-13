@@ -109,12 +109,12 @@ function Panel({
       )}
     >
       <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
-        <h2 className="text-[11px] font-bold tracking-wide text-fg-3">{title}</h2>
+        <h2 className="text-label font-bold tracking-wide text-fg-3">{title}</h2>
         <button
           type="button"
           onClick={() => onToggle(panelKey)}
           aria-expanded={open}
-          className="t-fast rounded-[6px] px-1.5 py-0.5 text-[11px] text-fg-3 hover:text-fg-2"
+          className="t-fast rounded-[6px] px-1.5 py-0.5 text-label text-fg-3 hover:text-fg-2"
         >
           {open ? "收合" : "展開"}
         </button>
@@ -708,7 +708,8 @@ export function App() {
     );
   }, [strategies]);
 
-  /* 面板收合狀態存在設定裡（面板 key：watchlist／chart／analysis／news／detail） */
+  /* 面板收合狀態存在設定裡（面板 key：watchlist／chart／analysis／news／detail，
+     以及整欄的 left／right）。整欄收合後圖表會長高、佔滿可用寬度。 */
   const panels = settings.layout.panels;
   const togglePanel = useCallback((key: string) => {
     setSettings((prev) => ({
@@ -722,6 +723,18 @@ export function App() {
       },
     }));
   }, []);
+
+  /* 左欄（標的清單）與右欄（分析／新聞）可完全收合 */
+  const leftOpen = panels.left !== false;
+  const rightOpen = panels.right !== false;
+  const chartFill = !leftOpen || !rightOpen;
+  const quoteGridClass = leftOpen
+    ? rightOpen
+      ? "xl:grid-cols-[272px_minmax(0,1fr)_320px]"
+      : "xl:grid-cols-[272px_minmax(0,1fr)]"
+    : rightOpen
+      ? "xl:grid-cols-[minmax(0,1fr)_320px]"
+      : "xl:grid-cols-[minmax(0,1fr)]";
 
   /* 圖上最多疊兩種指標（均線、布林通道）；其餘移到圖下方的明細表 */
   const chartIndicatorIds = useMemo<("ma" | "boll")[]>(() => {
@@ -911,7 +924,7 @@ export function App() {
       {STATIC_MODE ? (
         <div className="border-b border-line bg-ink-900 px-3 py-2 sm:px-6">
           <div className="mx-auto w-full max-w-[1600px]">
-            <p className="text-[11px] leading-relaxed text-fg-3">
+            <p className="text-label leading-relaxed text-fg-3">
               <span className="font-bold text-accent">GitHub Pages 版</span>
               ：資料由 GitHub Actions 排程每 {staticMeta?.update_interval_minutes ?? "—"} 分鐘抓取一次，
               資料時間{" "}
@@ -921,7 +934,7 @@ export function App() {
               ；這是排程更新、不是逐筆即時，美股為每日收盤資料。
             </p>
             {staticMeta?.sources ? (
-              <p className="mt-1 text-[11px] text-fg-3">
+              <p className="mt-1 text-label text-fg-3">
                 來源狀態：{" "}
                 {Object.entries(staticMeta.sources)
                   .map(
@@ -936,7 +949,7 @@ export function App() {
               </p>
             ) : null}
             {offline ? (
-              <p className="mt-1 text-[11px] font-bold text-up">
+              <p className="mt-1 text-label font-bold text-up">
                 目前離線：抓不到新的快照，畫面上的資料時間就是最後一次成功抓取的時間。
               </p>
             ) : null}
@@ -954,7 +967,7 @@ export function App() {
               <CardDescription>{fatal}</CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-xs text-fg-3">
+              <p className="text-label text-fg-3">
                 請在 backend 目錄啟動服務（127.0.0.1:8000）後重新整理
               </p>
             </CardContent>
@@ -963,10 +976,11 @@ export function App() {
 
         {tab === "quote" ? (
           <div
-            className="grid grid-cols-1 gap-4 xl:grid-cols-[272px_minmax(0,1fr)_320px]"
+            className={"grid grid-cols-1 gap-4 " + quoteGridClass}
             style={{ gap: settings.layout.density === "compact" ? 10 : 16 }}
           >
-            {/* 左欄：目前市場的標的清單（桌機看盤工作站） */}
+            {/* 左欄：目前市場的標的清單（桌機看盤工作站）；收合後不佔欄位 */}
+            {leftOpen ? (
             <aside className="hidden xl:block">
               <Panel
                 title="標的清單"
@@ -998,9 +1012,43 @@ export function App() {
                 </div>
               </Panel>
             </aside>
+            ) : null}
 
             {/* 中欄：報價與主圖 */}
             <div className="flex min-w-0 flex-col gap-4">
+              {/* 桌機：左／右欄收合入口（收合後圖表會變大） */}
+              <div className="hidden items-center gap-2 xl:flex">
+                <button
+                  type="button"
+                  onClick={() => togglePanel("left")}
+                  aria-pressed={leftOpen}
+                  className={cn(
+                    "t-fast rounded-[6px] border px-2 py-1 text-label",
+                    leftOpen
+                      ? "border-line text-fg-3 hover:text-fg-2"
+                      : "border-accent/50 bg-accent-soft text-accent",
+                  )}
+                >
+                  標的清單 {leftOpen ? "顯示中" : "已收合"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => togglePanel("right")}
+                  aria-pressed={rightOpen}
+                  className={cn(
+                    "t-fast rounded-[6px] border px-2 py-1 text-label",
+                    rightOpen
+                      ? "border-line text-fg-3 hover:text-fg-2"
+                      : "border-accent/50 bg-accent-soft text-accent",
+                  )}
+                >
+                  分析與新聞 {rightOpen ? "顯示中" : "已收合"}
+                </button>
+                <span className="text-label text-fg-3">
+                  {chartFill ? "左右欄已收合，圖表已放大" : "收合左右欄可讓圖表佔滿畫面"}
+                </span>
+              </div>
+
               {/* 手機：市場＋標的（拇指可及） */}
               <div className="flex items-center gap-2 xl:hidden">
                 <MarketMenu
@@ -1012,10 +1060,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setSymbolSheetOpen(true)}
-                  className="t-fast flex h-[38px] min-w-0 flex-1 items-center justify-between gap-2 rounded-key border border-line px-3 text-sm text-fg"
+                  className="t-fast flex h-[38px] min-w-0 flex-1 items-center justify-between gap-2 rounded-key border border-line px-3 text-secondary text-fg"
                 >
                   <span className="truncate">{currentItem?.name ?? "選擇標的"}</span>
-                  <span aria-hidden className="text-[10px] text-fg-3">
+                  <span aria-hidden className="text-label text-fg-3">
                     ▼
                   </span>
                 </button>
@@ -1075,7 +1123,7 @@ export function App() {
                       }
                       aria-pressed={intervals[market] === interval}
                       className={cn(
-                        "t-fast rounded-[6px] px-3 py-1 text-xs font-medium",
+                        "t-fast rounded-[6px] px-3 py-1 text-label font-medium",
                         intervals[market] === interval
                           ? "bg-ink-800 text-accent shadow-[inset_0_0_0_1px_rgba(238,240,245,0.08)]"
                           : "text-fg-3 hover:text-fg-2",
@@ -1095,7 +1143,7 @@ export function App() {
                     aria-pressed={settings.chart.volume}
                     title="成交量副圖"
                     className={cn(
-                      "t-fast ml-auto rounded-[6px] border px-2 py-0.5 text-[11px]",
+                      "t-fast ml-auto rounded-[6px] border px-2 py-0.5 text-label",
                       settings.chart.volume
                         ? "border-accent/50 bg-accent-soft text-accent"
                         : "border-line text-fg-3 hover:text-fg-2",
@@ -1117,7 +1165,7 @@ export function App() {
                     aria-pressed={settings.chart.crosshairLegend}
                     title="十字游標讀數"
                     className={cn(
-                      "t-fast rounded-[6px] border px-2 py-0.5 text-[11px]",
+                      "t-fast rounded-[6px] border px-2 py-0.5 text-label",
                       settings.chart.crosshairLegend
                         ? "border-accent/50 bg-accent-soft text-accent"
                         : "border-line text-fg-3 hover:text-fg-2",
@@ -1131,7 +1179,7 @@ export function App() {
                     aria-pressed={mobileControlsOpen}
                     title="指標設定"
                     className={cn(
-                      "t-fast rounded-[6px] border px-2 py-0.5 text-[11px] xl:hidden",
+                      "t-fast rounded-[6px] border px-2 py-0.5 text-label xl:hidden",
                       mobileControlsOpen
                         ? "border-accent/50 bg-accent-soft text-accent"
                         : "border-line text-fg-3 hover:text-fg-2",
@@ -1145,7 +1193,7 @@ export function App() {
                     aria-pressed={panels.controls !== false}
                     title="指標設定"
                     className={cn(
-                      "t-fast hidden rounded-[6px] border px-2 py-0.5 text-[11px] xl:inline",
+                      "t-fast hidden rounded-[6px] border px-2 py-0.5 text-label xl:inline",
                       panels.controls !== false
                         ? "border-accent/50 bg-accent-soft text-accent"
                         : "border-line text-fg-3 hover:text-fg-2",
@@ -1153,7 +1201,7 @@ export function App() {
                   >
                     指標
                   </button>
-                  <span className="mono text-[11px] text-fg-3">
+                  <span className="mono text-label text-fg-3">
                     {candlesError
                       ? "載入失敗"
                       : (candles?.bars.length ?? 0) + " 根 " + intervals[market] + " K 線"}
@@ -1245,7 +1293,7 @@ export function App() {
 
                 <div className="px-2 sm:px-3">
                   {candlesError ? (
-                    <p className="py-6 text-xs text-fg-3">{candlesError}</p>
+                    <p className="py-6 text-label text-fg-3">{candlesError}</p>
                   ) : candles && candles.bars.length > 0 ? (
                     <CandleChart
                       bars={candles.bars}
@@ -1265,9 +1313,10 @@ export function App() {
                       maPeriods={settings.indicators.maPeriods}
                       extraSeries={extraSeries}
                       theme={settings.layout.theme}
+                      fill={chartFill}
                     />
                   ) : (
-                    <p className="py-6 text-xs text-fg-3">尚未提供</p>
+                    <p className="py-6 text-label text-fg-3">尚未提供</p>
                   )}
                 </div>
 
@@ -1282,7 +1331,7 @@ export function App() {
                 ) : null}
 
                 {activeStrategies.length > 0 ? (
-                  <p className="mono border-t border-line px-3 py-2 text-[11px] text-fg-3">
+                  <p className="mono border-t border-line px-3 py-2 text-label text-fg-3">
                     圖上已套用 {activeStrategies.length} 個策略的標註（於「策略」分頁管理）
                   </p>
                 ) : null}
@@ -1291,7 +1340,7 @@ export function App() {
               {/* 手機：報價明細放到圖表下方，首屏留給圖表 */}
               <div className="xl:hidden">
                 <div className="rounded-panel border border-line bg-ink-900 px-4 py-3">
-                  <p className="mb-1 text-[11px] font-bold tracking-wide text-fg-3">報價明細</p>
+                  <p className="mb-1 text-label font-bold tracking-wide text-fg-3">報價明細</p>
                   <QuoteDetail
                     quote={quote}
                     symbol={currentSymbol}
@@ -1301,7 +1350,8 @@ export function App() {
               </div>
             </div>
 
-            {/* 右欄：分析與新聞快訊 */}
+            {/* 右欄：分析與新聞快訊；收合後不佔欄位 */}
+            {rightOpen ? (
             <aside className="flex min-w-0 flex-col gap-4">
               <Panel
                 title="分析"
@@ -1334,6 +1384,7 @@ export function App() {
                 />
               </Panel>
             </aside>
+            ) : null}
           </div>
         ) : null}
 
@@ -1388,7 +1439,7 @@ export function App() {
             ) : (
               <Card>
                 <CardContent>
-                  <p className="text-xs text-fg-3">
+                  <p className="text-label text-fg-3">
                     這個市場目前沒有提供新聞資料（新聞來源涵蓋台股與美股）。
                   </p>
                 </CardContent>
@@ -1434,16 +1485,16 @@ export function App() {
             </CardHeader>
 
             <CardContent>
-              <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
+              <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-label font-medium text-accent">
                 {TUTORIAL_DISCLAIMER}
               </p>
 
               {strategiesError ? (
-                <p className="py-4 text-xs text-fg-3">
+                <p className="py-4 text-label text-fg-3">
                   {strategiesError}（策略清單 尚未提供）
                 </p>
               ) : strategies.length === 0 ? (
-                <p className="py-4 text-xs text-fg-3">
+                <p className="py-4 text-label text-fg-3">
                   {strategiesLoading ? "載入中" : "尚未提供"}
                 </p>
               ) : (
@@ -1454,10 +1505,10 @@ export function App() {
                       className="flex flex-wrap items-start justify-between gap-3 border-b border-line py-3 last:border-b-0"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-bold text-fg">{strategy.name}</p>
-                        <p className="mono text-[11px] text-fg-3">{strategy.id}</p>
+                        <p className="text-body font-bold text-fg">{strategy.name}</p>
+                        <p className="mono text-label text-fg-3">{strategy.id}</p>
                         {strategy.plain ? (
-                          <p className="mt-1 text-xs leading-relaxed text-fg-2">
+                          <p className="mt-1 text-label leading-relaxed text-fg-2">
                             {strategy.plain}
                           </p>
                         ) : null}
@@ -1465,7 +1516,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => openTutorial(strategy.id)}
-                        className="t-fast shrink-0 rounded-key border border-accent/50 bg-accent-soft px-3 py-1.5 text-xs font-bold text-accent"
+                        className="t-fast shrink-0 rounded-key border border-accent/50 bg-accent-soft px-3 py-1.5 text-label font-bold text-accent"
                       >
                         開始教學
                       </button>
@@ -1478,12 +1529,12 @@ export function App() {
         ) : null}
       </main>
 
-      <p className="mono mx-auto hidden w-full max-w-[1600px] px-3 pt-3 text-[11px] text-fg-3 sm:px-6 xl:block">
+      <p className="mono mx-auto hidden w-full max-w-[1600px] px-3 pt-3 text-label text-fg-3 sm:px-6 xl:block">
         快捷鍵　1-5 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
       </p>
 
       <footer className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-2 sm:px-6">
-        <p className="border-t border-line pt-4 text-xs text-fg-3">
+        <p className="border-t border-line pt-4 text-label text-fg-3">
           介面設計方法：
           <a
             href="https://github.com/heydamir/unslop"
@@ -1497,7 +1548,7 @@ export function App() {
         </p>
 
         {health ? (
-          <p className="mono mt-1 text-[11px] text-fg-3">
+          <p className="mono mt-1 text-label text-fg-3">
             後端：{health.status} ·{" "}
             {FOOTER_MARKETS.map((key) => {
               const status = health.markets?.[key];
@@ -1513,13 +1564,13 @@ export function App() {
         ) : null}
 
         {health?.counts ? (
-          <p className="mono mt-1 text-[11px] text-fg-3">
+          <p className="mono mt-1 text-label text-fg-3">
             報價 {health.counts.quotes ?? 0} · 新聞 {health.counts.news ?? 0} · 情緒{" "}
             {health.counts.sentiment ?? 0} · 事件 {health.counts.events ?? 0}
           </p>
         ) : null}
 
-        <p className="mono mt-1 text-[11px] text-fg-3">
+        <p className="mono mt-1 text-label text-fg-3">
           版本 {CURRENT_VERSION}　
           {version.state === "checking" ? (
             "檢查版本中…"
@@ -1563,11 +1614,11 @@ export function App() {
           />
           <div className="absolute inset-x-0 bottom-0 flex max-h-[72vh] flex-col rounded-t-panel border-t border-line-strong bg-ink-900">
             <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <h2 className="text-sm font-bold text-fg">{marketLabel} 標的</h2>
+              <h2 className="text-secondary font-bold text-fg">{marketLabel} 標的</h2>
               <button
                 type="button"
                 onClick={() => setSymbolSheetOpen(false)}
-                className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+                className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
               >
                 關閉
               </button>

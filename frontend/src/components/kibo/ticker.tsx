@@ -114,7 +114,7 @@ export const TickerIcon = memo(
     return (
       <Avatar className={cn("size-7 border border-line bg-ink-800", className)}>
         <AvatarImage src={src} {...props} />
-        <AvatarFallback className="text-sm font-semibold text-fg-2">
+        <AvatarFallback className="text-secondary font-semibold text-fg-2">
           {symbol?.slice(0, 2).toUpperCase()}
         </AvatarFallback>
       </Avatar>

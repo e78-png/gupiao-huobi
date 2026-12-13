@@ -98,7 +98,7 @@ export function ChartControls({
       {/* 圖表型態／網格／成交量 */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-fg-3">圖表型態</span>
+          <span className="text-label text-fg-3">圖表型態</span>
           <ToggleButton
             active={chartType === "candle"}
             onClick={() => onChartType("candle")}
@@ -113,13 +113,13 @@ export function ChartControls({
           </ToggleButton>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-fg-3">網格</span>
+          <span className="text-label text-fg-3">網格</span>
           <ToggleButton active={showGrid} onClick={() => onShowGrid(!showGrid)}>
             {showGrid ? "開" : "關"}
           </ToggleButton>
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-fg-3">成交量</span>
+          <span className="text-label text-fg-3">成交量</span>
           <ToggleButton
             active={showVolume}
             onClick={() => onShowVolume(!showVolume)}
@@ -131,7 +131,7 @@ export function ChartControls({
 
       {/* 均線週期 */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-line pt-2">
-        <span className="text-[11px] text-fg-3">均線</span>
+        <span className="text-label text-fg-3">均線</span>
         {MA_OPTIONS.map((period) => (
           <Chip
             key={period}
@@ -141,7 +141,7 @@ export function ChartControls({
             {period}
           </Chip>
         ))}
-        <span className="text-[11px] text-fg-3">
+        <span className="text-label text-fg-3">
           {maPeriods.length === 0 ? "未選取" : `已選 ${maPeriods.join("、")}`}
         </span>
       </div>
@@ -156,7 +156,7 @@ export function ChartControls({
               key={indicator.id}
               className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
             >
-              <span className="w-20 shrink-0 text-[11px] text-fg-2">{label}</span>
+              <span className="w-20 shrink-0 text-label text-fg-2">{label}</span>
               <ToggleButton active={on} onClick={() => toggleIndicator(indicator.id)}>
                 {on ? "開" : "關"}
               </ToggleButton>
@@ -215,7 +215,7 @@ export function ChartControls({
 
       {/* 底部：上限提示與清空 */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
-        <span className="text-[11px] text-fg-3">
+        <span className="text-label text-fg-3">
           {activeIndicators.length > 2
             ? "圖上最多同時疊兩種指標，超出的移到圖下方明細表"
             : `已開啟 ${activeIndicators.length} 種指標`}
@@ -223,7 +223,7 @@ export function ChartControls({
         <button
           type="button"
           onClick={clearAll}
-          className="t-fast rounded-[6px] border border-line px-2 py-0.5 text-[11px] text-fg-3 hover:text-fg-2"
+          className="t-fast rounded-[6px] border border-line px-2 py-0.5 text-label text-fg-3 hover:text-fg-2"
         >
           清空指標
         </button>
@@ -248,7 +248,7 @@ function ToggleButton({
       onClick={onClick}
       aria-pressed={active}
       className={
-        "t-fast rounded-[6px] border px-2 py-0.5 text-[11px] " +
+        "t-fast rounded-[6px] border px-2 py-0.5 text-label " +
         (active
           ? "border-[rgba(217,164,65,0.55)] bg-accent-soft text-accent"
           : "border-line text-fg-3 hover:text-fg-2")
@@ -275,7 +275,7 @@ function Chip({
       onClick={onClick}
       aria-pressed={active}
       className={
-        "t-fast mono tnum rounded-[6px] border-b-2 px-2 py-0.5 text-[11px] " +
+        "t-fast mono tnum rounded-[6px] border-b-2 px-2 py-0.5 text-label " +
         (active
           ? "border-b-accent bg-accent-soft text-accent"
           : "border-b-transparent text-fg-3 hover:text-fg-2")
@@ -289,7 +289,7 @@ function Chip({
 /** 指標狀態：圖上＝實心方塊，明細表＝空心方塊 */
 function StatusMark({ onChart }: { onChart: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-3">
+    <span className="inline-flex items-center gap-1.5 text-label text-fg-3">
       <span
         className={
           onChart
@@ -319,7 +319,7 @@ function NumberField({
   onChange: (value: number) => void;
 }) {
   return (
-    <label className="flex items-center gap-1 text-[11px] text-fg-3">
+    <label className="flex items-center gap-1 text-label text-fg-3">
       {label}
       <input
         type="number"
@@ -332,7 +332,7 @@ function NumberField({
           if (!Number.isFinite(next)) return;
           onChange(Math.min(max, Math.max(min, next)));
         }}
-        className="mono tnum w-16 rounded-[6px] border border-line bg-ink-900 px-1.5 py-0.5 text-[11px] text-fg"
+        className="mono tnum w-16 rounded-[6px] border border-line bg-ink-900 px-1.5 py-0.5 text-label text-fg"
       />
     </label>
   );

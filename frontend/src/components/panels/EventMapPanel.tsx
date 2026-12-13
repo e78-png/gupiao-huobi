@@ -146,11 +146,11 @@ export function EventMapPanel({ payload, error, loading }: Props) {
 
       <CardContent>
         {error ? (
-          <p className="py-6 text-xs text-fg-3">{error}</p>
+          <p className="py-6 text-label text-fg-3">{error}</p>
         ) : !ready ? (
-          <p className="py-6 text-xs text-fg-3">底圖載入中</p>
+          <p className="py-6 text-label text-fg-3">底圖載入中</p>
         ) : items.length === 0 ? (
-          <p className="py-6 text-xs text-fg-3">
+          <p className="py-6 text-label text-fg-3">
             {loading ? "載入中" : MISSING}
           </p>
         ) : (
@@ -174,7 +174,7 @@ export function EventMapPanel({ payload, error, loading }: Props) {
           </div>
         )}
 
-        <p className="mt-2 text-xs text-fg-3">
+        <p className="mt-2 text-label text-fg-3">
           圓點大小＝該國新聞筆數，點擊可開啟原文 · 更新時間{" "}
           <span className="mono">{updated === "—" ? MISSING : updated}</span>
         </p>

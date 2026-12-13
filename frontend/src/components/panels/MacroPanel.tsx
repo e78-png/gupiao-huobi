@@ -50,22 +50,22 @@ export function MacroPanel({ refreshKey = 0 }: Props) {
 
       <CardContent>
         {error ? (
-          <p className="text-xs text-fg-3">{error}（總體指標 {MISSING}）</p>
+          <p className="text-label text-fg-3">{error}（總體指標 {MISSING}）</p>
         ) : !payload ? (
-          <p className="text-xs text-fg-3">載入中…</p>
+          <p className="text-label text-fg-3">載入中…</p>
         ) : payload.series.length === 0 ? (
-          <p className="text-xs text-fg-3">尚未提供（排程器尚未抓到總體資料）</p>
+          <p className="text-label text-fg-3">尚未提供（排程器尚未抓到總體資料）</p>
         ) : (
           <div className="flex flex-col gap-4">
             {payload.series.map((series) => (
               <section key={series.id}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-[13px] font-bold text-fg">{series.name}</h3>
-                  <span className="mono text-[11px] text-fg-3">
+                  <h3 className="text-body font-bold text-fg">{series.name}</h3>
+                  <span className="mono text-label text-fg-3">
                     {series.id} · {series.frequency} · {series.source}
                   </span>
                 </div>
-                <dl className="mono tnum mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                <dl className="mono tnum mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-label sm:grid-cols-4">
                   <dt className="text-fg-3">最新</dt>
                   <dd className="text-fg">
                     {series.latest === null ? MISSING : num(series.latest, 1)}
@@ -88,12 +88,12 @@ export function MacroPanel({ refreshKey = 0 }: Props) {
                   </dd>
                 </dl>
                 {series.note ? (
-                  <p className="mt-1 text-[11px] leading-relaxed text-fg-3">{series.note}</p>
+                  <p className="mt-1 text-label leading-relaxed text-fg-3">{series.note}</p>
                 ) : null}
               </section>
             ))}
 
-            <p className="border-t border-line pt-2 text-[11px] text-fg-3">
+            <p className="border-t border-line pt-2 text-label text-fg-3">
               {payload.note}
               {payload.sources.map((source) => (
                 <span key={source.id} className="ml-2">

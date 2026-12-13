@@ -88,6 +88,14 @@ export function QuoteSummary({
         ? MISSING
         : formatDateTime(quote?.ts ?? null);
 
+  /* 最佳買賣價：後端沒帶五檔就是 null（顯示尚未提供，不填假數字） */
+  const book = quote?.order_book ?? null;
+  const bestBid = book?.bids?.[0]?.price ?? book?.best_bid ?? null;
+  const bestAsk = book?.asks?.[0]?.price ?? book?.best_ask ?? null;
+  const bestBidSize = book?.bids?.[0]?.size ?? null;
+  const bestAskSize = book?.asks?.[0]?.size ?? null;
+  const bookTime = book?.time ?? null;
+
   return (
     <div className="flex flex-col">
       <div className="flex items-baseline justify-between gap-3">
@@ -95,12 +103,12 @@ export function QuoteSummary({
           <h1
             className={cn(
               "truncate font-bold leading-tight text-fg",
-              compact ? "text-[15px]" : "text-lg sm:text-xl",
+              compact ? "text-secondary" : "text-title sm:text-title",
             )}
           >
             {item?.name ?? MISSING}
           </h1>
-          <span className="mono truncate text-[11px] text-fg-3">
+          <span className="mono truncate text-label text-fg-3">
             {symbol || MISSING} · {marketLabel}
           </span>
         </div>
@@ -109,7 +117,7 @@ export function QuoteSummary({
           <span
             className={cn(
               "mono tnum rounded-key font-bold leading-none",
-              compact ? "text-[22px]" : "text-[32px] sm:text-4xl",
+              compact ? "text-title" : "text-display",
               flash && "flash",
               quote?.change === null || quote?.change === undefined || quote.change === 0
                 ? "text-fg"
@@ -120,7 +128,7 @@ export function QuoteSummary({
           >
             {price === null ? MISSING : num(price, digits)}
           </span>
-          <span className={"mono tnum font-medium " + changeTone + " text-[12px]"}>
+          <span className={"mono tnum font-medium " + changeTone + " text-label"}>
             {quote?.change === null || quote?.change === undefined
               ? MISSING
               : signed(quote.change, digits)}
@@ -132,10 +140,79 @@ export function QuoteSummary({
         </div>
       </div>
 
-      <p className="mono mt-1 text-[11px] leading-relaxed text-fg-3">
+      <p className="mono mt-1 text-label leading-relaxed text-fg-3">
         更新 {clockOf(quote?.ts ?? null)} · 資料時間 {asOf} · 來源 {quote?.source ?? MISSING}
         {delayed && note ? " · " + note : ""}
       </p>
+
+      {/* 買賣價：最佳買賣價（來源實際提供時才有數字） */}
+      <div className="mono mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-label">
+        <span className="text-fg-3">
+          買{" "}
+          <span className="tnum font-bold text-up">
+            {bestBid === null ? MISSING : num(bestBid, digits)}
+          </span>
+          {bestBidSize === null ? null : (
+            <span className="tnum text-fg-3"> ×{num(bestBidSize, 0)}</span>
+          )}
+        </span>
+        <span className="text-fg-3">
+          賣{" "}
+          <span className="tnum font-bold text-down">
+            {bestAsk === null ? MISSING : num(bestAsk, digits)}
+          </span>
+          {bestAskSize === null ? null : (
+            <span className="tnum text-fg-3"> ×{num(bestAskSize, 0)}</span>
+          )}
+        </span>
+        {bookTime ? <span className="text-fg-3">報價時間 {bookTime}</span> : null}
+      </div>
+
+      <RangeBar quote={quote} digits={digits} />
+    </div>
+  );
+}
+
+/**
+ * 盤中高低區間：現價落在「最低～最高」之間的哪裡。
+ *
+ * 三個數字都來自報價本身（quote.high / low / price）；缺任何一個就不畫，
+ * 不會用估的值補。
+ */
+function RangeBar({
+  quote,
+  digits,
+}: {
+  quote: Quote | null;
+  digits: number;
+}) {
+  const price = quote?.price ?? null;
+  const high = quote?.high ?? null;
+  const low = quote?.low ?? null;
+  if (price === null || high === null || low === null || high <= low) return null;
+
+  const ratio = Math.min(1, Math.max(0, (price - low) / (high - low)));
+  const percent = Math.round(ratio * 100);
+  const rising = (quote?.change ?? 0) >= 0;
+  const color = rising ? "var(--color-up)" : "var(--color-down)";
+
+  return (
+    <div className="mt-2">
+      <div className="flex items-baseline justify-between gap-2 text-label text-fg-3">
+        <span className="mono tnum">低 {num(low, digits)}</span>
+        <span className="mono tnum">區間位置 {percent}%</span>
+        <span className="mono tnum">高 {num(high, digits)}</span>
+      </div>
+      <div className="relative mt-1 h-1.5 w-full rounded-full bg-ink-800">
+        <div
+          className="absolute inset-y-0 left-0 rounded-full"
+          style={{ width: percent + "%", background: color, opacity: 0.4 }}
+        />
+        <div
+          className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-ink-900"
+          style={{ left: percent + "%", background: color }}
+        />
+      </div>
     </div>
   );
 }
@@ -194,8 +271,8 @@ export function QuoteDetail({
       <dl className="grid grid-cols-3 gap-x-3 gap-y-2 sm:grid-cols-5">
         {cells.map((cell) => (
           <div key={cell.label} className="min-w-0 border-l border-line pl-2 first:border-l-0 first:pl-0">
-            <dt className="text-[11px] text-fg-3">{cell.label}</dt>
-            <dd className="mono tnum truncate text-[13px] text-fg-2" title={cell.value}>
+            <dt className="text-label text-fg-3">{cell.label}</dt>
+            <dd className="mono tnum truncate text-body text-fg-2" title={cell.value}>
               {cell.value}
             </dd>
           </div>
@@ -204,7 +281,7 @@ export function QuoteDetail({
 
       {hasBar ? (
         <div className="mt-2">
-          <div className="flex items-baseline justify-between text-[11px] text-fg-3">
+          <div className="flex items-baseline justify-between text-label text-fg-3">
             <span>量能</span>
             <span className="mono tnum">
               20 日均量 {num(avgVolume as number, 0)}
@@ -224,8 +301,98 @@ export function QuoteDetail({
           </div>
         </div>
       ) : null}
+
+      <OrderBookBlock quote={quote} digits={digits} />
     </div>
   );
+}
+
+/**
+ * 五檔（買賣五檔）。
+ *
+ * 數字全部來自後端實際抓到的來源（目前只有台股 MIS 提供五檔）；沒有資料就寫
+ * 「尚未提供」，不用任何示範數字補位。
+ */
+function OrderBookBlock({
+  quote,
+  digits,
+}: {
+  quote: Quote | null;
+  digits: number;
+}) {
+  const book = quote?.order_book ?? null;
+  const unit = volumeUnit(quote?.market ?? "", quote?.symbol ?? "");
+  const asks = book?.asks ?? [];
+  const bids = book?.bids ?? [];
+
+  if (!book || (asks.length === 0 && bids.length === 0)) {
+    return (
+      <div className="mt-3">
+        <p className="text-label font-bold tracking-wide text-fg-3">五檔</p>
+        <p className="text-label text-fg-3">尚未提供</p>
+      </div>
+    );
+  }
+
+  const askRows = asks.slice(0, 5);
+  const bidRows = bids.slice(0, 5);
+
+  return (
+    <div className="mt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-label font-bold tracking-wide text-fg-3">
+          五檔（數量單位：{unit}）
+        </p>
+        {book.time ? (
+          <span className="mono text-label text-fg-3">
+            報價時間 {book.time}
+            {book.date ? " · " + book.date : ""}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="mt-1 grid grid-cols-2 gap-x-4">
+        <div className="flex flex-col">
+          {askRows.map((level, index) => (
+            <div
+              key={"ask-" + index}
+              className="flex items-baseline justify-between gap-2 border-b border-line py-0.5"
+            >
+              <span className="text-label text-fg-3">賣{levelLabel(index)}</span>
+              <span className="mono tnum text-down">
+                {level.price === null ? MISSING : num(level.price, digits)}
+              </span>
+              <span className="mono tnum w-12 text-right text-fg-3">
+                {level.size === null ? MISSING : num(level.size, 0)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col">
+          {bidRows.map((level, index) => (
+            <div
+              key={"bid-" + index}
+              className="flex items-baseline justify-between gap-2 border-b border-line py-0.5"
+            >
+              <span className="text-label text-fg-3">買{levelLabel(index)}</span>
+              <span className="mono tnum text-up">
+                {level.price === null ? MISSING : num(level.price, digits)}
+              </span>
+              <span className="mono tnum w-12 text-right text-fg-3">
+                {level.size === null ? MISSING : num(level.size, 0)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 檔位序號：0 → 一、1 → 二 … */
+function levelLabel(index: number): string {
+  return ["一", "二", "三", "四", "五"][index] ?? String(index + 1);
 }
 
 /**
@@ -270,7 +437,7 @@ export function QuoteCard({
               type="button"
               onClick={toggleDetail}
               aria-expanded={open}
-              className="t-fast text-[11px] text-fg-3 underline decoration-dotted underline-offset-2 hover:text-fg-2"
+              className="t-fast text-label text-fg-3 underline decoration-dotted underline-offset-2 hover:text-fg-2"
             >
               {open ? "收起明細" : "明細"}
             </button>

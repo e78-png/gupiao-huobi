@@ -37,7 +37,7 @@ export function TabBar({ value, onChange }: Props) {
               onClick={() => onChange(tab.key)}
               aria-current={value === tab.key ? "page" : undefined}
               className={cn(
-                "t-fast -mb-px border-b-2 px-3 py-2.5 text-sm",
+                "t-fast -mb-px border-b-2 px-3 py-2.5 text-secondary",
                 value === tab.key
                   ? "border-accent font-semibold text-fg"
                   : "border-transparent text-fg-3 hover:text-fg-2",
@@ -61,7 +61,7 @@ export function TabBar({ value, onChange }: Props) {
               onClick={() => onChange(tab.key)}
               aria-current={value === tab.key ? "page" : undefined}
               className={cn(
-                "t-fast flex-1 py-2.5 text-[12px]",
+                "t-fast flex-1 py-2.5 text-label",
                 value === tab.key ? "font-semibold text-accent" : "text-fg-3",
               )}
             >

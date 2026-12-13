@@ -67,6 +67,35 @@ def ex_ch(code: str, market: str = "tse") -> str:
     return f"{market}_{code}.tw"
 
 
+def _order_book(item: dict) -> dict | None:
+    """五檔買賣（mis.twse 欄位：a=賣五檔價、b=買五檔價、f=賣五檔量、g=買五檔量）。
+
+    實測（2026-12-13）：0050 五檔量 373/943/868/1180/562，對照同日成交量 338,925（張），
+    量級與「張」一致（與 v 欄同一單位），故數值原樣保存不做換算。
+    """
+    def levels(prices: str, sizes: str) -> list[dict]:
+        price_list = [x for x in str(prices or "").split("_") if x]
+        size_list = [x for x in str(sizes or "").split("_") if x]
+        out: list[dict] = []
+        for index, raw in enumerate(price_list[:5]):
+            size = None
+            if index < len(size_list):
+                size = _f(size_list[index])
+            out.append({"price": _f(raw), "size": size})
+        return out
+
+    asks = levels(item.get("a", ""), item.get("f", ""))
+    bids = levels(item.get("b", ""), item.get("g", ""))
+    if not asks and not bids:
+        return None
+    return {
+        "asks": asks,
+        "bids": bids,
+        "time": str(item.get("t") or "") or None,
+        "date": str(item.get("d") or "") or None,
+    }
+
+
 async def fetch_realtime(client: httpx.AsyncClient, codes: Iterable[dict]) -> list[dict]:
     """一次請求帶多檔即時報價。codes 為 [{"code": ..., "market": "tse"|"otc"}]。"""
     items = [c for c in codes if c.get("code")]
@@ -122,6 +151,7 @@ async def fetch_realtime(client: httpx.AsyncClient, codes: Iterable[dict]) -> li
                 "turnover": _f(item.get("fv")),
                 "ts": ts,
                 "source": "mis.twse.com.tw",
+                "order_book": _order_book(item),
             }
         )
     return out

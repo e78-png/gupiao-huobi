@@ -57,15 +57,15 @@ export function MarketMenu({ market, onChange, counts, className }: Props) {
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="t-fast flex w-full items-center justify-between gap-2 rounded-key border border-line px-3 py-2 text-sm text-fg hover:bg-ink-800"
+        className="t-fast flex w-full items-center justify-between gap-2 rounded-key border border-line px-3 py-2 text-secondary text-fg hover:bg-ink-800"
       >
         <span className="flex items-baseline gap-2">
           <span className="font-semibold">{active.label}</span>
           {typeof activeCount === "number" ? (
-            <span className="mono tnum text-[11px] text-fg-3">{activeCount} 檔</span>
+            <span className="mono tnum text-label text-fg-3">{activeCount} 檔</span>
           ) : null}
         </span>
-        <span aria-hidden className="text-[10px] text-fg-3">
+        <span aria-hidden className="text-label text-fg-3">
           ▼
         </span>
       </button>
@@ -88,13 +88,13 @@ export function MarketMenu({ market, onChange, counts, className }: Props) {
                   setOpen(false);
                 }}
                 className={cn(
-                  "t-fast flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm",
+                  "t-fast flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-secondary",
                   isActive ? "text-accent" : "text-fg-2 hover:bg-ink-800",
                 )}
               >
                 <span>{item.label}</span>
                 {typeof count === "number" ? (
-                  <span className="mono tnum text-[11px] text-fg-3">{count}</span>
+                  <span className="mono tnum text-label text-fg-3">{count}</span>
                 ) : null}
               </button>
             );

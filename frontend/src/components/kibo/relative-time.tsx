@@ -142,7 +142,7 @@ export const RelativeTimeZone = ({
   <RelativeTimeZoneContext.Provider value={{ zone }}>
     <div
       className={cn(
-        "flex items-center justify-between gap-1.5 text-xs",
+        "flex items-center justify-between gap-1.5 text-label",
         className
       )}
       {...props}
@@ -195,7 +195,7 @@ export const RelativeTimeZoneLabel = ({
 }: RelativeTimeZoneLabelProps) => (
   <div
     className={cn(
-      "flex h-4 items-center justify-center rounded-key bg-ink-800 px-1.5 font-mono text-[10px] text-fg-3",
+      "flex h-4 items-center justify-center rounded-key bg-ink-800 px-1.5 font-mono text-label text-fg-3",
       className
     )}
     {...props}

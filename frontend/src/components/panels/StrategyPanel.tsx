@@ -220,18 +220,18 @@ export function StrategyPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mono text-[11px] text-fg-3">已開啟 {active.length} 個</span>
+          <span className="mono text-label text-fg-3">已開啟 {active.length} 個</span>
           <button
             type="button"
             onClick={() => onSetAll(true)}
-            className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+            className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
           >
             全部開啟
           </button>
           <button
             type="button"
             onClick={() => onSetAll(false)}
-            className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+            className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
           >
             全部關閉
           </button>
@@ -240,7 +240,7 @@ export function StrategyPanel({
             onClick={() => setTeachingMode((prev) => !prev)}
             aria-pressed={teachingMode}
             className={cn(
-              "t-fast rounded-[6px] px-2 py-1 text-xs",
+              "t-fast rounded-[6px] px-2 py-1 text-label",
               teachingMode
                 ? "bg-accent-soft text-accent"
                 : "text-fg-3 hover:text-fg-2",
@@ -253,7 +253,7 @@ export function StrategyPanel({
             onClick={onToggleMotion}
             aria-pressed={motionEnabled}
             className={cn(
-              "t-fast rounded-[6px] px-2 py-1 text-xs",
+              "t-fast rounded-[6px] px-2 py-1 text-label",
               motionEnabled ? "text-fg-3 hover:text-fg-2" : "bg-ink-800 text-fg-2",
             )}
           >
@@ -263,7 +263,7 @@ export function StrategyPanel({
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
             aria-expanded={!collapsed}
-            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
           >
             {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
             {collapsed ? "展開" : "收合"}
@@ -273,22 +273,22 @@ export function StrategyPanel({
 
       {!collapsed ? (
         <CardContent>
-          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
+          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-label font-medium text-accent">
             {DISCLAIMER}
           </p>
 
           {strategiesError ? (
-            <p className="py-4 text-xs text-fg-3">
+            <p className="py-4 text-label text-fg-3">
               {strategiesError}（策略清單 {MISSING}）
             </p>
           ) : strategies.length === 0 ? (
-            <p className="py-4 text-xs text-fg-3">
+            <p className="py-4 text-label text-fg-3">
               {strategiesLoading ? "載入中" : MISSING}
             </p>
           ) : (
             <>
               {teachingMode ? (
-                <p className="mb-3 rounded-key border border-line px-3 py-2 text-xs text-fg-2">
+                <p className="mb-3 rounded-key border border-line px-3 py-2 text-label text-fg-2">
                   教學模式：每張卡片直接顯示這個策略的說明、優點與缺點；想逐步引導請按卡片上的「教學」，
                   會開啟分步說明並在圖上標出對應的標註。
                 </p>
@@ -312,10 +312,10 @@ export function StrategyPanel({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <h3 className="truncate text-[13px] font-bold text-fg">
+                            <h3 className="truncate text-body font-bold text-fg">
                               {strategy.name}
                             </h3>
-                            <p className="mono truncate text-[11px] text-fg-3">{strategy.id}</p>
+                            <p className="mono truncate text-label text-fg-3">{strategy.id}</p>
                           </div>
                           <button
                             type="button"
@@ -335,7 +335,7 @@ export function StrategyPanel({
                                 : "尚未建置：" + (strategy.signalUnavailableReason ?? "")
                             }
                             className={cn(
-                              "t-fast flex shrink-0 items-center gap-1 rounded-key border px-2 py-1 text-[11px] font-bold",
+                              "t-fast flex shrink-0 items-center gap-1 rounded-key border px-2 py-1 text-label font-bold",
                               isActive
                                 ? "border-accent bg-accent-soft text-accent"
                                 : "border-line-strong text-fg-3 hover:border-accent/60 hover:text-accent",
@@ -375,17 +375,17 @@ export function StrategyPanel({
                         </div>
 
                         {strategy.plain ? (
-                          <p className="text-xs leading-relaxed text-fg-2">{strategy.plain}</p>
+                          <p className="text-label leading-relaxed text-fg-2">{strategy.plain}</p>
                         ) : null}
 
                         {teachingMode ? (
                           <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 sm:grid-cols-2">
                             <div>
-                              <p className="text-[11px] font-bold text-fg-2">優點</p>
+                              <p className="text-label font-bold text-fg-2">優點</p>
                               <ul className="mt-1 space-y-1">
                                 {(strategy.pros.length > 0 ? strategy.pros : [MISSING]).map(
                                   (item, index) => (
-                                    <li key={index} className="text-[11px] text-fg-3">
+                                    <li key={index} className="text-label text-fg-3">
                                       ・{item}
                                     </li>
                                   ),
@@ -393,11 +393,11 @@ export function StrategyPanel({
                               </ul>
                             </div>
                             <div>
-                              <p className="text-[11px] font-bold text-fg-2">缺點</p>
+                              <p className="text-label font-bold text-fg-2">缺點</p>
                               <ul className="mt-1 space-y-1">
                                 {(strategy.cons.length > 0 ? strategy.cons : [MISSING]).map(
                                   (item, index) => (
-                                    <li key={index} className="text-[11px] text-fg-3">
+                                    <li key={index} className="text-label text-fg-3">
                                       ・{item}
                                     </li>
                                   ),
@@ -408,7 +408,7 @@ export function StrategyPanel({
                         ) : null}
 
                         {!available && strategy.signalUnavailableReason ? (
-                          <p className="text-[11px] text-fg-3">{strategy.signalUnavailableReason}</p>
+                          <p className="text-label text-fg-3">{strategy.signalUnavailableReason}</p>
                         ) : null}
 
                         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -422,7 +422,7 @@ export function StrategyPanel({
                           <button
                             type="button"
                             onClick={() => onOpenTutorial(strategy.id)}
-                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] text-fg-3 hover:text-accent"
+                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-accent"
                           >
                             <PlayIcon aria-hidden />
                             教學
@@ -431,7 +431,7 @@ export function StrategyPanel({
                             type="button"
                             onClick={() => setExpanded(isOpen ? null : strategy.id)}
                             aria-expanded={isOpen}
-                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] text-fg-3 hover:text-fg-2"
+                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
                           >
                             {isOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
                             {isOpen ? "收合" : "詳細"}
@@ -446,9 +446,9 @@ export function StrategyPanel({
               {expandedRow ? (
                 <section className="mt-4 rounded-key border border-line p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[13px] font-bold text-fg">
+                    <h3 className="text-body font-bold text-fg">
                       {expandedRow.strategy.name}　
-                      <span className="mono text-[11px] font-normal text-fg-3">
+                      <span className="mono text-label font-normal text-fg-3">
                         {expandedRow.strategy.id}
                       </span>
                     </h3>
@@ -463,7 +463,7 @@ export function StrategyPanel({
                   </div>
 
                   <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-                    <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+                    <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2 text-label">
                       <dt className="text-fg-3">核心原理</dt>
                       <dd className="text-fg-2">{expandedRow.strategy.principle ?? MISSING}</dd>
 
@@ -522,15 +522,15 @@ export function StrategyPanel({
 
                     <div className="flex flex-col gap-3">
                       <div className="rounded-key border border-line px-3 py-2">
-                        <p className="text-xs font-medium text-fg">目前訊號</p>
-                        <p className="mt-1 text-xs text-fg-2">
+                        <p className="text-label font-medium text-fg">目前訊號</p>
+                        <p className="mt-1 text-label text-fg-2">
                           {expandedRow.signal?.state
                             ? STATE_LABEL[expandedRow.signal.state.toLowerCase()] ??
                               expandedRow.signal.state
                             : MISSING}
                           {expandedRow.signal?.reason ? "：" + expandedRow.signal.reason : ""}
                         </p>
-                        <p className="mono mt-1 text-[11px] text-fg-3">
+                        <p className="mono mt-1 text-label text-fg-3">
                           資料時間{" "}
                           {formatDateTime(
                             expandedRow.signal?.dataTime ?? expandedRow.signal?.ts ?? null,
@@ -543,19 +543,19 @@ export function StrategyPanel({
                       </div>
 
                       <div className="rounded-key border border-line px-3 py-2">
-                        <p className="text-xs font-medium text-fg">
+                        <p className="text-label font-medium text-fg">
                           回測統計（{symbol} · {interval}）
                         </p>
 
                         {expandedBacktest?.error ? (
-                          <p className="mt-1 text-xs text-fg-3">
+                          <p className="mt-1 text-label text-fg-3">
                             {expandedBacktest.error}（回測統計 {MISSING}）
                           </p>
                         ) : !expandedBacktest?.payload ? (
-                          <p className="mt-1 text-xs text-fg-3">計算中</p>
+                          <p className="mt-1 text-label text-fg-3">計算中</p>
                         ) : (
                           <>
-                            <dl className="mono tnum mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-fg-2">
+                            <dl className="mono tnum mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-label text-fg-2">
                               <dt className="text-fg-3">累積報酬</dt>
                               <dd>
                                 {expandedBacktest.payload.stats.totalReturn === null
@@ -589,10 +589,10 @@ export function StrategyPanel({
                             </dl>
                             {expandedBacktest.payload.hasOpenPosition ? (
                               <div className="mt-2 rounded-key bg-ink-800 px-3 py-2">
-                                <p className="text-[11px] font-bold text-fg-2">
+                                <p className="text-label font-bold text-fg-2">
                                   尚有未平倉部位（未平倉不計入勝率，總報酬含未實現損益）
                                 </p>
-                                <p className="mono tnum mt-1 text-[11px] text-fg-3">
+                                <p className="mono tnum mt-1 text-label text-fg-3">
                                   進場時間{" "}
                                   {formatDateTime(expandedBacktest.payload.position?.entryTs ?? null) ===
                                   "—"
@@ -617,7 +617,7 @@ export function StrategyPanel({
                                     : num(expandedBacktest.payload.position.unrealizedPct, 2) + "%"}
                                 </p>
                                 {expandedBacktest.payload.position?.lastInvestmentPrice ? (
-                                  <p className="mono tnum mt-1 text-[11px] text-fg-3">
+                                  <p className="mono tnum mt-1 text-label text-fg-3">
                                     最近一次投入成交價{" "}
                                     {num(expandedBacktest.payload.position.lastInvestmentPrice, 2)}
                                     {"（共 "}
@@ -627,7 +627,7 @@ export function StrategyPanel({
                                     {"）"}
                                   </p>
                                 ) : null}
-                                <p className="mono tnum mt-1 text-[11px] text-fg-3">
+                                <p className="mono tnum mt-1 text-label text-fg-3">
                                   已平倉報酬{" "}
                                   {expandedBacktest.payload.stats.realizedReturn === null
                                     ? MISSING
@@ -639,7 +639,7 @@ export function StrategyPanel({
                                 </p>
                               </div>
                             ) : null}
-                            <p className="mono mt-1 text-[11px] text-fg-3">
+                            <p className="mono mt-1 text-label text-fg-3">
                               資料期間{" "}
                               {formatDateTime(expandedBacktest.payload.dataFrom) === "—" ||
                               formatDateTime(expandedBacktest.payload.dataTo) === "—"
@@ -653,7 +653,7 @@ export function StrategyPanel({
                                 : formatDateTime(expandedBacktest.payload.computedAt)}
                             </p>
                             {expandedBacktest.payload.method ? (
-                              <p className="mt-1 text-[11px] text-fg-3">
+                              <p className="mt-1 text-label text-fg-3">
                                 計算方法：{expandedBacktest.payload.method}
                               </p>
                             ) : null}
@@ -662,17 +662,17 @@ export function StrategyPanel({
                       </div>
 
                       <div className="rounded-key border border-line px-3 py-2">
-                        <p className="flex items-center gap-1 text-xs font-medium text-fg">
+                        <p className="flex items-center gap-1 text-label font-medium text-fg">
                           <InfoCircledIcon aria-hidden />
                           教學
                         </p>
-                        <p className="mt-1 text-xs text-fg-2">
+                        <p className="mt-1 text-label text-fg-2">
                           {expandedRow.strategy.plain ?? MISSING}
                         </p>
                         <button
                           type="button"
                           onClick={() => onOpenTutorial(expandedRow.strategy.id)}
-                          className="t-fast mt-2 flex items-center gap-1 rounded-[6px] border border-line-strong px-2 py-1 text-[11px] text-fg-2 hover:border-accent/60 hover:text-accent"
+                          className="t-fast mt-2 flex items-center gap-1 rounded-[6px] border border-line-strong px-2 py-1 text-label text-fg-2 hover:border-accent/60 hover:text-accent"
                         >
                           <PlayIcon aria-hidden />
                           開啟逐步教學

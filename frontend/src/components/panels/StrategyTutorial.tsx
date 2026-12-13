@@ -87,9 +87,9 @@ export function StrategyTutorial({
       >
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-ink-900 px-4 py-3">
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-fg">
+            <h2 className="text-secondary font-bold text-fg">
               {payload?.name ?? (loading ? "載入中" : MISSING)}
-              <span className="mono ml-2 text-[11px] font-normal text-fg-3">
+              <span className="mono ml-2 text-label font-normal text-fg-3">
                 {payload?.strategy ?? ""}
               </span>
             </h2>
@@ -119,27 +119,27 @@ export function StrategyTutorial({
 
         <div className="px-4 py-4">
           {error ? (
-            <p className="text-xs text-fg-3">{error}（教學內容 {MISSING}）</p>
+            <p className="text-label text-fg-3">{error}（教學內容 {MISSING}）</p>
           ) : loading && !step ? (
-            <p className="text-xs text-fg-3">載入中…</p>
+            <p className="text-label text-fg-3">載入中…</p>
           ) : !step ? (
-            <p className="text-xs text-fg-3">這個策略目前沒有教學內容（{MISSING}）</p>
+            <p className="text-label text-fg-3">這個策略目前沒有教學內容（{MISSING}）</p>
           ) : (
             <div key={step.key} className={cn(motionEnabled && "tutorial-step")}>
-              <p className="mono text-[11px] text-fg-3">
+              <p className="mono text-label text-fg-3">
                 步驟 {safeIndex + 1}/{total}
                 {step.source ? "　·　" + step.source : ""}
               </p>
-              <h3 className="mt-1 text-sm font-bold text-fg">{step.title}</h3>
+              <h3 className="mt-1 text-secondary font-bold text-fg">{step.title}</h3>
               {step.body ? (
-                <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-fg-2">
+                <p className="mt-2 whitespace-pre-line text-label leading-relaxed text-fg-2">
                   {step.body}
                 </p>
               ) : null}
               {step.bullets.length > 0 ? (
                 <ul className="mt-3 space-y-1">
                   {step.bullets.map((bullet, index) => (
-                    <li key={index} className="text-xs leading-relaxed text-fg-2">
+                    <li key={index} className="text-label leading-relaxed text-fg-2">
                       <span className="font-bold text-fg-3">{bullet.label}：</span>
                       {bullet.text}
                     </li>
@@ -169,7 +169,7 @@ export function StrategyTutorial({
 
           <div className="flex items-center gap-2">
             {payload?.dataTo ? (
-              <span className="mono text-[11px] text-fg-3">
+              <span className="mono text-label text-fg-3">
                 資料截至 {formatDateTime(payload.dataTo)}
               </span>
             ) : null}
@@ -177,7 +177,7 @@ export function StrategyTutorial({
               type="button"
               onClick={() => onStepChange(Math.max(safeIndex - 1, 0))}
               disabled={safeIndex === 0}
-              className="t-fast flex items-center gap-1 rounded-[6px] border border-line-strong px-2 py-1 text-xs text-fg-2 disabled:cursor-not-allowed disabled:opacity-40"
+              className="t-fast flex items-center gap-1 rounded-[6px] border border-line-strong px-2 py-1 text-label text-fg-2 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronLeftIcon aria-hidden />
               上一步
@@ -187,7 +187,7 @@ export function StrategyTutorial({
               onClick={() =>
                 safeIndex >= total - 1 ? onClose() : onStepChange(safeIndex + 1)
               }
-              className="t-fast flex items-center gap-1 rounded-[6px] border border-accent/50 bg-accent-soft px-2 py-1 text-xs font-bold text-accent"
+              className="t-fast flex items-center gap-1 rounded-[6px] border border-accent/50 bg-accent-soft px-2 py-1 text-label font-bold text-accent"
             >
               {safeIndex >= total - 1 ? "完成" : "下一步"}
               {safeIndex >= total - 1 ? null : <ChevronRightIcon aria-hidden />}
@@ -195,7 +195,7 @@ export function StrategyTutorial({
           </div>
         </footer>
 
-        <p className="border-t border-line px-4 py-2 text-[11px] text-fg-3">
+        <p className="border-t border-line px-4 py-2 text-label text-fg-3">
           {payload?.disclaimer ?? DISCLAIMER}
         </p>
       </div>

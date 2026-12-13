@@ -128,6 +128,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
       analysis: true,
       news: true,
       detail: true,
+      /* left＝左側標的清單整欄；right＝右側分析／新聞整欄。
+         收合後圖表會佔滿可用寬度與高度。 */
+      left: true,
+      right: true,
     },
   },
 };

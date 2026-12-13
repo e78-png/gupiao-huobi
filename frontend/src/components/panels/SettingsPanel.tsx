@@ -72,6 +72,12 @@ const PANELS = [
   { key: "detail", label: "明細" },
 ] as const;
 
+/** 整欄收合：左＝標的清單，右＝分析與新聞；收合後圖表會佔滿畫面 */
+const COLUMNS = [
+  { key: "left", label: "左欄（標的清單）" },
+  { key: "right", label: "右欄（分析與新聞）" },
+] as const;
+
 const TABS = [
   { key: "quote", label: "行情" },
   { key: "strategy", label: "策略" },
@@ -81,7 +87,7 @@ const TABS = [
 ] as const;
 
 const INPUT_CLASS =
-  "t-fast w-full min-w-0 rounded-[6px] border border-line-strong bg-ink-800 px-2 py-1.5 text-xs text-fg placeholder:text-fg-3 focus:border-accent/60 focus:outline-none";
+  "t-fast w-full min-w-0 rounded-[6px] border border-line-strong bg-ink-800 px-2 py-1.5 text-label text-fg placeholder:text-fg-3 focus:border-accent/60 focus:outline-none";
 const NUM_CLASS = cn(INPUT_CLASS, "mono tnum w-24 text-right");
 
 /* ------------------------------------------------------------------ *
@@ -100,8 +106,8 @@ function Section({
   return (
     <section className="border-t border-line px-5 py-4">
       <div className="mb-3 flex flex-wrap items-baseline gap-2">
-        <h3 className="text-[11px] font-bold tracking-wide text-fg-2">{title}</h3>
-        {hint ? <span className="text-[11px] text-fg-3">{hint}</span> : null}
+        <h3 className="text-label font-bold tracking-wide text-fg-2">{title}</h3>
+        {hint ? <span className="text-label text-fg-3">{hint}</span> : null}
       </div>
       <div className="flex flex-col gap-3">{children}</div>
     </section>
@@ -111,7 +117,7 @@ function Section({
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <span className="text-xs text-fg-2">{label}</span>
+      <span className="text-label text-fg-2">{label}</span>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
   );
@@ -167,7 +173,7 @@ function Segmented<T extends string>({
           onClick={() => onChange(option.value)}
           aria-pressed={value === option.value}
           className={cn(
-            "t-fast border-r border-line-strong px-2.5 py-1 text-[11px] last:border-r-0",
+            "t-fast border-r border-line-strong px-2.5 py-1 text-label last:border-r-0",
             value === option.value
               ? "bg-accent-soft text-accent"
               : "text-fg-3 hover:text-fg-2",
@@ -195,7 +201,7 @@ function Chip({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "t-fast rounded-[6px] border px-2 py-1 text-[11px]",
+        "t-fast rounded-[6px] border px-2 py-1 text-label",
         active
           ? "border-accent bg-accent-soft text-accent"
           : "border-line-strong text-fg-3 hover:text-fg-2",
@@ -248,7 +254,7 @@ function Button({
       type="button"
       onClick={onClick}
       className={cn(
-        "t-fast rounded-[6px] border px-3 py-1.5 text-xs",
+        "t-fast rounded-[6px] border px-3 py-1.5 text-label",
         tone === "danger"
           ? "border-line-strong text-fg-2 hover:border-up/60 hover:text-up"
           : "border-line-strong text-fg-2 hover:border-accent/60 hover:text-accent",
@@ -484,8 +490,8 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
       >
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
           <div className="flex min-w-0 flex-col">
-            <h2 className="text-sm font-bold text-fg">設定</h2>
-            <p className="text-[11px] text-fg-3">所有調整即時生效，並存在這台電腦</p>
+            <h2 className="text-secondary font-bold text-fg">設定</h2>
+            <p className="text-label text-fg-3">所有調整即時生效，並存在這台電腦</p>
           </div>
           <IconButton onClick={onClose} label="關閉設定">
             <Cross2Icon aria-hidden />
@@ -522,10 +528,10 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                     <button
                       type="button"
                       onClick={() => update(withGroups(groups, group.id))}
-                      className="t-fast min-w-0 flex-1 truncate text-left text-xs text-fg"
+                      className="t-fast min-w-0 flex-1 truncate text-left text-label text-fg"
                     >
                       {group.name}
-                      <span className="mono ml-2 text-[11px] text-fg-3">
+                      <span className="mono ml-2 text-label text-fg-3">
                         {group.symbols.length}
                       </span>
                     </button>
@@ -536,14 +542,14 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                       <button
                         type="button"
                         onClick={() => renameGroup(group.id)}
-                        className="t-fast rounded-[6px] px-2 py-1 text-[11px] text-accent"
+                        className="t-fast rounded-[6px] px-2 py-1 text-label text-accent"
                       >
                         儲存
                       </button>
                       <button
                         type="button"
                         onClick={() => setRenamingId(null)}
-                        className="t-fast rounded-[6px] px-2 py-1 text-[11px] text-fg-3"
+                        className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3"
                       >
                         取消
                       </button>
@@ -557,7 +563,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                         }}
                         label={"改名 " + group.name}
                       >
-                        <span className="text-[11px]">改名</span>
+                        <span className="text-label">改名</span>
                       </IconButton>
                       <IconButton onClick={() => deleteGroup(group.id)} label={"刪除 " + group.name}>
                         <TrashIcon aria-hidden />
@@ -588,7 +594,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
             </div>
 
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-bold text-fg-2">
+              <p className="text-label font-bold text-fg-2">
                 {activeGroup ? activeGroup.name + " 的標的" : "標的"}
                 <span className="ml-2 font-normal text-fg-3">用代號，不編造名稱</span>
               </p>
@@ -610,7 +616,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                         onClick={() => setSelectedSymbol(symbol)}
                         aria-pressed={selectedSymbol === symbol}
                         className={cn(
-                          "mono t-fast flex-1 truncate text-left text-xs",
+                          "mono t-fast flex-1 truncate text-left text-label",
                           selectedSymbol === symbol ? "text-accent" : "text-fg",
                         )}
                       >
@@ -623,7 +629,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                   ))}
                 </ul>
               ) : (
-                <p className="text-[11px] text-fg-3">這個分組還沒有標的</p>
+                <p className="text-label text-fg-3">這個分組還沒有標的</p>
               )}
 
               <div className="flex items-center gap-2">
@@ -641,7 +647,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                 >
                   <ChevronDownIcon aria-hidden />
                 </IconButton>
-                <span className="text-[11px] text-fg-3">
+                <span className="text-label text-fg-3">
                   {selectedSymbol ? "目前選取：" + selectedSymbol : "先選一個標的再排序"}
                 </span>
               </div>
@@ -696,12 +702,12 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
               />
             </Row>
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-bold text-fg-2">各市場預設週期</p>
+              <p className="text-label font-bold text-fg-2">各市場預設週期</p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {MARKETS.map((market) => (
                   <label
                     key={market.key}
-                    className="flex items-center gap-2 text-[11px] text-fg-2"
+                    className="flex items-center gap-2 text-label text-fg-2"
                   >
                     <span className="w-10 shrink-0">{market.label}</span>
                     <input
@@ -732,7 +738,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
           {/* --------------------------- 指標 --------------------------- */}
           <Section title="指標">
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-bold text-fg-2">均線週期</p>
+              <p className="text-label font-bold text-fg-2">均線週期</p>
               <div className="flex flex-wrap gap-1.5">
                 {MA_PERIODS.map((period) => {
                   const active = settings.indicators.maPeriods.includes(period);
@@ -756,7 +762,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
             </div>
 
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-bold text-fg-2">指標開關</p>
+              <p className="text-label font-bold text-fg-2">指標開關</p>
               <div className="flex flex-wrap gap-1.5">
                 {INDICATORS.map((indicator) => {
                   const active = settings.indicators.enabled.includes(indicator.id);
@@ -780,7 +786,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className="flex items-center gap-2 text-[11px] text-fg-2">
+              <label className="flex items-center gap-2 text-label text-fg-2">
                 RSI 期間
                 <input
                   type="number"
@@ -791,7 +797,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                   className={NUM_CLASS}
                 />
               </label>
-              <label className="flex items-center gap-2 text-[11px] text-fg-2">
+              <label className="flex items-center gap-2 text-label text-fg-2">
                 超賣
                 <input
                   type="number"
@@ -802,7 +808,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                   className={NUM_CLASS}
                 />
               </label>
-              <label className="flex items-center gap-2 text-[11px] text-fg-2">
+              <label className="flex items-center gap-2 text-label text-fg-2">
                 超買
                 <input
                   type="number"
@@ -816,7 +822,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className="flex items-center gap-2 text-[11px] text-fg-2">
+              <label className="flex items-center gap-2 text-label text-fg-2">
                 布林期間
                 <input
                   type="number"
@@ -827,7 +833,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                   className={NUM_CLASS}
                 />
               </label>
-              <label className="flex items-center gap-2 text-[11px] text-fg-2">
+              <label className="flex items-center gap-2 text-label text-fg-2">
                 倍數標準差
                 <input
                   type="number"
@@ -845,7 +851,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
           {/* --------------------------- 策略 --------------------------- */}
           <Section title="策略" hint="已套用的策略與參數覆寫">
             {settings.strategies.active.length === 0 ? (
-              <p className="text-[11px] text-fg-3">尚未套用任何策略</p>
+              <p className="text-label text-fg-3">尚未套用任何策略</p>
             ) : (
               <div className="flex flex-col gap-2">
                 {settings.strategies.active.map((id) => {
@@ -858,7 +864,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                       className="flex flex-col gap-2 rounded-[6px] border border-line px-2.5 py-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="mono truncate text-xs text-fg">{id}</span>
+                        <span className="mono truncate text-label text-fg">{id}</span>
                         <IconButton
                           onClick={() =>
                             update({
@@ -876,13 +882,13 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                       </div>
 
                       {paramKeys.length === 0 ? (
-                        <p className="text-[11px] text-fg-3">此策略沒有可調參數</p>
+                        <p className="text-label text-fg-3">此策略沒有可調參數</p>
                       ) : (
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                           {paramKeys.map((key) => (
                             <label
                               key={key}
-                              className="flex items-center gap-2 text-[11px] text-fg-2"
+                              className="flex items-center gap-2 text-label text-fg-2"
                             >
                               {key}
                               <input
@@ -938,7 +944,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
               />
             </Row>
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-bold text-fg-2">資料來源</p>
+              <p className="text-label font-bold text-fg-2">資料來源</p>
               <div className="flex flex-wrap gap-1.5">
                 {SOURCES.map((source) => {
                   const active = settings.data.sources.includes(source.id);
@@ -1030,7 +1036,31 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
               />
             </Row>
             <div className="flex flex-col gap-2">
-              <p className="text-[11px] font-bold text-fg-2">面板</p>
+              <p className="text-label font-bold text-fg-2">整欄收合</p>
+              <p className="text-label text-fg-3">
+                收合後圖表會佔滿可用寬度與高度；狀態會被記住。
+              </p>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {COLUMNS.map((column) => (
+                  <Row key={column.key} label={column.label}>
+                    <Toggle
+                      checked={settings.layout.panels[column.key] ?? true}
+                      onChange={(value) =>
+                        setLayout({
+                          panels: {
+                            ...settings.layout.panels,
+                            [column.key]: value,
+                          },
+                        })
+                      }
+                      label={"顯示" + column.label}
+                    />
+                  </Row>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <p className="text-label font-bold text-fg-2">面板</p>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {PANELS.map((panel) => (
                   <Row key={panel.key} label={panel.label}>
@@ -1081,23 +1111,23 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                 }}
               />
             </div>
-            <p className="text-[11px] text-fg-3">
+            <p className="text-label text-fg-3">
               匯出檔名 gupiao-huobi-settings-日期.json；匯入會覆蓋目前設定。
             </p>
           </Section>
 
           {notice ? (
-            <p className="border-t border-line px-5 py-3 text-[11px] text-accent">
+            <p className="border-t border-line px-5 py-3 text-label text-accent">
               {notice}
             </p>
           ) : null}
           {error ? (
-            <p className="border-t border-line px-5 py-3 text-[11px] text-up">{error}</p>
+            <p className="border-t border-line px-5 py-3 text-label text-up">{error}</p>
           ) : null}
         </div>
 
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-5 py-3">
-          <span className="mono text-[11px] text-fg-3">
+          <span className="mono text-label text-fg-3">
             設定版本 {DEFAULT_SETTINGS.version}
           </span>
           <Button onClick={onClose}>完成</Button>

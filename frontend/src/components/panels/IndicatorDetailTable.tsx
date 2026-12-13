@@ -116,7 +116,7 @@ export function IndicatorDetailTable({
           type="button"
           onClick={() => setCollapsed((prev) => !prev)}
           aria-expanded={!collapsed}
-          className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+          className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
         >
           {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
           {collapsed ? "展開" : "收合"}
@@ -126,16 +126,16 @@ export function IndicatorDetailTable({
       {!collapsed ? (
         <CardContent>
           {!indicators ? (
-            <p className="py-2 text-xs text-fg-3">{MISSING}</p>
+            <p className="py-2 text-label text-fg-3">{MISSING}</p>
           ) : (
             <div className="flex flex-col gap-4">
               {sections.map((section) => (
                 <section key={section.id}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-xs font-bold text-fg-2">
+                    <h3 className="text-label font-bold text-fg-2">
                       {TITLE[section.id] ?? section.id}
                     </h3>
-                    <p className="mono text-[11px] text-fg-3">
+                    <p className="mono text-label text-fg-3">
                       {section.length === 0
                         ? MISSING
                         : "共 " + section.length + " 筆，顯示最後 " + section.indexes.length + " 筆"}
@@ -143,11 +143,11 @@ export function IndicatorDetailTable({
                   </div>
 
                   {section.length === 0 ? (
-                    <p className="mt-1 text-[11px] text-fg-3">{MISSING}</p>
+                    <p className="mt-1 text-label text-fg-3">{MISSING}</p>
                   ) : (
                     <>
                       {/* 最新一筆摘要 */}
-                      <p className="mono tnum mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fg-2">
+                      <p className="mono tnum mt-1 flex flex-wrap gap-x-4 gap-y-1 text-label text-fg-2">
                         {section.series.map((item) => (
                           <span key={item.key}>
                             <span className="text-fg-3">{item.label}</span>{" "}
@@ -157,9 +157,9 @@ export function IndicatorDetailTable({
                       </p>
 
                       <div className="mt-2 max-h-[280px] overflow-auto">
-                        <table className="w-full border-collapse text-xs">
+                        <table className="w-full border-collapse text-label">
                           <thead className="sticky top-0 bg-ink-900">
-                            <tr className="border-b border-line text-left text-[11px] text-fg-3">
+                            <tr className="border-b border-line text-left text-label text-fg-3">
                               <th className="py-1 pr-3 font-medium">時間</th>
                               {section.series.map((item) => (
                                 <th key={item.key} className="py-1 pr-3 font-medium">

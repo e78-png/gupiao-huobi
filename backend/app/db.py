@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS quotes (
     ts          INTEGER,
     source      TEXT,
     delayed     INTEGER DEFAULT 0,
-    as_of       TEXT
+    as_of       TEXT,
+    order_book  TEXT
 );
 CREATE TABLE IF NOT EXISTS candles (
     symbol     TEXT NOT NULL,
@@ -117,7 +118,7 @@ def get_conn() -> sqlite3.Connection:
         return _conn
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str:
@@ -153,6 +154,9 @@ def _migrate_quotes_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE quotes ADD COLUMN delayed INTEGER DEFAULT 0")
     if "as_of" not in cols:
         conn.execute("ALTER TABLE quotes ADD COLUMN as_of TEXT")
+    # schema v4：台股五檔買賣（JSON 文字，抓不到就是 NULL，不用假資料填）
+    if "order_book" not in cols:
+        conn.execute("ALTER TABLE quotes ADD COLUMN order_book TEXT")
 
 
 def init_db() -> None:
@@ -163,7 +167,7 @@ def init_db() -> None:
         version = int(_meta_get(conn, "schema_version") or 0)
         if version < 2:
             _migrate_volume_to_lots(conn)
-        if version < 3:
+        if version < 4:
             _migrate_quotes_columns(conn)
         _meta_set(conn, "schema_version", str(SCHEMA_VERSION))
         conn.commit()
@@ -176,6 +180,7 @@ def upsert_quotes(rows: Iterable[dict]) -> int:
             r.get("change"), r.get("change_pct"), r.get("open"), r.get("high"), r.get("low"),
             r.get("volume"), r.get("turnover"), r.get("ts") or int(time.time() * 1000), r.get("source"),
             1 if r.get("delayed") else 0, r.get("as_of"),
+            json.dumps(r["order_book"], ensure_ascii=False) if r.get("order_book") else None,
         )
         for r in rows
     ]
@@ -186,14 +191,16 @@ def upsert_quotes(rows: Iterable[dict]) -> int:
         conn.executemany(
             """
             INSERT INTO quotes (symbol, market, name, price, prev_close, change, change_pct,
-                                open, high, low, volume, turnover, ts, source, delayed, as_of)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                open, high, low, volume, turnover, ts, source, delayed, as_of,
+                                order_book)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(symbol) DO UPDATE SET
                 market=excluded.market, name=excluded.name, price=excluded.price,
                 prev_close=excluded.prev_close, change=excluded.change,
                 change_pct=excluded.change_pct, open=excluded.open, high=excluded.high,
                 low=excluded.low, volume=excluded.volume, turnover=excluded.turnover,
                 ts=excluded.ts, delayed=excluded.delayed, as_of=excluded.as_of,
+                order_book=excluded.order_book,
                 -- 來源標籤：較舊的資料不得把來源改掉（避免 WS 與 REST 互相覆蓋造成標籤跳動）
                 source=CASE WHEN excluded.ts < quotes.ts THEN quotes.source
                             ELSE excluded.source END

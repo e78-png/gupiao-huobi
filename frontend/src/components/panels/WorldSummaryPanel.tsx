@@ -57,16 +57,16 @@ export function WorldSummaryPanel({ query = "economy", refreshKey = 0 }: Props) 
 
       <CardContent>
         {error ? (
-          <p className="text-xs text-fg-3">{error}（摘要尚未提供）</p>
+          <p className="text-label text-fg-3">{error}（摘要尚未提供）</p>
         ) : !payload ? (
-          <p className="text-xs text-fg-3">載入中…</p>
+          <p className="text-label text-fg-3">載入中…</p>
         ) : (
           <div className="flex flex-col gap-3">
             <div>
-              <h3 className="mb-1 text-[11px] font-bold text-fg-2">國家分布</h3>
+              <h3 className="mb-1 text-label font-bold text-fg-2">國家分布</h3>
               <ul className="flex flex-wrap gap-x-4 gap-y-1">
                 {payload.top_countries.map((item) => (
-                  <li key={item.country} className="mono tnum text-[11px] text-fg-3">
+                  <li key={item.country} className="mono tnum text-label text-fg-3">
                     {item.country_name} {item.count}（{item.share}%）
                   </li>
                 ))}
@@ -75,15 +75,15 @@ export function WorldSummaryPanel({ query = "economy", refreshKey = 0 }: Props) 
 
             {payload.keywords.length > 0 ? (
               <div>
-                <h3 className="mb-1 text-[11px] font-bold text-fg-2">關鍵詞</h3>
-                <p className="text-[11px] leading-relaxed text-fg-3">
+                <h3 className="mb-1 text-label font-bold text-fg-2">關鍵詞</h3>
+                <p className="text-label leading-relaxed text-fg-3">
                   {payload.keywords.map((item) => item.word + "(" + item.count + ")").join("、")}
                 </p>
               </div>
             ) : null}
 
             <div>
-              <h3 className="mb-1 text-[11px] font-bold text-fg-2">最新標題</h3>
+              <h3 className="mb-1 text-label font-bold text-fg-2">最新標題</h3>
               <ul className="flex flex-col">
                 {payload.headlines.map((item) => (
                   <li key={item.link + item.published_at} className="border-b border-line/60 py-1 last:border-b-0">
@@ -91,11 +91,11 @@ export function WorldSummaryPanel({ query = "economy", refreshKey = 0 }: Props) 
                       href={item.link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="t-fast text-xs text-fg-2 hover:text-accent"
+                      className="t-fast text-label text-fg-2 hover:text-accent"
                     >
                       {item.title}
                     </a>
-                    <span className="mono ml-2 text-[11px] text-fg-3">
+                    <span className="mono ml-2 text-label text-fg-3">
                       {item.country_name} · {formatDateTime(item.published_at)}
                     </span>
                   </li>
@@ -103,7 +103,7 @@ export function WorldSummaryPanel({ query = "economy", refreshKey = 0 }: Props) 
               </ul>
             </div>
 
-            <p className="border-t border-line pt-2 text-[11px] text-fg-3">{payload.note}</p>
+            <p className="border-t border-line pt-2 text-label text-fg-3">{payload.note}</p>
           </div>
         )}
       </CardContent>

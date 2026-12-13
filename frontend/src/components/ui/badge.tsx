@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 
 /** shadcn/ui 風格徽章（手寫進 repo，MIT）：單一圓角等級 4px，不用藥丸 */
 const badgeVariants = cva(
-  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-key border px-2 py-0.5 text-[11px] font-medium leading-5",
+  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-key border px-2 py-0.5 text-label font-medium leading-5",
   {
     variants: {
       variant: {

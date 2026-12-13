@@ -46,19 +46,19 @@ export function TopBar({ conn, onOpenSettings, onOpenShortcuts }: Props) {
     <header className="sticky top-0 z-40 border-b border-line bg-ink-950">
       <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center gap-3 px-3 sm:px-6">
         <div className="flex min-w-0 items-baseline gap-3">
-          <span className="text-lg font-bold tracking-wide text-accent">股鰾</span>
-          <span className="hidden truncate text-xs text-fg-3 sm:inline">
+          <span className="text-title font-bold tracking-wide text-accent">股鰾</span>
+          <span className="hidden truncate text-label text-fg-3 sm:inline">
             台股 · 美股 · 加密 即時行情
           </span>
         </div>
 
         <div className="ml-auto flex min-w-0 items-center gap-3">
-          <span className="flex shrink-0 items-center gap-2 text-xs text-fg-2">
+          <span className="flex shrink-0 items-center gap-2 text-label text-fg-2">
             <span aria-hidden className={"size-1.5 rounded-full " + dotColor} />
             {CONN_TEXT[conn]}
           </span>
 
-          <span className="mono hidden text-xs text-fg-3 lg:inline">{clock}</span>
+          <span className="mono hidden text-label text-fg-3 lg:inline">{clock}</span>
 
           {onOpenShortcuts ? (
             <button
@@ -66,7 +66,7 @@ export function TopBar({ conn, onOpenSettings, onOpenShortcuts }: Props) {
               onClick={onOpenShortcuts}
               title="鍵盤快捷鍵"
               aria-label="鍵盤快捷鍵"
-              className="t-fast hidden rounded-[6px] px-1.5 py-0.5 text-xs text-fg-3 hover:text-fg-2 md:block"
+              className="t-fast hidden rounded-[6px] px-1.5 py-0.5 text-label text-fg-3 hover:text-fg-2 md:block"
             >
               ?
             </button>
@@ -78,7 +78,7 @@ export function TopBar({ conn, onOpenSettings, onOpenShortcuts }: Props) {
               onClick={onOpenSettings}
               title="設定"
               aria-label="設定"
-              className="t-fast rounded-[6px] px-1.5 py-0.5 text-xs text-fg-3 hover:text-fg-2"
+              className="t-fast rounded-[6px] px-1.5 py-0.5 text-label text-fg-3 hover:text-fg-2"
             >
               設定
             </button>

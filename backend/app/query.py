@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -222,6 +223,49 @@ def quote_as_of(row: dict) -> str | None:
         return None
 
 
+def parse_order_book(row: dict) -> dict | None:
+    """把報價列裡的 order_book JSON 解析成結構；抓不到就是 None（前端顯示尚未提供）。"""
+    raw = row.get("order_book")
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    bids = [b for b in (data.get("bids") or []) if isinstance(b, dict)]
+    asks = [a for a in (data.get("asks") or []) if isinstance(a, dict)]
+    data["bids"] = bids
+    data["asks"] = asks
+    data["best_bid"] = bids[0].get("price") if bids else None
+    data["best_ask"] = asks[0].get("price") if asks else None
+    return data
+
+
+def public_quote(row: dict | None) -> dict | None:
+    """把資料庫裡的報價列整理成前端用的形狀。
+
+    補上三件事：
+    - delayed：資料本身的延遲旗標，或該市場預設就是延遲（美股）。
+    - market_label：市場名稱（前端不自己寫死）。
+    - as_of：資料時間（台股／加密沒有 as_of 欄位時用報價時間換算）。
+    - order_book：把資料庫存的 JSON 字串解析成結構；抓不到就是 None（前端顯示尚未提供）。
+
+    沒有這筆資料就回 None，不回假資料。
+    """
+    if not row:
+        return None
+    out = dict(row)
+    market = str(out.get("market") or "")
+    spec = MARKETS.get(market, {})
+    out["delayed"] = bool(out.get("delayed")) or bool(spec.get("delayed"))
+    out["market_label"] = spec.get("label") or market
+    out["as_of"] = quote_as_of(out)
+    out["order_book"] = parse_order_book(out)
+    return out
+
+
 def get_quote(symbol: str) -> dict:
     market = market_of(symbol)
     key = canonical_symbol(symbol)
@@ -233,10 +277,7 @@ def get_quote(symbol: str) -> dict:
             f"（scripts\\start-all.bat）讓排程器抓取，或用 CLI 的 --refresh 即時抓一次。",
             {"symbol": key, "market": market},
         )
-    row["delayed"] = bool(row.get("delayed")) or bool(MARKETS[market].get("delayed"))
-    row["market_label"] = MARKETS[market]["label"]
-    row["as_of"] = quote_as_of(row)
-    return row
+    return public_quote(row)
 
 
 def get_candles(symbol: str, interval: str = "1d", limit: int = 120) -> dict:

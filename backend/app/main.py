@@ -255,13 +255,20 @@ async def meta() -> dict:
 
 @app.get("/api/symbols")
 async def symbols() -> dict:
+    from . import query
+
     cfg = load_symbols()
     quotes = {q["symbol"]: q for q in db.get_all_quotes()}
+
+    def quote_of(symbol: str) -> dict | None:
+        # 與 /api/quote 同一形狀：五檔是解析後的結構，資料時間與延遲標記都補好。
+        return query.public_quote(quotes.get(symbol))
+
     return {
-        "twse": [{**s, "quote": quotes.get(s["code"])} for s in cfg.get("twse", [])],
-        "us": [{**s, "quote": quotes.get(s["code"])} for s in cfg.get("us", [])],
-        "crypto": [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("crypto", [])],
-        "gold": [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("gold", [])],
+        "twse": [{**s, "quote": quote_of(s["code"])} for s in cfg.get("twse", [])],
+        "us": [{**s, "quote": quote_of(s["code"])} for s in cfg.get("us", [])],
+        "crypto": [{**s, "quote": quote_of(s["symbol"])} for s in cfg.get("crypto", [])],
+        "gold": [{**s, "quote": quote_of(s["symbol"])} for s in cfg.get("gold", [])],
         "intervals": {
             "twse": cfg.get("twse_intervals", ["1d"]),
             "us": cfg.get("us_intervals", ["1d"]),
@@ -292,22 +299,27 @@ async def candles(
     rsi_period: int = Query(14, ge=2, le=200),
 ) -> dict:
     """K 線＋指標。ma_periods（逗號分隔）與 rsi_period 由使用者設定決定。"""
+    from . import query
+
     periods = _parse_ma_periods(ma_periods)
     bars = db.get_candles(symbol, interval, limit)
+    # 報價走 public_quote：五檔解析成結構、資料時間與延遲標記都補好，
+    # 與 /api/quote 回同一個形狀。
+    quote = query.public_quote(db.get_quote(symbol))
     if not bars:
         return {
             "symbol": symbol,
             "interval": interval,
             "bars": [],
             "indicators": indicators.compute([], periods, rsi_period),
-            "quote": db.get_quote(symbol),
+            "quote": quote,
         }
     return {
         "symbol": symbol,
         "interval": interval,
         "bars": bars,
         "indicators": indicators.compute(bars, periods, rsi_period),
-        "quote": db.get_quote(symbol),
+        "quote": quote,
     }
 
 

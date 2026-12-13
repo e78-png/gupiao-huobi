@@ -134,6 +134,8 @@ type Props = {
   theme?: ChartTheme;
   /** 額外疊在容器上的 class */
   className?: string;
+  /** true＝圖表吃滿可用高度（左右欄收合後用），讓圖表佔滿畫面 */
+  fill?: boolean;
 };
 
 type RuntimeMarker = SeriesMarker<Time> & { strategyId: string | null };
@@ -180,6 +182,7 @@ export function CandleChart({
   extraSeries = EMPTY_SERIES,
   theme = "dark",
   className = "",
+  fill = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -746,11 +749,18 @@ export function CandleChart({
 
   return (
     <div
-      className={`relative h-[380px] w-full sm:h-[440px] lg:h-[560px] ${className}`}
+      className={
+        "relative w-full " +
+        (fill
+          ? "h-[380px] sm:h-[440px] lg:h-[calc(100vh-250px)] lg:min-h-[460px]"
+          : "h-[380px] sm:h-[440px] lg:h-[560px]") +
+        " " +
+        className
+      }
     >
       <div ref={containerRef} className="h-full w-full" />
       {showCrosshairLegend && hover ? (
-        <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-[6px] border border-line bg-ink-900/95 px-2.5 py-2 text-[11px] leading-[1.4] text-fg-2 shadow-[0_8px_20px_rgba(0,0,0,0.35)]">
+        <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-[6px] border border-line bg-ink-900/95 px-2.5 py-2 text-label leading-[1.4] text-fg-2 shadow-[0_8px_20px_rgba(0,0,0,0.35)]">
           <div className="mono tnum text-fg">{formatBarTime(hover.ts, interval)}</div>
           <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
             <ReadoutCell label="開" value={formatPrice(hover.open)} />
