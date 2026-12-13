@@ -1,0 +1,15 @@
+{
+  "_note": "MiniMax Code profile 的 mcpServers 設定沒有 cwd 欄位，所以改用 env.PYTHONPATH 指向 backend；其餘欄位與本檔一致。手動啟動 server 時才需要 cd /d backend。",
+  "mcpServers": {
+    "guba-market": {
+      "command": "<專案目錄>\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "env": {
+        "PYTHONPATH": "<專案目錄>\\backend"
+      },
+      "timeout_ms": 30000,
+      "enabled": true,
+      "description": "股鰾貨幣行情（台股上市＋加密）：報價、K 線、技術指標、自選清單、健康狀態。唯讀本機 SQLite 快取；未建置的資料（美股／新聞／X 貼文）回明確錯誤。"
+    }
+  }
+}

@@ -1,0 +1,2216 @@
+{
+"AFGHANISTAN": {
+"iso2": "AF",
+"lat": 33.9024,
+"lon": 67.8432,
+"name": "Afghanistan"
+},
+"ALBANIA": {
+"iso2": "AL",
+"lat": 41.1566,
+"lon": 20.1623,
+"name": "Albania"
+},
+"ALGERIA": {
+"iso2": "DZ",
+"lat": 28.0879,
+"lon": 1.6576,
+"name": "Algeria"
+},
+"ANGOLA": {
+"iso2": "AO",
+"lat": -11.8974,
+"lon": 17.86,
+"name": "Angola"
+},
+"ANTARCTICA": {
+"iso2": "AQ",
+"lat": -76.6353,
+"lon": 0.0,
+"name": "Antarctica"
+},
+"ARGENTINA": {
+"iso2": "AR",
+"lat": -37.0911,
+"lon": -63.5219,
+"name": "阿根廷"
+},
+"ARMENIA": {
+"iso2": "AM",
+"lat": 39.9947,
+"lon": 45.0442,
+"name": "Armenia"
+},
+"AUSTRALIA": {
+"iso2": "AU",
+"lat": -24.852,
+"lon": 133.4542,
+"name": "澳洲"
+},
+"AUSTRIA": {
+"iso2": "AT",
+"lat": 47.7354,
+"lon": 13.2298,
+"name": "奧地利"
+},
+"AZERBAIJAN": {
+"iso2": "AZ",
+"lat": 40.0655,
+"lon": 47.6827,
+"name": "Azerbaijan"
+},
+"BAHAMAS": {
+"iso2": "BS",
+"lat": 24.4601,
+"lon": -77.9716,
+"name": "The Bahamas"
+},
+"BANGLADESH": {
+"iso2": "BD",
+"lat": 23.5587,
+"lon": 90.3786,
+"name": "孟加拉"
+},
+"BELARUS": {
+"iso2": "BY",
+"lat": 53.7443,
+"lon": 27.9466,
+"name": "Belarus"
+},
+"BELGIUM": {
+"iso2": "BE",
+"lat": 50.5023,
+"lon": 4.3351,
+"name": "比利時"
+},
+"BELIZE": {
+"iso2": "BZ",
+"lat": 17.1935,
+"lon": -88.668,
+"name": "Belize"
+},
+"BENIN": {
+"iso2": "BJ",
+"lat": 9.1889,
+"lon": 2.2847,
+"name": "Benin"
+},
+"BHUTAN": {
+"iso2": "BT",
+"lat": 27.5079,
+"lon": 90.459,
+"name": "Bhutan"
+},
+"BOLIVIA": {
+"iso2": "BO",
+"lat": -16.3175,
+"lon": -63.5444,
+"name": "Bolivia"
+},
+"BOSNIA AND HERZ.": {
+"iso2": "BA",
+"lat": 43.9419,
+"lon": 17.6749,
+"name": "Bosnia and Herzegovina"
+},
+"BOSNIA AND HERZEGOVINA": {
+"iso2": "BA",
+"lat": 43.9419,
+"lon": 17.6749,
+"name": "Bosnia and Herzegovina"
+},
+"BOTSWANA": {
+"iso2": "BW",
+"lat": -22.2452,
+"lon": 24.6638,
+"name": "Botswana"
+},
+"BRAZIL": {
+"iso2": "BR",
+"lat": -14.2619,
+"lon": -54.3586,
+"name": "巴西"
+},
+"BRUNEI": {
+"iso2": "BN",
+"lat": 4.7277,
+"lon": 114.8274,
+"name": "Brunei"
+},
+"BULGARIA": {
+"iso2": "BG",
+"lat": 42.7347,
+"lon": 25.4693,
+"name": "Bulgaria"
+},
+"BURKINA FASO": {
+"iso2": "BF",
+"lat": 12.3635,
+"lon": -1.6467,
+"name": "Burkina Faso"
+},
+"BURUNDI": {
+"iso2": "BI",
+"lat": -3.4242,
+"lon": 29.8886,
+"name": "Burundi"
+},
+"CAMBODIA": {
+"iso2": "KH",
+"lat": 12.5286,
+"lon": 104.9813,
+"name": "Cambodia"
+},
+"CAMEROON": {
+"iso2": "CM",
+"lat": 7.2935,
+"lon": 12.2508,
+"name": "Cameroon"
+},
+"CANADA": {
+"iso2": "CA",
+"lat": 56.7978,
+"lon": -98.3406,
+"name": "加拿大"
+},
+"CENTRAL AFRICAN REP.": {
+"iso2": "CF",
+"lat": 6.705,
+"lon": 20.9168,
+"name": "Central African Republic"
+},
+"CENTRAL AFRICAN REPUBLIC": {
+"iso2": "CF",
+"lat": 6.705,
+"lon": 20.9168,
+"name": "Central African Republic"
+},
+"CHAD": {
+"iso2": "TD",
+"lat": 15.4158,
+"lon": 18.7136,
+"name": "Chad"
+},
+"CHILE": {
+"iso2": "CL",
+"lat": -35.7182,
+"lon": -71.3148,
+"name": "智利"
+},
+"CHINA": {
+"iso2": "CN",
+"lat": 36.8706,
+"lon": 104.3508,
+"name": "中國"
+},
+"COLOMBIA": {
+"iso2": "CO",
+"lat": 4.0696,
+"lon": -72.9336,
+"name": "哥倫比亞"
+},
+"CONGO": {
+"iso2": "CG",
+"lat": -0.6549,
+"lon": 14.7734,
+"name": "Republic of the Congo"
+},
+"COSTA RICA": {
+"iso2": "CR",
+"lat": 9.7211,
+"lon": -84.244,
+"name": "Costa Rica"
+},
+"CROATIA": {
+"iso2": "HR",
+"lat": 44.4919,
+"lon": 16.5237,
+"name": "Croatia"
+},
+"CUBA": {
+"iso2": "CU",
+"lat": 21.522,
+"lon": -79.5765,
+"name": "Cuba"
+},
+"CYPRUS": {
+"iso2": "CY",
+"lat": 34.8725,
+"lon": 33.1308,
+"name": "Cyprus"
+},
+"CZECH REPUBLIC": {
+"iso2": "CZ",
+"lat": 49.8363,
+"lon": 15.5466,
+"name": "捷克"
+},
+"CZECHIA": {
+"iso2": "CZ",
+"lat": 49.8363,
+"lon": 15.5466,
+"name": "捷克"
+},
+"CÔTE D'IVOIRE": {
+"iso2": "CI",
+"lat": 7.4312,
+"lon": -5.5825,
+"name": "Ivory Coast"
+},
+"DEM. REP. CONGO": {
+"iso2": "CD",
+"lat": -4.0006,
+"lon": 21.6782,
+"name": "Democratic Republic of the Congo"
+},
+"DEMOCRATIC REPUBLIC OF THE CONGO": {
+"iso2": "CD",
+"lat": -4.0006,
+"lon": 21.6782,
+"name": "Democratic Republic of the Congo"
+},
+"DENMARK": {
+"iso2": "DK",
+"lat": 56.2804,
+"lon": 9.5011,
+"name": "丹麥"
+},
+"DJIBOUTI": {
+"iso2": "DJ",
+"lat": 11.8133,
+"lon": 42.4898,
+"name": "Djibouti"
+},
+"DOMINICAN REP.": {
+"iso2": "DO",
+"lat": 18.7417,
+"lon": -70.1315,
+"name": "Dominican Republic"
+},
+"DOMINICAN REPUBLIC": {
+"iso2": "DO",
+"lat": 18.7417,
+"lon": -70.1315,
+"name": "Dominican Republic"
+},
+"EAST TIMOR": {
+"iso2": "TL",
+"lat": -8.8333,
+"lon": 126.1523,
+"name": "East Timor"
+},
+"ECUADOR": {
+"iso2": "EC",
+"lat": -1.7891,
+"lon": -78.1007,
+"name": "Ecuador"
+},
+"EGYPT": {
+"iso2": "EG",
+"lat": 26.7928,
+"lon": 30.7831,
+"name": "埃及"
+},
+"EL SALVADOR": {
+"iso2": "SV",
+"lat": 13.7866,
+"lon": -88.9095,
+"name": "El Salvador"
+},
+"EQ. GUINEA": {
+"iso2": "GQ",
+"lat": 1.647,
+"lon": 10.2953,
+"name": "Equatorial Guinea"
+},
+"EQUATORIAL GUINEA": {
+"iso2": "GQ",
+"lat": 1.647,
+"lon": 10.2953,
+"name": "Equatorial Guinea"
+},
+"ERITREA": {
+"iso2": "ER",
+"lat": 15.2269,
+"lon": 39.7022,
+"name": "Eritrea"
+},
+"ESTONIA": {
+"iso2": "EE",
+"lat": 58.5428,
+"lon": 25.7357,
+"name": "Estonia"
+},
+"ESWATINI": {
+"iso2": "SZ",
+"lat": -26.473,
+"lon": 31.3741,
+"name": "Eswatini"
+},
+"ETHIOPIA": {
+"iso2": "ET",
+"lat": 9.1907,
+"lon": 40.3718,
+"name": "Ethiopia"
+},
+"FALKLAND IS.": {
+"iso2": "FK",
+"lat": -51.7,
+"lon": -59.475,
+"name": "Falkland Islands"
+},
+"FALKLAND ISLANDS": {
+"iso2": "FK",
+"lat": -51.7,
+"lon": -59.475,
+"name": "Falkland Islands"
+},
+"FIJI": {
+"iso2": "FJ",
+"lat": -17.814,
+"lon": 178.0016,
+"name": "Fiji"
+},
+"FINLAND": {
+"iso2": "FI",
+"lat": 65.0053,
+"lon": 26.0808,
+"name": "芬蘭"
+},
+"FR. S. ANTARCTIC LANDS": {
+"iso2": "TF",
+"lat": -49.2,
+"lon": 69.64,
+"name": "French Southern and Antarctic Lands"
+},
+"FRANCE": {
+"iso2": "FR",
+"lat": 46.7459,
+"lon": 1.7535,
+"name": "法國"
+},
+"FRENCH SOUTHERN AND ANTARCTIC LANDS": {
+"iso2": "TF",
+"lat": -49.2,
+"lon": 69.64,
+"name": "French Southern and Antarctic Lands"
+},
+"GABON": {
+"iso2": "GA",
+"lat": -0.826,
+"lon": 11.6117,
+"name": "Gabon"
+},
+"GAMBIA": {
+"iso2": "GM",
+"lat": 13.5034,
+"lon": -15.3432,
+"name": "The Gambia"
+},
+"GEORGIA": {
+"iso2": "GE",
+"lat": 42.3088,
+"lon": 43.2965,
+"name": "Georgia"
+},
+"GERMANY": {
+"iso2": "DE",
+"lat": 51.1428,
+"lon": 10.5028,
+"name": "德國"
+},
+"GHANA": {
+"iso2": "GH",
+"lat": 7.9044,
+"lon": -1.0921,
+"name": "Ghana"
+},
+"GREECE": {
+"iso2": "GR",
+"lat": 39.1185,
+"lon": 23.3771,
+"name": "希臘"
+},
+"GREENLAND": {
+"iso2": "GL",
+"lat": 71.8409,
+"lon": -42.7528,
+"name": "Greenland"
+},
+"GUATEMALA": {
+"iso2": "GT",
+"lat": 15.7773,
+"lon": -90.2271,
+"name": "Guatemala"
+},
+"GUINEA": {
+"iso2": "GN",
+"lat": 9.9476,
+"lon": -11.4812,
+"name": "Guinea"
+},
+"GUINEA-BISSAU": {
+"iso2": "GW",
+"lat": 11.8343,
+"lon": -15.189,
+"name": "Guinea-Bissau"
+},
+"GUYANA": {
+"iso2": "GY",
+"lat": 4.8176,
+"lon": -58.9748,
+"name": "Guyana"
+},
+"HAITI": {
+"iso2": "HT",
+"lat": 18.9733,
+"lon": -73.0415,
+"name": "Haiti"
+},
+"HONDURAS": {
+"iso2": "HN",
+"lat": 14.495,
+"lon": -86.2503,
+"name": "Honduras"
+},
+"HUNGARY": {
+"iso2": "HU",
+"lat": 47.1917,
+"lon": 19.4564,
+"name": "匈牙利"
+},
+"ICELAND": {
+"iso2": "IS",
+"lat": 65.0116,
+"lon": -18.968,
+"name": "Iceland"
+},
+"INDIA": {
+"iso2": "IN",
+"lat": 21.7298,
+"lon": 82.7896,
+"name": "印度"
+},
+"INDONESIA": {
+"iso2": "ID",
+"lat": -0.1967,
+"lon": 100.7008,
+"name": "印尼"
+},
+"IRAN": {
+"iso2": "IR",
+"lat": 32.3956,
+"lon": 53.7129,
+"name": "伊朗"
+},
+"IRAQ": {
+"iso2": "IQ",
+"lat": 33.2421,
+"lon": 43.6802,
+"name": "伊拉克"
+},
+"IRELAND": {
+"iso2": "IE",
+"lat": 53.4005,
+"lon": -8.005,
+"name": "愛爾蘭"
+},
+"ISRAEL": {
+"iso2": "IL",
+"lat": 31.3894,
+"lon": 35.0509,
+"name": "以色列"
+},
+"ITALY": {
+"iso2": "IT",
+"lat": 42.5121,
+"lon": 12.6151,
+"name": "義大利"
+},
+"IVORY COAST": {
+"iso2": "CI",
+"lat": 7.4312,
+"lon": -5.5825,
+"name": "Ivory Coast"
+},
+"JAMAICA": {
+"iso2": "JM",
+"lat": 18.1127,
+"lon": -77.2687,
+"name": "Jamaica"
+},
+"JAPAN": {
+"iso2": "JP",
+"lat": 36.2041,
+"lon": 135.6614,
+"name": "日本"
+},
+"JORDAN": {
+"iso2": "JO",
+"lat": 31.2881,
+"lon": 37.059,
+"name": "約旦"
+},
+"KAZAKHSTAN": {
+"iso2": "KZ",
+"lat": 48.0238,
+"lon": 66.9132,
+"name": "Kazakhstan"
+},
+"KENYA": {
+"iso2": "KE",
+"lat": 0.4146,
+"lon": 37.8743,
+"name": "肯亞"
+},
+"KOSOVO": {
+"iso2": "XK",
+"lat": 42.5596,
+"lon": 20.9229,
+"name": "Kosovo"
+},
+"KUWAIT": {
+"iso2": "KW",
+"lat": 29.2926,
+"lon": 47.4924,
+"name": "科威特"
+},
+"KYRGYZSTAN": {
+"iso2": "KG",
+"lat": 41.2889,
+"lon": 74.8624,
+"name": "Kyrgyzstan"
+},
+"LAOS": {
+"iso2": "LA",
+"lat": 18.1729,
+"lon": 103.8403,
+"name": "Laos"
+},
+"LATVIA": {
+"iso2": "LV",
+"lat": 56.7926,
+"lon": 24.6163,
+"name": "Latvia"
+},
+"LEBANON": {
+"iso2": "LB",
+"lat": 33.867,
+"lon": 35.8689,
+"name": "黎巴嫩"
+},
+"LESOTHO": {
+"iso2": "LS",
+"lat": -29.6463,
+"lon": 28.1622,
+"name": "Lesotho"
+},
+"LIBERIA": {
+"iso2": "LR",
+"lat": 6.4484,
+"lon": -9.4892,
+"name": "Liberia"
+},
+"LIBYA": {
+"iso2": "LY",
+"lat": 26.3587,
+"lon": 17.2421,
+"name": "Libya"
+},
+"LITHUANIA": {
+"iso2": "LT",
+"lat": 55.1391,
+"lon": 23.822,
+"name": "Lithuania"
+},
+"LUXEMBOURG": {
+"iso2": "LU",
+"lat": 49.7854,
+"lon": 5.9584,
+"name": "Luxembourg"
+},
+"MADAGASCAR": {
+"iso2": "MG",
+"lat": -18.821,
+"lon": 46.8654,
+"name": "Madagascar"
+},
+"MALAWI": {
+"iso2": "MW",
+"lat": -13.0159,
+"lon": 34.23,
+"name": "Malawi"
+},
+"MALAYSIA": {
+"iso2": "MY",
+"lat": 3.8506,
+"lon": 114.4226,
+"name": "馬來西亞"
+},
+"MALI": {
+"iso2": "ML",
+"lat": 17.5355,
+"lon": -3.9503,
+"name": "Mali"
+},
+"MAURITANIA": {
+"iso2": "MR",
+"lat": 21.0063,
+"lon": -10.9934,
+"name": "Mauritania"
+},
+"MEXICO": {
+"iso2": "MX",
+"lat": 23.6298,
+"lon": -101.9699,
+"name": "墨西哥"
+},
+"MOLDOVA": {
+"iso2": "MD",
+"lat": 46.9777,
+"lon": 28.322,
+"name": "Moldova"
+},
+"MONGOLIA": {
+"iso2": "MN",
+"lat": 46.8224,
+"lon": 103.762,
+"name": "Mongolia"
+},
+"MONTENEGRO": {
+"iso2": "ME",
+"lat": 42.7007,
+"lon": 19.3949,
+"name": "Montenegro"
+},
+"MOROCCO": {
+"iso2": "MA",
+"lat": 28.5904,
+"lon": -9.0725,
+"name": "Morocco"
+},
+"MOZAMBIQUE": {
+"iso2": "MZ",
+"lat": -18.5296,
+"lon": 35.4775,
+"name": "Mozambique"
+},
+"MYANMAR": {
+"iso2": "MM",
+"lat": 19.1345,
+"lon": 96.7416,
+"name": "Myanmar"
+},
+"NAMIBIA": {
+"iso2": "NA",
+"lat": -22.9934,
+"lon": 18.4093,
+"name": "Namibia"
+},
+"NEPAL": {
+"iso2": "NP",
+"lat": 28.4103,
+"lon": 84.1316,
+"name": "Nepal"
+},
+"NETHERLANDS": {
+"iso2": "NL",
+"lat": 52.1571,
+"lon": 5.2035,
+"name": "荷蘭"
+},
+"NEW CALEDONIA": {
+"iso2": "NC",
+"lat": -21.2528,
+"lon": 165.5748,
+"name": "New Caledonia"
+},
+"NEW ZEALAND": {
+"iso2": "NZ",
+"lat": -43.5676,
+"lon": 170.3788,
+"name": "紐西蘭"
+},
+"NICARAGUA": {
+"iso2": "NI",
+"lat": 12.8716,
+"lon": -85.4079,
+"name": "Nicaragua"
+},
+"NIGER": {
+"iso2": "NE",
+"lat": 17.5659,
+"lon": 8.0994,
+"name": "Niger"
+},
+"NIGERIA": {
+"iso2": "NG",
+"lat": 9.0533,
+"lon": 8.6344,
+"name": "奈及利亞"
+},
+"NORTH KOREA": {
+"iso2": "KP",
+"lat": 40.3272,
+"lon": 127.5228,
+"name": "North Korea"
+},
+"NORTH MACEDONIA": {
+"iso2": "MK",
+"lat": 41.5815,
+"lon": 21.7078,
+"name": "North Macedonia"
+},
+"NORWAY": {
+"iso2": "NO",
+"lat": 64.6322,
+"lon": 18.1427,
+"name": "挪威"
+},
+"OMAN": {
+"iso2": "OM",
+"lat": 20.7879,
+"lon": 55.904,
+"name": "Oman"
+},
+"PAKISTAN": {
+"iso2": "PK",
+"lat": 30.4125,
+"lon": 69.3558,
+"name": "巴基斯坦"
+},
+"PALESTINE": {
+"iso2": "PS",
+"lat": 31.943,
+"lon": 35.2365,
+"name": "Palestine"
+},
+"PANAMA": {
+"iso2": "PA",
+"lat": 8.4161,
+"lon": -80.1042,
+"name": "Panama"
+},
+"PAPUA NEW GUINEA": {
+"iso2": "PG",
+"lat": -6.6263,
+"lon": 145.9009,
+"name": "Papua New Guinea"
+},
+"PARAGUAY": {
+"iso2": "PY",
+"lat": -23.4456,
+"lon": -58.489,
+"name": "Paraguay"
+},
+"PEOPLE'S REPUBLIC OF CHINA": {
+"iso2": "CN",
+"lat": 36.8706,
+"lon": 104.3508,
+"name": "中國"
+},
+"PERU": {
+"iso2": "PE",
+"lat": -9.2026,
+"lon": -75.038,
+"name": "Peru"
+},
+"PHILIPPINES": {
+"iso2": "PH",
+"lat": 15.521,
+"lon": 122.0325,
+"name": "菲律賓"
+},
+"POLAND": {
+"iso2": "PL",
+"lat": 51.9395,
+"lon": 19.0523,
+"name": "波蘭"
+},
+"PORTUGAL": {
+"iso2": "PT",
+"lat": 39.5594,
+"lon": -7.9578,
+"name": "葡萄牙"
+},
+"PUERTO RICO": {
+"iso2": "PR",
+"lat": 18.2336,
+"lon": -66.4167,
+"name": "Puerto Rico"
+},
+"QATAR": {
+"iso2": "QA",
+"lat": 25.3355,
+"lon": 51.1753,
+"name": "卡達"
+},
+"REPUBLIC OF SERBIA": {
+"iso2": "RS",
+"lat": 44.2085,
+"lon": 20.9079,
+"name": "Serbia"
+},
+"REPUBLIC OF THE CONGO": {
+"iso2": "CG",
+"lat": -0.6549,
+"lon": 14.7734,
+"name": "Republic of the Congo"
+},
+"ROMANIA": {
+"iso2": "RO",
+"lat": 45.9547,
+"lon": 24.9234,
+"name": "羅馬尼亞"
+},
+"RUSSIA": {
+"iso2": "RU",
+"lat": 59.4247,
+"lon": 103.6441,
+"name": "俄羅斯"
+},
+"RWANDA": {
+"iso2": "RW",
+"lat": -2.0263,
+"lon": 29.9205,
+"name": "Rwanda"
+},
+"S. SUDAN": {
+"iso2": "SS",
+"lat": 7.8786,
+"lon": 29.5925,
+"name": "South Sudan"
+},
+"SAUDI ARABIA": {
+"iso2": "SA",
+"lat": 24.2544,
+"lon": 45.1495,
+"name": "沙烏地阿拉伯"
+},
+"SENEGAL": {
+"iso2": "SN",
+"lat": 14.4652,
+"lon": -14.5465,
+"name": "Senegal"
+},
+"SERBIA": {
+"iso2": "RS",
+"lat": 44.2085,
+"lon": 20.9079,
+"name": "Serbia"
+},
+"SIERRA LEONE": {
+"iso2": "SL",
+"lat": 8.4165,
+"lon": -11.7383,
+"name": "Sierra Leone"
+},
+"SLOVAKIA": {
+"iso2": "SK",
+"lat": 48.665,
+"lon": 19.7191,
+"name": "Slovakia"
+},
+"SLOVENIA": {
+"iso2": "SI",
+"lat": 46.1524,
+"lon": 15.1315,
+"name": "Slovenia"
+},
+"SOLOMON IS.": {
+"iso2": "SB",
+"lat": -7.9292,
+"lon": 159.0643,
+"name": "Solomon Islands"
+},
+"SOLOMON ISLANDS": {
+"iso2": "SB",
+"lat": -7.9292,
+"lon": 159.0643,
+"name": "Solomon Islands"
+},
+"SOMALIA": {
+"iso2": "SO",
+"lat": 5.1707,
+"lon": 46.0575,
+"name": "Somalia"
+},
+"SOUTH AFRICA": {
+"iso2": "ZA",
+"lat": -28.4552,
+"lon": 24.5875,
+"name": "南非"
+},
+"SOUTH KOREA": {
+"iso2": "KR",
+"lat": 36.5011,
+"lon": 127.7929,
+"name": "南韓"
+},
+"SOUTH SUDAN": {
+"iso2": "SS",
+"lat": 7.8786,
+"lon": 29.5925,
+"name": "South Sudan"
+},
+"SPAIN": {
+"iso2": "ES",
+"lat": 39.8476,
+"lon": -3.1767,
+"name": "西班牙"
+},
+"SRI LANKA": {
+"iso2": "LK",
+"lat": 7.8962,
+"lon": 80.7416,
+"name": "Sri Lanka"
+},
+"SUDAN": {
+"iso2": "SD",
+"lat": 15.1146,
+"lon": 30.1734,
+"name": "Sudan"
+},
+"SURINAME": {
+"iso2": "SR",
+"lat": 3.9215,
+"lon": -56.0014,
+"name": "Suriname"
+},
+"SWEDEN": {
+"iso2": "SE",
+"lat": 62.234,
+"lon": 17.4654,
+"name": "瑞典"
+},
+"SWITZERLAND": {
+"iso2": "CH",
+"lat": 46.8039,
+"lon": 8.2327,
+"name": "瑞士"
+},
+"SYRIA": {
+"iso2": "SY",
+"lat": 34.7714,
+"lon": 39.0252,
+"name": "Syria"
+},
+"TAIWAN": {
+"iso2": "TW",
+"lat": 23.633,
+"lon": 121.0287,
+"name": "台灣"
+},
+"TAJIKISTAN": {
+"iso2": "TJ",
+"lat": 38.8492,
+"lon": 71.2111,
+"name": "Tajikistan"
+},
+"TANZANIA": {
+"iso2": "TZ",
+"lat": -6.3355,
+"lon": 34.8283,
+"name": "Tanzania"
+},
+"THAILAND": {
+"iso2": "TH",
+"lat": 13.0546,
+"lon": 101.4825,
+"name": "泰國"
+},
+"THE BAHAMAS": {
+"iso2": "BS",
+"lat": 24.4601,
+"lon": -77.9716,
+"name": "The Bahamas"
+},
+"THE GAMBIA": {
+"iso2": "GM",
+"lat": 13.5034,
+"lon": -15.3432,
+"name": "The Gambia"
+},
+"TIMOR-LESTE": {
+"iso2": "TL",
+"lat": -8.8333,
+"lon": 126.1523,
+"name": "East Timor"
+},
+"TOGO": {
+"iso2": "TG",
+"lat": 8.4738,
+"lon": 0.9077,
+"name": "Togo"
+},
+"TRINIDAD AND TOBAGO": {
+"iso2": "TT",
+"lat": 10.445,
+"lon": -61.4225,
+"name": "Trinidad and Tobago"
+},
+"TUNISIA": {
+"iso2": "TN",
+"lat": 33.8288,
+"lon": 9.5066,
+"name": "Tunisia"
+},
+"TURKEY": {
+"iso2": "TR",
+"lat": 38.9309,
+"lon": 35.4824,
+"name": "土耳其"
+},
+"TURKMENISTAN": {
+"iso2": "TM",
+"lat": 39.0111,
+"lon": 59.5243,
+"name": "Turkmenistan"
+},
+"UGANDA": {
+"iso2": "UG",
+"lat": 1.4033,
+"lon": 32.3077,
+"name": "Uganda"
+},
+"UKRAINE": {
+"iso2": "UA",
+"lat": 48.8142,
+"lon": 31.0832,
+"name": "烏克蘭"
+},
+"UNITED ARAB EMIRATES": {
+"iso2": "AE",
+"lat": 24.2762,
+"lon": 53.9882,
+"name": "阿拉伯聯合大公國"
+},
+"UNITED KINGDOM": {
+"iso2": "GB",
+"lat": 54.2975,
+"lon": -2.2342,
+"name": "英國"
+},
+"UNITED REPUBLIC OF TANZANIA": {
+"iso2": "TZ",
+"lat": -6.3355,
+"lon": 34.8283,
+"name": "Tanzania"
+},
+"UNITED STATES OF AMERICA": {
+"iso2": "US",
+"lat": 37.2345,
+"lon": -95.8259,
+"name": "美國"
+},
+"URUGUAY": {
+"iso2": "UY",
+"lat": -32.5312,
+"lon": -55.8183,
+"name": "烏拉圭"
+},
+"UZBEKISTAN": {
+"iso2": "UZ",
+"lat": 41.3659,
+"lon": 64.4922,
+"name": "Uzbekistan"
+},
+"VANUATU": {
+"iso2": "VU",
+"lat": -15.1833,
+"lon": 166.9496,
+"name": "Vanuatu"
+},
+"VENEZUELA": {
+"iso2": "VE",
+"lat": 6.4434,
+"lon": -66.5316,
+"name": "Venezuela"
+},
+"VIETNAM": {
+"iso2": "VN",
+"lat": 15.9759,
+"lon": 105.7529,
+"name": "越南"
+},
+"W. SAHARA": {
+"iso2": "EH",
+"lat": 24.3281,
+"lon": -12.8643,
+"name": "Western Sahara"
+},
+"WESTERN SAHARA": {
+"iso2": "EH",
+"lat": 24.3281,
+"lon": -12.8643,
+"name": "Western Sahara"
+},
+"YEMEN": {
+"iso2": "YE",
+"lat": 15.793,
+"lon": 47.8567,
+"name": "Yemen"
+},
+"ZAMBIA": {
+"iso2": "ZM",
+"lat": -13.0997,
+"lon": 27.6868,
+"name": "Zambia"
+},
+"ZIMBABWE": {
+"iso2": "ZW",
+"lat": -18.8897,
+"lon": 29.057,
+"name": "Zimbabwe"
+},
+"不丹": {
+"iso2": "BT",
+"lat": 27.5079,
+"lon": 90.459,
+"name": "Bhutan"
+},
+"东帝汶": {
+"iso2": "TL",
+"lat": -8.8333,
+"lon": 126.1523,
+"name": "East Timor"
+},
+"中华人民共和国": {
+"iso2": "CN",
+"lat": 36.8706,
+"lon": 104.3508,
+"name": "中國"
+},
+"中华民国": {
+"iso2": "TW",
+"lat": 23.633,
+"lon": 121.0287,
+"name": "台灣"
+},
+"中非共和国": {
+"iso2": "CF",
+"lat": 6.705,
+"lon": 20.9168,
+"name": "Central African Republic"
+},
+"丹麦": {
+"iso2": "DK",
+"lat": 56.2804,
+"lon": 9.5011,
+"name": "丹麥"
+},
+"乌克兰": {
+"iso2": "UA",
+"lat": 48.8142,
+"lon": 31.0832,
+"name": "烏克蘭"
+},
+"乌兹别克斯坦": {
+"iso2": "UZ",
+"lat": 41.3659,
+"lon": 64.4922,
+"name": "Uzbekistan"
+},
+"乌干达": {
+"iso2": "UG",
+"lat": 1.4033,
+"lon": 32.3077,
+"name": "Uganda"
+},
+"乌拉圭": {
+"iso2": "UY",
+"lat": -32.5312,
+"lon": -55.8183,
+"name": "烏拉圭"
+},
+"乍得": {
+"iso2": "TD",
+"lat": 15.4158,
+"lon": 18.7136,
+"name": "Chad"
+},
+"也门": {
+"iso2": "YE",
+"lat": 15.793,
+"lon": 47.8567,
+"name": "Yemen"
+},
+"亚美尼亚": {
+"iso2": "AM",
+"lat": 39.9947,
+"lon": 45.0442,
+"name": "Armenia"
+},
+"以色列": {
+"iso2": "IL",
+"lat": 31.3894,
+"lon": 35.0509,
+"name": "以色列"
+},
+"伊拉克": {
+"iso2": "IQ",
+"lat": 33.2421,
+"lon": 43.6802,
+"name": "伊拉克"
+},
+"伊朗": {
+"iso2": "IR",
+"lat": 32.3956,
+"lon": 53.7129,
+"name": "伊朗"
+},
+"伯利兹": {
+"iso2": "BZ",
+"lat": 17.1935,
+"lon": -88.668,
+"name": "Belize"
+},
+"俄罗斯": {
+"iso2": "RU",
+"lat": 59.4247,
+"lon": 103.6441,
+"name": "俄羅斯"
+},
+"保加利亚": {
+"iso2": "BG",
+"lat": 42.7347,
+"lon": 25.4693,
+"name": "Bulgaria"
+},
+"克罗地亚": {
+"iso2": "HR",
+"lat": 44.4919,
+"lon": 16.5237,
+"name": "Croatia"
+},
+"冈比亚": {
+"iso2": "GM",
+"lat": 13.5034,
+"lon": -15.3432,
+"name": "The Gambia"
+},
+"冰岛": {
+"iso2": "IS",
+"lat": 65.0116,
+"lon": -18.968,
+"name": "Iceland"
+},
+"几内亚": {
+"iso2": "GN",
+"lat": 9.9476,
+"lon": -11.4812,
+"name": "Guinea"
+},
+"几内亚比绍": {
+"iso2": "GW",
+"lat": 11.8343,
+"lon": -15.189,
+"name": "Guinea-Bissau"
+},
+"刚果共和国": {
+"iso2": "CG",
+"lat": -0.6549,
+"lon": 14.7734,
+"name": "Republic of the Congo"
+},
+"刚果民主共和国": {
+"iso2": "CD",
+"lat": -4.0006,
+"lon": 21.6782,
+"name": "Democratic Republic of the Congo"
+},
+"利比亚": {
+"iso2": "LY",
+"lat": 26.3587,
+"lon": 17.2421,
+"name": "Libya"
+},
+"利比里亚": {
+"iso2": "LR",
+"lat": 6.4484,
+"lon": -9.4892,
+"name": "Liberia"
+},
+"加拿大": {
+"iso2": "CA",
+"lat": 56.7978,
+"lon": -98.3406,
+"name": "加拿大"
+},
+"加纳": {
+"iso2": "GH",
+"lat": 7.9044,
+"lon": -1.0921,
+"name": "Ghana"
+},
+"加蓬": {
+"iso2": "GA",
+"lat": -0.826,
+"lon": 11.6117,
+"name": "Gabon"
+},
+"匈牙利": {
+"iso2": "HU",
+"lat": 47.1917,
+"lon": 19.4564,
+"name": "匈牙利"
+},
+"北马其顿": {
+"iso2": "MK",
+"lat": 41.5815,
+"lon": 21.7078,
+"name": "North Macedonia"
+},
+"南极洲": {
+"iso2": "AQ",
+"lat": -76.6353,
+"lon": 0.0,
+"name": "Antarctica"
+},
+"南苏丹": {
+"iso2": "SS",
+"lat": 7.8786,
+"lon": 29.5925,
+"name": "South Sudan"
+},
+"南非": {
+"iso2": "ZA",
+"lat": -28.4552,
+"lon": 24.5875,
+"name": "南非"
+},
+"博茨瓦纳": {
+"iso2": "BW",
+"lat": -22.2452,
+"lon": 24.6638,
+"name": "Botswana"
+},
+"卡塔尔": {
+"iso2": "QA",
+"lat": 25.3355,
+"lon": 51.1753,
+"name": "卡達"
+},
+"卢旺达": {
+"iso2": "RW",
+"lat": -2.0263,
+"lon": 29.9205,
+"name": "Rwanda"
+},
+"卢森堡": {
+"iso2": "LU",
+"lat": 49.7854,
+"lon": 5.9584,
+"name": "Luxembourg"
+},
+"印度": {
+"iso2": "IN",
+"lat": 21.7298,
+"lon": 82.7896,
+"name": "印度"
+},
+"印度尼西亚": {
+"iso2": "ID",
+"lat": -0.1967,
+"lon": 100.7008,
+"name": "印尼"
+},
+"危地马拉": {
+"iso2": "GT",
+"lat": 15.7773,
+"lon": -90.2271,
+"name": "Guatemala"
+},
+"厄瓜多尔": {
+"iso2": "EC",
+"lat": -1.7891,
+"lon": -78.1007,
+"name": "Ecuador"
+},
+"厄立特里亚": {
+"iso2": "ER",
+"lat": 15.2269,
+"lon": 39.7022,
+"name": "Eritrea"
+},
+"叙利亚": {
+"iso2": "SY",
+"lat": 34.7714,
+"lon": 39.0252,
+"name": "Syria"
+},
+"古巴": {
+"iso2": "CU",
+"lat": 21.522,
+"lon": -79.5765,
+"name": "Cuba"
+},
+"吉尔吉斯斯坦": {
+"iso2": "KG",
+"lat": 41.2889,
+"lon": 74.8624,
+"name": "Kyrgyzstan"
+},
+"吉布提": {
+"iso2": "DJ",
+"lat": 11.8133,
+"lon": 42.4898,
+"name": "Djibouti"
+},
+"哈萨克斯坦": {
+"iso2": "KZ",
+"lat": 48.0238,
+"lon": 66.9132,
+"name": "Kazakhstan"
+},
+"哥伦比亚": {
+"iso2": "CO",
+"lat": 4.0696,
+"lon": -72.9336,
+"name": "哥倫比亞"
+},
+"哥斯达黎加": {
+"iso2": "CR",
+"lat": 9.7211,
+"lon": -84.244,
+"name": "Costa Rica"
+},
+"喀麦隆": {
+"iso2": "CM",
+"lat": 7.2935,
+"lon": 12.2508,
+"name": "Cameroon"
+},
+"土库曼斯坦": {
+"iso2": "TM",
+"lat": 39.0111,
+"lon": 59.5243,
+"name": "Turkmenistan"
+},
+"土耳其": {
+"iso2": "TR",
+"lat": 38.9309,
+"lon": 35.4824,
+"name": "土耳其"
+},
+"圭亚那": {
+"iso2": "GY",
+"lat": 4.8176,
+"lon": -58.9748,
+"name": "Guyana"
+},
+"坦桑尼亚": {
+"iso2": "TZ",
+"lat": -6.3355,
+"lon": 34.8283,
+"name": "Tanzania"
+},
+"埃及": {
+"iso2": "EG",
+"lat": 26.7928,
+"lon": 30.7831,
+"name": "埃及"
+},
+"埃塞俄比亚": {
+"iso2": "ET",
+"lat": 9.1907,
+"lon": 40.3718,
+"name": "Ethiopia"
+},
+"塔吉克斯坦": {
+"iso2": "TJ",
+"lat": 38.8492,
+"lon": 71.2111,
+"name": "Tajikistan"
+},
+"塞内加尔": {
+"iso2": "SN",
+"lat": 14.4652,
+"lon": -14.5465,
+"name": "Senegal"
+},
+"塞尔维亚": {
+"iso2": "RS",
+"lat": 44.2085,
+"lon": 20.9079,
+"name": "Serbia"
+},
+"塞拉利昂": {
+"iso2": "SL",
+"lat": 8.4165,
+"lon": -11.7383,
+"name": "Sierra Leone"
+},
+"塞浦路斯": {
+"iso2": "CY",
+"lat": 34.8725,
+"lon": 33.1308,
+"name": "Cyprus"
+},
+"墨西哥": {
+"iso2": "MX",
+"lat": 23.6298,
+"lon": -101.9699,
+"name": "墨西哥"
+},
+"多哥": {
+"iso2": "TG",
+"lat": 8.4738,
+"lon": 0.9077,
+"name": "Togo"
+},
+"多米尼加": {
+"iso2": "DO",
+"lat": 18.7417,
+"lon": -70.1315,
+"name": "Dominican Republic"
+},
+"大韩民国": {
+"iso2": "KR",
+"lat": 36.5011,
+"lon": 127.7929,
+"name": "南韓"
+},
+"奥地利": {
+"iso2": "AT",
+"lat": 47.7354,
+"lon": 13.2298,
+"name": "奧地利"
+},
+"委内瑞拉": {
+"iso2": "VE",
+"lat": 6.4434,
+"lon": -66.5316,
+"name": "Venezuela"
+},
+"孟加拉国": {
+"iso2": "BD",
+"lat": 23.5587,
+"lon": 90.3786,
+"name": "孟加拉"
+},
+"安哥拉": {
+"iso2": "AO",
+"lat": -11.8974,
+"lon": 17.86,
+"name": "Angola"
+},
+"尼加拉瓜": {
+"iso2": "NI",
+"lat": 12.8716,
+"lon": -85.4079,
+"name": "Nicaragua"
+},
+"尼日利亚": {
+"iso2": "NG",
+"lat": 9.0533,
+"lon": 8.6344,
+"name": "奈及利亞"
+},
+"尼日尔": {
+"iso2": "NE",
+"lat": 17.5659,
+"lon": 8.0994,
+"name": "Niger"
+},
+"尼泊尔": {
+"iso2": "NP",
+"lat": 28.4103,
+"lon": 84.1316,
+"name": "Nepal"
+},
+"巴勒斯坦": {
+"iso2": "PS",
+"lat": 31.943,
+"lon": 35.2365,
+"name": "Palestine"
+},
+"巴哈马": {
+"iso2": "BS",
+"lat": 24.4601,
+"lon": -77.9716,
+"name": "The Bahamas"
+},
+"巴基斯坦": {
+"iso2": "PK",
+"lat": 30.4125,
+"lon": 69.3558,
+"name": "巴基斯坦"
+},
+"巴布亚新几内亚": {
+"iso2": "PG",
+"lat": -6.6263,
+"lon": 145.9009,
+"name": "Papua New Guinea"
+},
+"巴拉圭": {
+"iso2": "PY",
+"lat": -23.4456,
+"lon": -58.489,
+"name": "Paraguay"
+},
+"巴拿马": {
+"iso2": "PA",
+"lat": 8.4161,
+"lon": -80.1042,
+"name": "Panama"
+},
+"巴西": {
+"iso2": "BR",
+"lat": -14.2619,
+"lon": -54.3586,
+"name": "巴西"
+},
+"布基纳法索": {
+"iso2": "BF",
+"lat": 12.3635,
+"lon": -1.6467,
+"name": "Burkina Faso"
+},
+"布隆迪": {
+"iso2": "BI",
+"lat": -3.4242,
+"lon": 29.8886,
+"name": "Burundi"
+},
+"希腊": {
+"iso2": "GR",
+"lat": 39.1185,
+"lon": 23.3771,
+"name": "希臘"
+},
+"德国": {
+"iso2": "DE",
+"lat": 51.1428,
+"lon": 10.5028,
+"name": "德國"
+},
+"意大利": {
+"iso2": "IT",
+"lat": 42.5121,
+"lon": 12.6151,
+"name": "義大利"
+},
+"所罗门群岛": {
+"iso2": "SB",
+"lat": -7.9292,
+"lon": 159.0643,
+"name": "Solomon Islands"
+},
+"拉脱维亚": {
+"iso2": "LV",
+"lat": 56.7926,
+"lon": 24.6163,
+"name": "Latvia"
+},
+"挪威": {
+"iso2": "NO",
+"lat": 64.6322,
+"lon": 18.1427,
+"name": "挪威"
+},
+"捷克": {
+"iso2": "CZ",
+"lat": 49.8363,
+"lon": 15.5466,
+"name": "捷克"
+},
+"摩尔多瓦": {
+"iso2": "MD",
+"lat": 46.9777,
+"lon": 28.322,
+"name": "Moldova"
+},
+"摩洛哥": {
+"iso2": "MA",
+"lat": 28.5904,
+"lon": -9.0725,
+"name": "Morocco"
+},
+"文莱": {
+"iso2": "BN",
+"lat": 4.7277,
+"lon": 114.8274,
+"name": "Brunei"
+},
+"斐济": {
+"iso2": "FJ",
+"lat": -17.814,
+"lon": 178.0016,
+"name": "Fiji"
+},
+"斯威士兰": {
+"iso2": "SZ",
+"lat": -26.473,
+"lon": 31.3741,
+"name": "Eswatini"
+},
+"斯洛伐克": {
+"iso2": "SK",
+"lat": 48.665,
+"lon": 19.7191,
+"name": "Slovakia"
+},
+"斯洛文尼亚": {
+"iso2": "SI",
+"lat": 46.1524,
+"lon": 15.1315,
+"name": "Slovenia"
+},
+"斯里兰卡": {
+"iso2": "LK",
+"lat": 7.8962,
+"lon": 80.7416,
+"name": "Sri Lanka"
+},
+"新喀里多尼亚": {
+"iso2": "NC",
+"lat": -21.2528,
+"lon": 165.5748,
+"name": "New Caledonia"
+},
+"新西兰": {
+"iso2": "NZ",
+"lat": -43.5676,
+"lon": 170.3788,
+"name": "紐西蘭"
+},
+"日本": {
+"iso2": "JP",
+"lat": 36.2041,
+"lon": 135.6614,
+"name": "日本"
+},
+"智利": {
+"iso2": "CL",
+"lat": -35.7182,
+"lon": -71.3148,
+"name": "智利"
+},
+"朝鲜民主主义人民共和国": {
+"iso2": "KP",
+"lat": 40.3272,
+"lon": 127.5228,
+"name": "North Korea"
+},
+"柬埔寨": {
+"iso2": "KH",
+"lat": 12.5286,
+"lon": 104.9813,
+"name": "Cambodia"
+},
+"格陵兰": {
+"iso2": "GL",
+"lat": 71.8409,
+"lon": -42.7528,
+"name": "Greenland"
+},
+"格鲁吉亚": {
+"iso2": "GE",
+"lat": 42.3088,
+"lon": 43.2965,
+"name": "Georgia"
+},
+"比利时": {
+"iso2": "BE",
+"lat": 50.5023,
+"lon": 4.3351,
+"name": "比利時"
+},
+"毛里塔尼亚": {
+"iso2": "MR",
+"lat": 21.0063,
+"lon": -10.9934,
+"name": "Mauritania"
+},
+"沙特阿拉伯": {
+"iso2": "SA",
+"lat": 24.2544,
+"lon": 45.1495,
+"name": "沙烏地阿拉伯"
+},
+"法国": {
+"iso2": "FR",
+"lat": 46.7459,
+"lon": 1.7535,
+"name": "法國"
+},
+"法属南部和南极领地": {
+"iso2": "TF",
+"lat": -49.2,
+"lon": 69.64,
+"name": "French Southern and Antarctic Lands"
+},
+"波兰": {
+"iso2": "PL",
+"lat": 51.9395,
+"lon": 19.0523,
+"name": "波蘭"
+},
+"波多黎各": {
+"iso2": "PR",
+"lat": 18.2336,
+"lon": -66.4167,
+"name": "Puerto Rico"
+},
+"波斯尼亚和黑塞哥维那": {
+"iso2": "BA",
+"lat": 43.9419,
+"lon": 17.6749,
+"name": "Bosnia and Herzegovina"
+},
+"泰国": {
+"iso2": "TH",
+"lat": 13.0546,
+"lon": 101.4825,
+"name": "泰國"
+},
+"津巴布韦": {
+"iso2": "ZW",
+"lat": -18.8897,
+"lon": 29.057,
+"name": "Zimbabwe"
+},
+"洪都拉斯": {
+"iso2": "HN",
+"lat": 14.495,
+"lon": -86.2503,
+"name": "Honduras"
+},
+"海地": {
+"iso2": "HT",
+"lat": 18.9733,
+"lon": -73.0415,
+"name": "Haiti"
+},
+"澳大利亚": {
+"iso2": "AU",
+"lat": -24.852,
+"lon": 133.4542,
+"name": "澳洲"
+},
+"爱尔兰": {
+"iso2": "IE",
+"lat": 53.4005,
+"lon": -8.005,
+"name": "愛爾蘭"
+},
+"爱沙尼亚": {
+"iso2": "EE",
+"lat": 58.5428,
+"lon": 25.7357,
+"name": "Estonia"
+},
+"牙买加": {
+"iso2": "JM",
+"lat": 18.1127,
+"lon": -77.2687,
+"name": "Jamaica"
+},
+"特立尼达和多巴哥": {
+"iso2": "TT",
+"lat": 10.445,
+"lon": -61.4225,
+"name": "Trinidad and Tobago"
+},
+"玻利维亚": {
+"iso2": "BO",
+"lat": -16.3175,
+"lon": -63.5444,
+"name": "Bolivia"
+},
+"瑞典": {
+"iso2": "SE",
+"lat": 62.234,
+"lon": 17.4654,
+"name": "瑞典"
+},
+"瑞士": {
+"iso2": "CH",
+"lat": 46.8039,
+"lon": 8.2327,
+"name": "瑞士"
+},
+"瓦努阿图": {
+"iso2": "VU",
+"lat": -15.1833,
+"lon": 166.9496,
+"name": "Vanuatu"
+},
+"白俄罗斯": {
+"iso2": "BY",
+"lat": 53.7443,
+"lon": 27.9466,
+"name": "Belarus"
+},
+"福克兰群岛": {
+"iso2": "FK",
+"lat": -51.7,
+"lon": -59.475,
+"name": "Falkland Islands"
+},
+"科威特": {
+"iso2": "KW",
+"lat": 29.2926,
+"lon": 47.4924,
+"name": "科威特"
+},
+"科特迪瓦": {
+"iso2": "CI",
+"lat": 7.4312,
+"lon": -5.5825,
+"name": "Ivory Coast"
+},
+"科索沃": {
+"iso2": "XK",
+"lat": 42.5596,
+"lon": 20.9229,
+"name": "Kosovo"
+},
+"秘鲁": {
+"iso2": "PE",
+"lat": -9.2026,
+"lon": -75.038,
+"name": "Peru"
+},
+"突尼斯": {
+"iso2": "TN",
+"lat": 33.8288,
+"lon": 9.5066,
+"name": "Tunisia"
+},
+"立陶宛": {
+"iso2": "LT",
+"lat": 55.1391,
+"lon": 23.822,
+"name": "Lithuania"
+},
+"索马里": {
+"iso2": "SO",
+"lat": 5.1707,
+"lon": 46.0575,
+"name": "Somalia"
+},
+"约旦": {
+"iso2": "JO",
+"lat": 31.2881,
+"lon": 37.059,
+"name": "約旦"
+},
+"纳米比亚": {
+"iso2": "NA",
+"lat": -22.9934,
+"lon": 18.4093,
+"name": "Namibia"
+},
+"缅甸": {
+"iso2": "MM",
+"lat": 19.1345,
+"lon": 96.7416,
+"name": "Myanmar"
+},
+"罗马尼亚": {
+"iso2": "RO",
+"lat": 45.9547,
+"lon": 24.9234,
+"name": "羅馬尼亞"
+},
+"美国": {
+"iso2": "US",
+"lat": 37.2345,
+"lon": -95.8259,
+"name": "美國"
+},
+"老挝": {
+"iso2": "LA",
+"lat": 18.1729,
+"lon": 103.8403,
+"name": "Laos"
+},
+"肯尼亚": {
+"iso2": "KE",
+"lat": 0.4146,
+"lon": 37.8743,
+"name": "肯亞"
+},
+"芬兰": {
+"iso2": "FI",
+"lat": 65.0053,
+"lon": 26.0808,
+"name": "芬蘭"
+},
+"苏丹": {
+"iso2": "SD",
+"lat": 15.1146,
+"lon": 30.1734,
+"name": "Sudan"
+},
+"苏里南": {
+"iso2": "SR",
+"lat": 3.9215,
+"lon": -56.0014,
+"name": "Suriname"
+},
+"英国": {
+"iso2": "GB",
+"lat": 54.2975,
+"lon": -2.2342,
+"name": "英國"
+},
+"荷兰": {
+"iso2": "NL",
+"lat": 52.1571,
+"lon": 5.2035,
+"name": "荷蘭"
+},
+"莫桑比克": {
+"iso2": "MZ",
+"lat": -18.5296,
+"lon": 35.4775,
+"name": "Mozambique"
+},
+"莱索托": {
+"iso2": "LS",
+"lat": -29.6463,
+"lon": 28.1622,
+"name": "Lesotho"
+},
+"菲律宾": {
+"iso2": "PH",
+"lat": 15.521,
+"lon": 122.0325,
+"name": "菲律賓"
+},
+"萨尔瓦多": {
+"iso2": "SV",
+"lat": 13.7866,
+"lon": -88.9095,
+"name": "El Salvador"
+},
+"葡萄牙": {
+"iso2": "PT",
+"lat": 39.5594,
+"lon": -7.9578,
+"name": "葡萄牙"
+},
+"蒙古国": {
+"iso2": "MN",
+"lat": 46.8224,
+"lon": 103.762,
+"name": "Mongolia"
+},
+"西撒哈拉": {
+"iso2": "EH",
+"lat": 24.3281,
+"lon": -12.8643,
+"name": "Western Sahara"
+},
+"西班牙": {
+"iso2": "ES",
+"lat": 39.8476,
+"lon": -3.1767,
+"name": "西班牙"
+},
+"贝宁": {
+"iso2": "BJ",
+"lat": 9.1889,
+"lon": 2.2847,
+"name": "Benin"
+},
+"赞比亚": {
+"iso2": "ZM",
+"lat": -13.0997,
+"lon": 27.6868,
+"name": "Zambia"
+},
+"赤道几内亚": {
+"iso2": "GQ",
+"lat": 1.647,
+"lon": 10.2953,
+"name": "Equatorial Guinea"
+},
+"越南": {
+"iso2": "VN",
+"lat": 15.9759,
+"lon": 105.7529,
+"name": "越南"
+},
+"阿塞拜疆": {
+"iso2": "AZ",
+"lat": 40.0655,
+"lon": 47.6827,
+"name": "Azerbaijan"
+},
+"阿富汗": {
+"iso2": "AF",
+"lat": 33.9024,
+"lon": 67.8432,
+"name": "Afghanistan"
+},
+"阿尔及利亚": {
+"iso2": "DZ",
+"lat": 28.0879,
+"lon": 1.6576,
+"name": "Algeria"
+},
+"阿尔巴尼亚": {
+"iso2": "AL",
+"lat": 41.1566,
+"lon": 20.1623,
+"name": "Albania"
+},
+"阿拉伯联合酋长国": {
+"iso2": "AE",
+"lat": 24.2762,
+"lon": 53.9882,
+"name": "阿拉伯聯合大公國"
+},
+"阿曼": {
+"iso2": "OM",
+"lat": 20.7879,
+"lon": 55.904,
+"name": "Oman"
+},
+"阿根廷": {
+"iso2": "AR",
+"lat": -37.0911,
+"lon": -63.5219,
+"name": "阿根廷"
+},
+"马拉维": {
+"iso2": "MW",
+"lat": -13.0159,
+"lon": 34.23,
+"name": "Malawi"
+},
+"马来西亚": {
+"iso2": "MY",
+"lat": 3.8506,
+"lon": 114.4226,
+"name": "馬來西亞"
+},
+"马达加斯加": {
+"iso2": "MG",
+"lat": -18.821,
+"lon": 46.8654,
+"name": "Madagascar"
+},
+"马里": {
+"iso2": "ML",
+"lat": 17.5355,
+"lon": -3.9503,
+"name": "Mali"
+},
+"黎巴嫩": {
+"iso2": "LB",
+"lat": 33.867,
+"lon": 35.8689,
+"name": "黎巴嫩"
+},
+"黑山": {
+"iso2": "ME",
+"lat": 42.7007,
+"lon": 19.3949,
+"name": "Montenegro"
+}
+}

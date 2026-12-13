@@ -1,0 +1,415 @@
+"""FastAPI 應用：報價、K 線、新聞、社群情緒、事件地圖、SSE 推播，並可掛載前端靜態檔。"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import db, indicators
+from .config import (
+    BINANCE_REST_INTERVAL_SECONDS,
+    EVENTS_REFRESH_MINUTES,
+    FRONTEND_DIST,
+    NEWS_REFRESH_MINUTES,
+    REALTIME_INTERVAL_SECONDS,
+    SENTIMENT_REFRESH_MINUTES,
+    US_REFRESH_MINUTES,
+    load_symbols,
+)
+from .scheduler import EVENT_QUERY, MarketScheduler
+from .sse import broadcaster, sse_message
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+log = logging.getLogger("market.api")
+
+app = FastAPI(title="股鰾貨幣 Web 檢視器 API", version="1.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.middleware("http")
+async def no_store_api_cache(request, call_next):
+    """行情 API 一律禁止快取。
+
+    報價／K 線／策略訊號都是即時計算的內容，瀏覽器或中間代理若回應了舊的快取副本，
+    使用者會看到過期的價格卻以為是即時值。這裡對 /api/* 明確標示 no-store，
+    靜態資源（前端 dist）則維持瀏覽器預設快取。
+    """
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+scheduler = MarketScheduler()
+
+
+@app.on_event("startup")
+async def on_startup() -> None:
+    db.init_db()
+    await scheduler.start()
+    log.info("market scheduler started")
+
+
+@app.on_event("shutdown")
+async def on_shutdown() -> None:
+    await scheduler.stop()
+
+
+@app.get("/api/health")
+async def health() -> dict:
+    cfg = load_symbols()
+    quotes = db.get_all_quotes()
+    by_market: dict[str, int] = {}
+    for row in quotes:
+        by_market[row["market"]] = by_market.get(row["market"], 0) + 1
+    return {
+        "status": "ok",
+        "markets": {
+            "twse": {"status": "available", "label": "台股（上市）", "delayed": False},
+            "us": {
+                "status": "available",
+                "label": "美股（非即時）",
+                "delayed": True,
+                "note": "每日收盤資料，非即時",
+            },
+            "crypto": {"status": "available", "label": "加密貨幣", "delayed": False},
+        },
+        "twse_symbols": len(cfg.get("twse", [])),
+        "us_symbols": len(cfg.get("us", [])),
+        "crypto_symbols": len(cfg.get("crypto", [])),
+        "counts": {
+            "quotes": len(quotes),
+            "quotes_by_market": by_market,
+            "news": db.news_count(),
+            "news_by_market": {"tw": db.news_count("tw"), "us": db.news_count("us")},
+            "sentiment": db.sentiment_total(),
+            "events": db.event_total(),
+        },
+        "sse_clients": broadcaster.subscriber_count,
+        "recent_fetches": db.recent_logs(8),
+    }
+
+
+@app.get("/api/meta")
+async def meta() -> dict:
+    """動態設定：市場可用性、更新頻率、新聞來源清單、資料散布邊界。
+
+    前端所有「含數字的說明文字」（更新頻率、延遲、來源數量）都從這裡拿，
+    不可在前端寫死。
+    """
+    cfg = load_symbols()
+    from .providers import gdelt, news as news_provider
+
+    feeds = news_provider.FEEDS
+    return {
+        "markets": {
+            "twse": {
+                "label": "台股（上市）",
+                "status": "available",
+                "delayed": False,
+                "quote_source": "mis.twse.com.tw",
+                "history_source": "www.twse.com.tw/exchangeReport/STOCK_DAY",
+                "intervals": cfg.get("twse_intervals", ["1d"]),
+                "symbol_count": len(cfg.get("twse", [])),
+                "refresh_seconds": REALTIME_INTERVAL_SECONDS,
+                "note": "盤中 3–5 秒延遲；盤後為官方收盤快照。",
+            },
+            "us": {
+                "label": "美股（非即時）",
+                "status": "available",
+                "delayed": True,
+                "quote_source": "yfinance（Yahoo Finance 每日收盤）",
+                "history_source": "yfinance（Yahoo Finance 每日收盤）",
+                "intervals": cfg.get("us_intervals", ["1d"]),
+                "symbol_count": len(cfg.get("us", [])),
+                "refresh_minutes": US_REFRESH_MINUTES,
+                "note": "每日收盤資料，非即時；每筆報價附資料時間（as_of）。",
+            },
+            "crypto": {
+                "label": "加密貨幣",
+                "status": "available",
+                "delayed": False,
+                "quote_source": "Binance WebSocket + REST",
+                "history_source": "Binance /api/v3/klines",
+                "intervals": cfg.get("crypto_intervals", ["1m", "1h", "1d"]),
+                "symbol_count": len(cfg.get("crypto", [])),
+                "refresh_seconds": BINANCE_REST_INTERVAL_SECONDS,
+                "note": "WebSocket tick 毫秒級；REST 快取每 15 秒。",
+            },
+        },
+        "news": {
+            "refresh_minutes": NEWS_REFRESH_MINUTES,
+            "feed_count": len(feeds),
+            "feeds": [
+                {"market": f["market"], "source": f["source"], "url": f["url"]} for f in feeds
+            ],
+            "stores": ["title", "summary", "source", "published_at", "link"],
+            "note": "只存標題、摘要、來源、發布時間與原文連結，不存全文。",
+        },
+        "sentiment": {
+            "provider": "stocktwits",
+            "refresh_minutes": SENTIMENT_REFRESH_MINUTES,
+            "market": "us",
+            "note": "Stocktwits API v2（免 key），取代原訂的 X 貼文。",
+        },
+        "events": {
+            "provider": "GDELT DOC 2.0 API",
+            "query": EVENT_QUERY,
+            "refresh_minutes": EVENTS_REFRESH_MINUTES,
+            "min_interval_seconds": gdelt.MIN_INTERVAL_SECONDS,
+            "note": "GDELT 限每 5 秒 1 次；事件座標為 Natural Earth 國家中心點。",
+        },
+        "distribution_boundary": {
+            "excluded_feeds": [
+                "Google News RSS（授權與 robots.txt 禁止非個人使用）",
+                "Yahoo Finance RSS（finance.yahoo.com，授權與 robots.txt 禁止非個人使用）",
+            ],
+            "included_but_distinct": [
+                "Yahoo 股市（tw.stock.yahoo.com）是使用者指定的台股來源，與 Yahoo Finance 不同站",
+            ],
+            "not_included": ["World Monitor", "Orodruin", "RSSHub 的程式碼與輸出"],
+            "storage": "新聞只存標題、摘要、來源、發布時間與連結；不存全文、不轉載全文。",
+            "scope": "純本機 127.0.0.1 使用，未提供公開散布管道。",
+        },
+    }
+
+
+@app.get("/api/symbols")
+async def symbols() -> dict:
+    cfg = load_symbols()
+    quotes = {q["symbol"]: q for q in db.get_all_quotes()}
+    return {
+        "twse": [{**s, "quote": quotes.get(s["code"])} for s in cfg.get("twse", [])],
+        "us": [{**s, "quote": quotes.get(s["code"])} for s in cfg.get("us", [])],
+        "crypto": [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("crypto", [])],
+        "intervals": {
+            "twse": cfg.get("twse_intervals", ["1d"]),
+            "us": cfg.get("us_intervals", ["1d"]),
+            "crypto": cfg.get("crypto_intervals", ["1m", "1h", "1d"]),
+        },
+    }
+
+
+@app.get("/api/quote")
+async def quote(symbol: str = Query(...)) -> dict:
+    # 走 query 層，讓 /api/quote 與 CLI／MCP 的 get_quote 回同一個形狀
+    # （含 market_label、delayed、as_of 資料時間）。
+    from . import query
+
+    try:
+        return query.get_quote(symbol)
+    except query.QueryError as err:
+        raise HTTPException(status_code=404, detail=err.to_dict()["error"])
+
+
+@app.get("/api/candles")
+async def candles(
+    symbol: str = Query(...),
+    interval: str = Query("1d"),
+    limit: int = Query(300, ge=20, le=1000),
+) -> dict:
+    bars = db.get_candles(symbol, interval, limit)
+    if not bars:
+        return {
+            "symbol": symbol,
+            "interval": interval,
+            "bars": [],
+            "indicators": indicators.compute([]),
+            "quote": db.get_quote(symbol),
+        }
+    return {
+        "symbol": symbol,
+        "interval": interval,
+        "bars": bars,
+        "indicators": indicators.compute(bars),
+        "quote": db.get_quote(symbol),
+    }
+
+
+@app.get("/api/news")
+async def news(
+    market: str = Query("tw"),
+    limit: int = Query(50, ge=1, le=200),
+) -> dict:
+    key = market.strip().lower()
+    rows = db.list_news(key, limit)
+    return {
+        "market": key,
+        "count": len(rows),
+        "sources": sorted({r["source"] for r in rows}),
+        "items": rows,
+    }
+
+
+@app.get("/api/sentiment")
+async def sentiment(
+    symbol: str = Query(...),
+    limit: int = Query(30, ge=1, le=100),
+) -> dict:
+    key = symbol.upper()
+    rows = db.list_sentiment(key, limit)
+    counts = db.sentiment_counts(key)
+    for row in rows:
+        row["url"] = f"https://stocktwits.com/{key}"
+    return {
+        "symbol": key,
+        "market": "us",
+        "source": "stocktwits",
+        "counts": counts,
+        "items": rows,
+    }
+
+
+@app.get("/api/events")
+async def events(
+    query: str = Query("economy"),
+    limit: int = Query(100, ge=1, le=250),
+) -> dict:
+    rows = db.list_events(query.strip() or "economy", limit)
+    grouped: dict[str, dict] = {}
+    for row in rows:
+        code = row.get("country") or ""
+        entry = grouped.setdefault(
+            code,
+            {
+                "country": code,
+                "country_name": row.get("country_name") or code,
+                "lat": row.get("lat"),
+                "lon": row.get("lon"),
+                "count": 0,
+                "title": row.get("title"),
+                "link": row.get("link"),
+                "published_at": row.get("published_at"),
+            },
+        )
+        entry["count"] += 1
+    items = sorted(grouped.values(), key=lambda x: (-x["count"], x["country"]))
+    return {
+        "query": query.strip() or "economy",
+        "count": len(rows),
+        "countries": len(items),
+        "updated_at": db.events_updated_at(query.strip() or "economy"),
+        "items": items,
+        "articles": rows,
+    }
+
+
+@app.get("/api/strategies")
+async def strategies() -> dict:
+    """策略清單（靜態規則、出處、風險；不含任何績效數字）。"""
+    from . import query
+
+    return query.list_strategies()
+
+
+@app.get("/api/signals")
+async def signals(
+    symbol: str = Query(...),
+    strategy: str = Query(""),
+) -> dict:
+    """各策略在該標的目前的訊號（由實際 K 線算出）。"""
+    from . import query
+
+    try:
+        return query.get_signals(symbol, strategy)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/overlays")
+async def overlays(
+    symbol: str = Query(...),
+    interval: str = Query("1d"),
+    limit: int = Query(300, ge=30, le=1000),
+    strategies: str = Query(""),
+) -> dict:
+    """K 線圖疊加標註：支撐壓力、趨勢線、進出場與停損停利、買賣標記。"""
+    from . import query
+
+    try:
+        return query.get_overlays(symbol, interval, limit, strategies)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/backtest")
+async def backtest(
+    symbol: str = Query(...),
+    strategy: str = Query(...),
+    interval: str = Query("1d"),
+    limit: int = Query(400, ge=30, le=1000),
+) -> dict:
+    """用實際 K 線回測策略（統計皆由資料算出，含資料期間與計算時間）。"""
+    from . import query
+
+    try:
+        return query.run_backtest(symbol, strategy, interval, limit)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/tutorial")
+async def tutorial(
+    symbol: str = Query(...),
+    strategy: str = Query(...),
+    interval: str = Query("1d"),
+    limit: int = Query(400, ge=30, le=1000),
+) -> dict:
+    """策略教學：這是什麼／核心原理／優點／缺點／適用情況／在這張圖上怎麼看訊號。
+
+    前四步是靜態說明（strategies.py ＋ knowledge.py）；
+    最後一步的訊號、進場價與標註數量都由實際 K 線算出。
+    """
+    from . import query
+
+    try:
+        return query.get_strategy_tutorial(symbol, strategy, interval, limit)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/stream")
+async def stream():
+    async def generator():
+        queue = broadcaster.subscribe()
+        try:
+            yield sse_message("hello", {"status": "connected"})
+            while True:
+                try:
+                    event, payload = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield sse_message(event, payload)
+        finally:
+            broadcaster.unsubscribe(queue)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+    log.info("serving frontend from %s", FRONTEND_DIST)

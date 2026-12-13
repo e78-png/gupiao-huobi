@@ -1,0 +1,226 @@
+@import "tailwindcss";
+
+@theme {
+  /* 中性階（Ink）：夜、儀表、墨 */
+  --color-ink-950: #0b0d14;
+  --color-ink-900: #11141c;
+  --color-ink-800: #1a1e28;
+  --color-ink-700: #232937;
+
+  /* 髮絲線：文字色 8% */
+  --color-line: rgba(238, 240, 245, 0.08);
+  --color-line-strong: rgba(238, 240, 245, 0.16);
+
+  /* 三個文字角色 */
+  --color-fg: #eef0f5;
+  --color-fg-2: #a3a9b8;
+  --color-fg-3: #7a8296;
+
+  /* 唯一強調色：琥珀 */
+  --color-accent: #d9a441;
+  --color-accent-soft: rgba(217, 164, 65, 0.14);
+
+  /* 語意色：紅漲綠跌 */
+  --color-up: #e5484d;
+  --color-down: #4cc38a;
+
+  /* 圓角：面板 16／控制項 8／keycap 4 */
+  --radius-panel: 16px;
+  --radius-control: 8px;
+  --radius-key: 4px;
+
+  --font-sans: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+  --font-mono: "Noto Sans Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* 單一 easing */
+  --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  /*
+   * ECharts 容器：echarts-for-react 會在內層 div 寫死像素寬度，視窗改大小時
+   * 內層不會跟著縮小，canvas 就會溢出頁面（水平捲動）。強制內層跟著父層寬度，
+   * 讓 chart.resize() 量到的是實際欄寬。
+   */
+  .echarts-for-react > div {
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-ink-950);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+    letter-spacing: 0;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+}
+
+@layer components {
+  /* 所有過渡都指名 color / background-color / border-color / opacity / transform，
+     只用同一組 easing 與三段時長。 */
+  .t-fast {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-timing-function: var(--ease-instrument);
+    transition-duration: 140ms;
+  }
+
+  .t-mid {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-timing-function: var(--ease-instrument);
+    transition-duration: 200ms;
+  }
+
+  .t-slow {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-timing-function: var(--ease-instrument);
+    transition-duration: 320ms;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rise {
+    animation: rise 320ms var(--ease-instrument) both;
+  }
+
+  .flash {
+    animation: flash 420ms var(--ease-instrument);
+  }
+
+  /* 策略卡片：像「挑技能／裝備」一樣有明確的選取回饋 */
+  .strategy-card {
+    background-color: var(--color-ink-900);
+    border-color: var(--color-line);
+    transition-property: color, background-color, border-color, opacity, transform,
+      box-shadow;
+    transition-timing-function: var(--ease-instrument);
+    transition-duration: 200ms;
+  }
+
+  .strategy-card:hover {
+    border-color: var(--color-line-strong);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  }
+
+  /* 已套用到圖表：琥珀色外框＋左側強調條 */
+  .strategy-card--on {
+    border-color: rgba(217, 164, 65, 0.55);
+    background-color: rgba(217, 164, 65, 0.06);
+    box-shadow: inset 3px 0 0 var(--color-accent);
+  }
+
+  /* 尚未建置的策略：整張卡片變淡 */
+  .strategy-card--off {
+    opacity: 0.55;
+  }
+
+  /* 套用當下的短促回饋 */
+  .strategy-card--flash {
+    animation: cardFlash 620ms var(--ease-instrument);
+  }
+
+  .tutorial-step {
+    animation: tutorialStep 240ms var(--ease-instrument) both;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes flash {
+  from {
+    background-color: rgba(217, 164, 65, 0.12);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes cardFlash {
+  0% {
+    box-shadow: inset 3px 0 0 var(--color-accent), 0 0 0 0 rgba(217, 164, 65, 0.45);
+  }
+  100% {
+    box-shadow: inset 3px 0 0 var(--color-accent), 0 0 0 14px rgba(217, 164, 65, 0);
+  }
+}
+
+@keyframes tutorialStep {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * 動效開關：
+ * 1) 使用者偏好在作業系統設「減少動態效果」→ 自動收起所有動畫。
+ * 2) 介面上的「動效」按鈕 → data-motion="off" 時同樣收起。
+ * 動效只是回饋，不影響任何數值或判讀。
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .strategy-card:hover {
+    transform: none;
+  }
+}
+
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+[data-motion="off"] .strategy-card:hover {
+  transform: none;
+}

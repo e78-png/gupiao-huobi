@@ -1,0 +1,314 @@
+# 股鰾貨幣 · 投資行情 Web 檢視器
+
+台股（上市）＋美股＋加密貨幣的行情檢視器，外加新聞、Stocktwits 社群情緒與 GDELT 全球事件地圖。
+純本機（127.0.0.1）、Windows 原生執行，不需要 Docker。
+架構依據 `docs/2026-12-11-開源方案調查與架構建議.md` 的「組合 A」，
+2026-12-13 的擴充（美股／新聞／社群／事件地圖）規格見 `docs/2026-12-13-擴充實作規格.md`。
+
+## 快速啟動
+
+```bat
+:: 第一次：安裝套件（Python venv + npm）
+scripts\install-deps.bat
+
+:: 之後每次：一鍵啟動（建置前端 → 啟動後端並一併提供前端）
+scripts\start-all.bat
+```
+
+開瀏覽器打 **http://127.0.0.1:8000/**（桌機與手機同一頁，響應式）。
+指定 port：`scripts\start-all.bat 8100`。
+
+> **想讓服務在關掉終端機後繼續跑**，用 PowerShell 脫離式啟動（會在背景常駐）：
+> ```powershell
+> Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','cd /d <專案目錄> && scripts\start-all.bat' -WindowStyle Hidden
+> ```
+> 直接在前景執行時，行程會跟著終端機一起結束；資料仍會留在 `data/market.db`，
+> 下次啟動就會接續更新。
+
+### 前端開發模式（選用）
+
+```bat
+scripts\start-backend.bat        :: 另開一個終端機跑後端
+scripts\start-frontend-dev.bat    :: Vite dev server，http://127.0.0.1:5173
+```
+
+## 資料來源
+
+| 市場／資料 | 來源 | 更新方式 |
+|---|---|---|
+| 台股上市 | `mis.twse.com.tw`（官方，盤中 3–5 秒延遲） | 排程輪詢（間隔見 `/api/meta`） |
+| 台股上市日線 | `www.twse.com.tw/exchangeReport/STOCK_DAY` | 開機回填 ＋ 盤後增量 |
+| 美股 | yfinance（Yahoo Finance **每日收盤**，非即時） | 排程輪詢；每筆報價附 `as_of` 資料時間 |
+| 美股備援 | FinMind `USStockPrice`（需 token，免 token 會回 400，失敗時回明確錯誤） | 僅在主來源失敗時嘗試 |
+| 加密貨幣 | Binance WebSocket `wss://stream.binance.com/stream` ＋ REST `/api/v3/ticker/24hr` | WS tick ＋ REST 快取 |
+| 加密 K 線 | Binance REST `/api/v3/klines`（1m／1h／1d） | 排程回填 |
+| 台股新聞 | 鉅亨（headline／tw_stock）、MoneyDJ（即時／財經）、中央社財經、Yahoo 股市 | RSS 排程輪詢 |
+| 美股新聞 | CNBC、MarketWatch、Investing.com | RSS 排程輪詢 |
+| 美股社群情緒 | Stocktwits API v2（免 key） | 排程輪詢 |
+| 全球新聞事件 | GDELT DOC 2.0 API（免 key，限每 5 秒 1 次） | 排程輪詢 |
+
+實際更新頻率、來源清單與市場可用狀態由 `GET /api/meta` 與 `GET /api/health` 提供，
+前端不寫死這些說明文字。
+
+不使用（實測不可用或被紅線排除）：Google News RSS、Yahoo Finance RSS（授權文字與 robots.txt
+禁止非個人使用）、櫃買 mis.tpex 端點（已失效）、Coinbase（台灣司法封鎖）。
+
+## 資料來源與散布邊界
+
+本專案要公開到 GitHub，因此資料使用有明確邊界：
+
+- **只用 permissive 授權的套件**（MIT／Apache-2.0／BSD）；第三方資料則遵守各來源的
+  使用條件：只取公開端點、附出處、不轉載全文。
+- **新聞只存標題、摘要、來源、發布時間、原文連結**（`title`／`summary`／`source`／
+  `published_at`／`link`），**不存全文**，也不做全文轉載；前端每則標出來源並連回原文。
+- **排除的來源**：Google News RSS、Yahoo Finance RSS（`finance.yahoo.com`）——
+  授權文字與 robots.txt 禁止非個人使用。Yahoo 股市（`tw.stock.yahoo.com`）是使用者指定的
+  **台股**來源，與被排除的 Yahoo Finance 是不同站，特此區分。
+- **不併入** World Monitor、Orodruin、RSSHub 的程式碼、輸出或來源清單檔。
+- **Stocktwits**：只顯示貼文摘要與原站連結，遵守其服務條款的非商業／個人使用範圍。
+- **GDELT**：免 key API，限每 5 秒 1 次；事件座標為 Natural Earth（public domain）國家中心點對照。
+- **Yahoo Finance 資料（經 yfinance）**：僅供個人研究參考，非商業用途；介面一律標示為
+  延遲的每日收盤資料。
+- 服務只綁 127.0.0.1，**未提供任何公開散布或轉發管道**。
+
+## 報價欄位對照（mis.twse.com.tw）
+
+實測比對 TWSE 官方 `STOCK_DAY` 後採用的映射：
+
+| 欄位 | 意義 | 備註 |
+|---|---|---|
+| `z` | 最新價；盤後為官方收盤價 | 與 STOCK_DAY「收盤價」一致，取此為現價 |
+| `y` | 昨收價 | = 收盤價 − 漲跌價差 |
+| `pz` | 最後一筆成交價 | 盤中與 `z` 相同；盤後收盤競價可能與 `z` 不同（例如 2881：pz 118 / z 118.50） |
+| `o` / `h` / `l` | 開盤 / 最高 / 最低 | |
+| `v` | 成交張數 | 單位＝張 |
+
+## 成交量單位
+
+- **台股**：報價卡與日線 K 棒一律為「張」（1 張 = 1,000 股）。日線原始欄位是「成交股數」，
+  後端抓取時換算成張（資料庫 `schema_version = 2` 已把既有資料一次性換算）。
+- **加密貨幣**：單位是基幣數量（BTC / ETH / BNB …），報價卡與 K 棒一致。
+- 畫面上會在「成交量」標籤與圖表說明列直接標出單位。
+
+## CLI（命令列）
+
+同一個指令入口查台股／加密的報價、K 線、技術指標、自選清單與服務健康狀態。
+預設輸出給人看的精簡文字，任何指令加 `--json` 即為機器可讀 JSON。
+
+```bat
+scripts\cli.bat markets                       :: 各市場支援狀態
+scripts\cli.bat quote 2330                    :: 台積電報價
+scripts\cli.bat quote AAPL                    :: 美股報價（非即時，會標示延遲）
+scripts\cli.bat quote BTCUSDT                 :: 加密報價
+scripts\cli.bat candles BTCUSDT --interval 1h --limit 30
+scripts\cli.bat indicators 2330 --interval 1d --limit 90
+scripts\cli.bat watchlist --market us         :: 美股自選清單
+scripts\cli.bat news --market tw              :: 台股新聞（含來源與原文連結）
+scripts\cli.bat news --market us              :: 美股新聞
+scripts\cli.bat sentiment AAPL                :: Stocktwits 社群情緒（多方／空方／中性）
+scripts\cli.bat events --query economy        :: GDELT 全球事件（依國家分組）
+scripts\cli.bat strategies                     :: 投資策略清單（含公開出處與風險）
+scripts\cli.bat signals 2330                    :: 各策略目前訊號（含判定理由與數值）
+scripts\cli.bat overlays 2330                   :: K 線圖疊加標註（支撐壓力／趨勢線／停損停利）
+scripts\cli.bat backtest 2330 --strategy sma_cross  :: 用實際 K 線回測指定策略
+scripts\cli.bat tutorial 2330 --strategy sma_cross    :: 策略教學（六步：說明／優缺點／這張圖怎麼看）
+scripts\cli.bat health                        :: 資料庫 + 服務在線狀態
+scripts\cli.bat --json quote 2330             :: 機器可讀輸出
+```
+
+抓不到資料時回**明確錯誤**而不是假資料（例如 `✗ [data_not_available] …`，exit code 1）。
+細節見 [docs/2026-12-12-CLI與MCP介面.md](docs/2026-12-12-CLI與MCP介面.md)。
+
+## MCP server（stdio，給 AI 代理用）
+
+讓 MiniMax Code 這類代理直接查資料，不必開瀏覽器或翻檔案。
+官方 MCP Python SDK（`mcp` 2.3.0，MIT）實作，**唯讀**本機快取，不另寫抓取邏輯。
+
+```bat
+.venv\Scripts\python.exe -m pip install -r backend\requirements-mcp.txt
+cd /d <專案目錄>\backend
+..\.venv\Scripts\python.exe -m app.mcp_server
+```
+
+工具（13 個）：`get_quote(symbol)`、`get_candles(symbol, interval, limit)`、
+`get_indicators(symbol, interval, limit)`、`list_watchlist(market)`、`check_service_health()`、
+`get_news(market, limit)`（台股／美股 RSS）、`get_sentiment(symbol, limit)`（Stocktwits）、
+`get_events(query, limit)`（GDELT 事件）、`list_strategies()`（策略目錄與公開出處）、
+`get_signals(symbol, strategy)`（策略訊號與判定理由）、
+`get_overlays(symbol, interval, limit, strategies)`（圖上疊加標註）、
+`run_backtest(symbol, strategy, interval, limit)`（以實際 K 線回測）、
+`get_strategy_tutorial(symbol, strategy, interval, limit)`（策略教學步驟：這是什麼、優點、
+缺點、適用情況，以及「在這張圖上怎麼看訊號」——最後一步的數值由實際 K 線算出）。
+每個工具的回傳 JSON 都附欄位說明（`fields`），失敗時 `isError=true` 且內容為
+帶 `kind` 的 JSON；回傳值全部來自實際查詢，沒有寫死的示範資料。
+
+MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-config.example.json)
+
+> **本機狀態**：已用上表設定註冊進當前 MiniMax Code profile（server 名稱 `guba-market`，stdio，enabled）。
+> profile 設定沒有 `cwd` 欄位，改用 `env.PYTHONPATH` 指向 `backend`；已用 `backend/tools/mcp_probe.py`
+> 以完全相同的註冊參數實測：握手成功、13 個工具可列出、`get_quote(2330)` 正常回價，
+> `list_strategies`／`get_signals`／`get_overlays`／`run_backtest`／`get_strategy_tutorial`
+> 五個策略工具亦已逐一呼叫成功。
+
+```json
+{
+  "mcpServers": {
+    "guba-market": {
+      "command": "<專案目錄>\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "<專案目錄>\\backend",
+      "timeout_ms": 30000,
+      "enabled": true
+    }
+  }
+}
+```
+## 專案結構
+
+```
+股鰾貨幣/
+├─ backend/
+│  ├─ app/
+│  │  ├─ main.py         FastAPI 路由：/api/symbols /api/quote /api/candles /api/news
+│  │  │                   /api/sentiment /api/events /api/meta /api/stream /api/health
+│  │  │                   /api/strategies /api/signals /api/overlays /api/backtest
+│  │  ├─ scheduler.py    APScheduler：台股輪詢、加密 WS、美股／新聞／社群／事件輪詢
+│  │  ├─ providers/      資料源適配層（twse.py / binance.py / us.py / news.py / sentiment.py / gdelt.py）
+│  │  ├─ db.py           SQLite（WAL）：quotes / candles / news / sentiment / events / fetch_log
+│  │  ├─ indicators.py   MA / MACD / KDJ / RSI（純 Python 實作）
+│  │  ├─ sse.py          SSE 廣播器
+│  │  ├─ net.py          共用 httpx client（TLS 設定見「已知限制」）
+│  │  ├─ query.py        唯讀查詢層（CLI 與 MCP 共用，錯誤帶明確 kind）
+│  │  ├─ strategies.py   策略目錄（規則、風險、公開出處、參數）
+│  │  ├─ knowledge.py    策略教學知識（說明、優缺點、難度、風險等級、看圖方式）
+│  │  ├─ engine.py       各策略的訊號判定引擎（收盤訊號、下一根開盤成交）
+│  │  ├─ tech.py         指標包裝（ta / MIT）＋ 線性回歸、n-bar pivot
+│  │  ├─ overlays.py     圖表疊加標註（支撐壓力、回歸通道、停損停利、買賣標記）
+│  │  ├─ backtest.py     逐根權益曲線與績效統計（毛額，未計手續費滑價）
+│  │  ├─ positions.py    成交與部位模擬（回測與圖上標註共用同一套進場價）
+│  │  ├─ cli.py          命令列介面（python -m app.cli）
+│  │  └─ mcp_server.py   MCP stdio server（python -m app.mcp_server）
+│  ├─ config/symbols.json  自訂股票清單（台股 + 美股 + 加密）
+│  ├─ data/countries.json  Natural Earth 國家中心點對照（public domain，事件地圖用）
+│  ├─ tools/             維運工具：check_sources.py / list_licenses.py / inspect_symbol.py /
+│  │                     mcp_smoke.py / mcp_probe.py / check_new_sources.py /
+│  │                     check_new_pipeline.py / build_countries.py
+│  ├─ requirements.txt   核心服務套件
+│  └─ requirements-mcp.txt  MCP server 額外套件（mcp>=2.3,<3，MIT）
+├─ frontend/             Vite 7 + React 19 + TypeScript + Tailwind CSS v4；
+│                        元件為 shadcn/ui 風格（自寫）＋ Kibo UI（MIT，vendored）；
+│                        K 線 lightweight-charts（Apache-2.0）、圖表 ECharts（Apache-2.0）
+├─ scripts/              install-deps.bat / start-backend.bat / start-all.bat / start-frontend-dev.bat / cli.bat
+├─ data/market.db        SQLite（執行時產生）
+└─ docs/
+```
+
+## 技術指標
+
+MA5／MA20／MA60（疊在 K 線上）＋ 下方副圖可切換 MACD(12,26,9)／KDJ(9,3,3)／RSI(14)。
+指標由後端 `indicators.py` 計算後隨 K 線一起回傳，前端只負責畫。
+
+## 投資策略與圖表疊加
+
+每個策略都附**公開文獻出處**（原始論文或經典書籍），規則、風險與參數都寫在
+`backend/app/strategies.py`；訊號由實際 K 線即時算出，畫面上每個標註都附
+「為什麼這樣判斷」的理由與計算依據。
+
+開頁面時**預設就開啟後端有提供訊號的策略**，K 線圖上立即看得到支撐壓力、回歸通道、
+進出場與停損停利；面板可逐一切換或按「全部開啟／全部關閉」。兩個尚未建置的策略
+（組合型再平衡、需基本面的價值殖利率）不開啟，開關會停用並寫明原因。
+
+| 策略 | 類別 | 進場 | 出場 | 公開出處 |
+|---|---|---|---|---|
+| 均線交叉 sma_cross | 趨勢 | SMA(fast) 上穿 SMA(slow) | 下穿 | Murphy, J. J. (1999). *Technical Analysis of the Financial Markets* |
+| 唐奇安通道突破 donchian_breakout | 趨勢 | 收盤 > 前 N 根最高 | 收盤 < 前 N 根最低 | Donchian, R. (1946). *How to Make Money in Commodities* |
+| 布林通道均值回歸 bollinger_reversion | 均值回歸 | 收盤跌破下軌 | 回到中軌 | Bollinger, J. (2001). *Bollinger on Bollinger Bands* |
+| RSI 超賣超買回歸 rsi_reversion | 均值回歸 | RSI 跌破 30 | RSI 升破 70 | Wilder, J. W. (1978). *New Concepts in Technical Trading Systems* |
+| 中期動能 momentum_12_1 | 動能 | 動能由負轉正 | 由正轉負 | Jegadeesh & Titman (1993). *Journal of Finance*, 48(1), 65–91. doi:10.1111/j.1540-6261.1993.tb04702.x |
+| 波動率目標 volatility_target | 風險控制 | 已實現波動率 < 目標×1.5 | > 目標×2 | Moreira & Muir (2017). *Journal of Financial Economics*, 126(2), 197–212. doi:10.1016/j.jfineco.2016.11.005 |
+| 定期定額 dca | 部位配置 | 每 20 根以收盤價投入固定金額 | 無自動出場 | Rozeff, M. S. (1994). *Journal of Portfolio Management*, 20(2), 45–50. doi:10.3905/jpm.1994.409376 |
+| 網格交易 grid_trading | 均值回歸 | 跌破下一格 → 買一格 | 漲回上一格 → 賣一格 | Gatev, Goetzmann & Rouwenhorst (2006). *Review of Financial Studies*, 19(3), 797–827. doi:10.1093/rfs/hhj020（**概念對照**，非網格規則原始出處；5 檔 × 1×ATR 為本專案設定） |
+| 資產配置與再平衡 rebalance_allocation | 部位配置 | 權重偏離 > 漂移門檻 | 不適用 | Ibbotson & Kaplan (2000). *Financial Analysts Journal*, 56(1), 26–33. doi:10.2469/faj.v56.n1.2358 |
+| 價值與殖利率 value_dividend | 價值 | 本益比低於中位數且殖利率達標 | 反之 | Fama & French (1993). *Journal of Financial Economics*, 33(1), 3–56. doi:10.1016/0304-405X(93)90023-5 |
+
+**兩個策略目前回「尚未建置」，不給假訊號**：
+`rebalance_allocation` 是組合層級（需跨市場權重），`value_dividend` 需要基本面資料
+（本益比、股息殖利率），本專案尚未建置該資料來源。
+
+### 策略卡片與教學模式
+
+策略在介面上是**卡片**：類型、難度、風險等級、適用市場都是徽章，卡片上直接寫一句話說明；
+hover 會上浮、選取會有琥珀色外框，套用到圖表時圖上那組標註會短暫發光形成轉場。
+面板上的「教學模式」開關可讓每張卡片直接顯示優點與缺點；每張卡片的「教學」按鈕會開啟
+**六步逐步引導**（這是什麼策略 → 核心原理與規則 → 優點 → 缺點與常見誤用 →
+適用與不適用的情況 → 在目前這張圖上怎麼看它的訊號），最後一步會在圖上把對應的標註高亮。
+
+前五步是靜態教學內容（`backend/app/knowledge.py`、`backend/app/strategies.py`），
+**第六步的所有數值都由實際 K 線算出**（訊號、進場價、停損停利、標註數量），
+與圖上標註、回測是同一套成交邏輯。動效可關閉並尊重 `prefers-reduced-motion`。
+詳細設計見 [docs/2026-12-13-策略互動與教學模式.md](docs/2026-12-13-策略互動與教學模式.md)。
+
+### 圖上疊加
+
+- **支撐壓力**：Donchian 20 日高低、布林上下軌、n-bar 分形轉折高／低。
+- **趨勢線**：近 20 根收盤最小平方法回歸通道（回歸線 ± 1×殘差標準差），附斜率與 R²。
+- **進出場與停損停利**：進場價、ATR(14)×1.5 停損、×3 停利。
+- **買賣標記**：每個策略的進出場事件（MA 交叉、突破、回歸、扣款…）。
+
+### 判讀方式與限制
+
+- 訊號一律**收盤產生、下一根 K 線開盤成交**，避免 look-ahead。
+- 圖上部位標註與回測**共用同一套成交邏輯**（`backend/app/positions.py`），
+  進場價只有一個數字，不會出現「標註的進場價」與「回測的進場價」不同。
+- 回測若在資料期間結束時仍有未平倉部位，API／CLI／前端都會標示出來，
+  已平倉與未平倉分開列，未平倉不計入勝率（勝率顯示「—（無已平倉交易）」）。
+- 回測為**毛額**（未計手續費與滑價），輸出內已標明。
+- 停損停利是本專案的**風險控管附加**，不是原始策略規則，標註上會寫明。
+- 策略參數（視窗天數、門檻）是可調的預設值，不代表最佳化結果。
+- 免責聲明固定顯示：**輔助判讀・非投資建議；本專案不做自動下單。**
+
+## 介面設計（unslop）
+
+前端介面依 [unslop](https://github.com/heydamir/unslop)（作者 Damir Sokolovsky、@heydamir，
+CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：先稽核 slop 徵候、
+定方向、再依序處理間距、顏色、圖示、文案、字體、版面、細節、視覺、動態。
+逐項稽核結果見 [docs/2026-12-12-unslop-介面重整.md](docs/2026-12-12-unslop-介面重整.md)，
+介面頁尾亦標明出處（CC BY 4.0 要求署名並連回上游）。
+本專案只取用其方法，未安裝任何插件，也未修改任何 skill 或 plugin 設定。
+
+## 授權
+
+本專案程式碼以 **MIT** 授權釋出（見 [LICENSE](LICENSE)）。
+使用的第三方套件全部為 permissive 授權（MIT／Apache-2.0／BSD），**無 AGPL、無 Sustainable Use License**；
+逐套件清單與授權判定見 `docs/LICENSES.md`。
+
+> 本專案只提供「輔助判讀」，**不構成投資建議，也不做任何自動下單**；
+> 策略訊號與回測績效僅供研究參考，回測為毛額（未計手續費與滑價）。
+
+## 已知限制
+
+- **櫃買（上櫃）只有即時、沒有日線**：`mis.tpex.org.tw` 的參數化端點已失效，但
+  `mis.twse.com.tw` 仍接受 `ex_ch=otc_XXXX.tw`，所以櫃買個股（如清單中的 6488 環球晶）
+  **有即時報價**（實測 505 元、-8.01%）。不過 TWSE `STOCK_DAY` 不涵蓋櫃買，
+  櫃買個股的日線 K 棒為 0 根。
+- **TWSE 憑證**：本機 Python/OpenSSL 對 TWSE 憑證鏈報
+  `Missing Subject Key Identifier`。`net.py` 保留一般 CA 驗證，只關閉
+  `VERIFY_X509_STRICT`，不做完全略過驗證。
+- **TWSE 日線有節流**：短時間併發請求會被回 308（重新導向）。日線抓取已改為
+  全域序列化 ＋ 每次間隔 1.1 秒 ＋ 遇 308 冷卻 4 秒，因此開機回填 32 檔 × 4 個月
+  需要約 2–3 分鐘，期間各檔的 K 線會陸續出現。
+- **台股盤後**資料源只提供「當日」快照，盤中才有 3–5 秒延遲的即時價。
+- **美股是非即時資料**：yfinance 只提供每日收盤，介面一律標示延遲；FinMind 備援需要
+  token（免 token 會回 400），因此未設定 token 時備援不可用，會回明確錯誤。
+- **GDELT 限流**：官方規定每 5 秒 1 次，超過會回 429；provider 內有間隔與退避重試，
+  但短時間大量請求仍可能被暫時拒絕，此時事件地圖維持上一輪資料並標示資料時間。
+- **GDELT GEO 2.0 API 已 404**（實測 2026-12-13，官方文件網址也失效），事件地圖改用
+  DOC 2.0 artlist 的 `sourcecountry` 對應 Natural Earth 國家中心點，因此座標是**國家級**而非事件點。
+- **不做 X（Twitter）貼文**（需認證），改以 Stocktwits API v2 提供美股社群情緒。
+- 沒有外匯、財報、推播通知（本次範圍外）。
+- 目前 **尚未 git init**（保留為待定事項）。
+
+## 設定
+
+改 `backend/config/symbols.json` 即可增減標的（`twse` / `us` / `crypto` 三段）。
+改完重啟後端；後端啟動時會自動補抓缺少的歷史 K 線。

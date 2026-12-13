@@ -1,0 +1,691 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  Cross2Icon,
+  InfoCircledIcon,
+  PlayIcon,
+} from "@radix-ui/react-icons";
+
+import { Badge } from "../ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
+import { api } from "../../lib/api";
+import { cn } from "../../lib/utils";
+import { formatDateTime, num } from "../../lib/format";
+import type {
+  BacktestPayload,
+  Strategy,
+  StrategySignal,
+  SignalsPayload,
+} from "../../types";
+
+const MISSING = "尚未提供";
+const DISCLAIMER = "輔助判讀・非投資建議；本專案不做自動下單。";
+
+const TYPE_LABEL: Record<string, string> = {
+  trend: "趨勢",
+  mean_reversion: "均值回歸",
+  momentum: "動能",
+  risk: "風險控制",
+  allocation: "部位配置",
+  value: "價值",
+};
+
+const MARKET_LABEL: Record<string, string> = {
+  twse: "台股（上市）",
+  us: "美股",
+  crypto: "加密貨幣",
+};
+
+const STATE_LABEL: Record<string, string> = {
+  // 後端 status 的四種值
+  signal: "持倉訊號",
+  flat: "無訊號",
+  insufficient_data: "資料不足",
+  not_available: "尚未建置",
+  // 其他介面沿用的說法
+  buy: "偏多",
+  long: "偏多",
+  bullish: "偏多",
+  in_position: "持有中",
+  hold: "持有",
+  sell: "偏空",
+  short: "偏空",
+  bearish: "偏空",
+  out: "空手",
+  none: "無訊號",
+  neutral: "中立",
+};
+
+/** 難度 → 徽章外觀（入門＝中性、中階＝琥珀淡、高階＝琥珀實） */
+const DIFFICULTY_CLASS: Record<string, string> = {
+  入門: "border-line-strong text-fg-3",
+  中階: "border-accent/40 text-accent",
+  高階: "border-accent bg-accent-soft text-accent",
+};
+
+/** 風險等級 → 徽章外觀；文字本身已經說明等級，不靠顏色判讀 */
+const RISK_CLASS: Record<string, string> = {
+  低: "border-line-strong text-fg-3",
+  中: "border-line-strong text-fg-2",
+  高: "border-accent/60 text-accent",
+};
+
+function stateTone(state: string | null): "up" | "down" | "muted" | "accent" {
+  if (!state) return "muted";
+  const key = state.toLowerCase();
+  if (key.includes("buy") || key.includes("long") || key.includes("bull")) return "up";
+  if (key.includes("sell") || key.includes("short") || key.includes("bear")) return "down";
+  if (key.includes("in_position") || key.includes("hold") || key === "signal") return "accent";
+  return "muted";
+}
+
+function signalOf(signals: SignalsPayload | null, id: string): StrategySignal | null {
+  if (!signals) return null;
+  return signals.signals.find((item) => item.strategy === id) ?? null;
+}
+
+type BacktestState = { payload: BacktestPayload | null; error: string | null };
+
+type Props = {
+  strategies: Strategy[];
+  strategiesError: string | null;
+  strategiesLoading: boolean;
+  strategiesUpdatedAt: number | null;
+  symbol: string;
+  interval: string;
+  /** 目前開啟的策略 id */
+  active: string[];
+  onToggle: (id: string) => void;
+  /** 全部開啟／全部關閉（只含後端有提供訊號的策略） */
+  onSetAll: (enabled: boolean) => void;
+  /** 開啟教學模式（逐步引導） */
+  onOpenTutorial: (id: string) => void;
+  /** 動效是否啟用（尊重 prefers-reduced-motion，使用者也可手動關閉） */
+  motionEnabled: boolean;
+  onToggleMotion: () => void;
+};
+
+export function StrategyPanel({
+  strategies,
+  strategiesError,
+  strategiesLoading,
+  strategiesUpdatedAt,
+  symbol,
+  interval,
+  active,
+  onToggle,
+  onSetAll,
+  onOpenTutorial,
+  motionEnabled,
+  onToggleMotion,
+}: Props) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [teachingMode, setTeachingMode] = useState(false);
+  /* 剛套用到圖表的策略：卡片短促閃一下作為回饋 */
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const prevActive = useRef<string[]>(active);
+  const [signals, setSignals] = useState<SignalsPayload | null>(null);
+  const [signalsError, setSignalsError] = useState<string | null>(null);
+  const [backtests, setBacktests] = useState<Record<string, BacktestState>>({});
+
+  /* 目前訊號：整個標的一次取回，展開時不必再打後端 */
+  useEffect(() => {
+    if (!symbol) {
+      setSignals(null);
+      setSignalsError(null);
+      return;
+    }
+    let alive = true;
+    setSignalsError(null);
+    api
+      .signals(symbol)
+      .then((data) => {
+        if (alive) setSignals(data);
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setSignals(null);
+        setSignalsError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [symbol]);
+
+  /* 回測統計：展開單一策略時才計算 */
+  useEffect(() => {
+    if (!expanded || !symbol) return;
+    if (backtests[expanded]) return;
+    let alive = true;
+    api
+      .backtest(symbol, expanded, interval)
+      .then((payload) => {
+        if (!alive) return;
+        setBacktests((prev) => ({ ...prev, [expanded]: { payload, error: null } }));
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setBacktests((prev) => ({
+          ...prev,
+          [expanded]: {
+            payload: null,
+            error: error instanceof Error ? error.message : String(error),
+          },
+        }));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [expanded, symbol, interval, backtests]);
+
+  /* 偵測新套用的策略 → 卡片閃動回饋 */
+  useEffect(() => {
+    const added = active.find((id) => !prevActive.current.includes(id));
+    prevActive.current = active;
+    if (!added) return;
+    setFlashId(added);
+    const timer = window.setTimeout(() => setFlashId(null), 700);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+
+  const updated = formatDateTime(strategiesUpdatedAt);
+
+  const rows = useMemo(
+    () =>
+      strategies.map((strategy) => {
+        const signal = signalOf(signals, strategy.id);
+        return { strategy, signal };
+      }),
+    [strategies, signals],
+  );
+
+  const expandedRow = rows.find((row) => row.strategy.id === expanded) ?? null;
+  const expandedBacktest = expanded ? backtests[expanded] : undefined;
+
+  return (
+    <Card className="rise">
+      <CardHeader className="flex-wrap gap-3">
+        <div className="flex min-w-0 flex-col">
+          <CardTitle>投資策略</CardTitle>
+          <CardDescription className="mono">
+            {strategiesError
+              ? "載入失敗"
+              : strategiesLoading && strategies.length === 0
+                ? "載入中"
+                : strategies.length + " 個策略 · 計算時間 " + (updated === "—" ? MISSING : updated)}
+          </CardDescription>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mono text-[11px] text-fg-3">已開啟 {active.length} 個</span>
+          <button
+            type="button"
+            onClick={() => onSetAll(true)}
+            className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+          >
+            全部開啟
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetAll(false)}
+            className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+          >
+            全部關閉
+          </button>
+          <button
+            type="button"
+            onClick={() => setTeachingMode((prev) => !prev)}
+            aria-pressed={teachingMode}
+            className={cn(
+              "t-fast rounded-[6px] px-2 py-1 text-xs",
+              teachingMode
+                ? "bg-accent-soft text-accent"
+                : "text-fg-3 hover:text-fg-2",
+            )}
+          >
+            教學模式
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMotion}
+            aria-pressed={motionEnabled}
+            className={cn(
+              "t-fast rounded-[6px] px-2 py-1 text-xs",
+              motionEnabled ? "text-fg-3 hover:text-fg-2" : "bg-ink-800 text-fg-2",
+            )}
+          >
+            動效{ motionEnabled ? "開" : "關"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollapsed((prev) => !prev)}
+            aria-expanded={!collapsed}
+            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+          >
+            {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
+            {collapsed ? "展開" : "收合"}
+          </button>
+        </div>
+      </CardHeader>
+
+      {!collapsed ? (
+        <CardContent>
+          <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
+            {DISCLAIMER}
+          </p>
+
+          {strategiesError ? (
+            <p className="py-4 text-xs text-fg-3">
+              {strategiesError}（策略清單 {MISSING}）
+            </p>
+          ) : strategies.length === 0 ? (
+            <p className="py-4 text-xs text-fg-3">
+              {strategiesLoading ? "載入中" : MISSING}
+            </p>
+          ) : (
+            <>
+              {teachingMode ? (
+                <p className="mb-3 rounded-key border border-line px-3 py-2 text-xs text-fg-2">
+                  教學模式：每張卡片直接顯示這個策略的說明、優點與缺點；想逐步引導請按卡片上的「教學」，
+                  會開啟分步說明並在圖上標出對應的標註。
+                </p>
+              ) : null}
+
+              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {rows.map(({ strategy, signal }) => {
+                  const isActive = active.includes(strategy.id);
+                  const isOpen = expanded === strategy.id;
+                  const available = strategy.signalAvailable;
+
+                  return (
+                    <li key={strategy.id}>
+                      <article
+                        className={cn(
+                          "strategy-card flex h-full flex-col gap-2 rounded-key border p-3",
+                          isActive && "strategy-card--on",
+                          !available && "strategy-card--off",
+                          flashId === strategy.id && "strategy-card--flash",
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="truncate text-[13px] font-bold text-fg">
+                              {strategy.name}
+                            </h3>
+                            <p className="mono truncate text-[11px] text-fg-3">{strategy.id}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onToggle(strategy.id)}
+                            disabled={!available}
+                            aria-pressed={isActive}
+                            aria-label={
+                              available
+                                ? (isActive ? "從圖表移除 " : "套用到圖表 ") + strategy.name
+                                : "尚未建置：" + strategy.name
+                            }
+                            title={
+                              available
+                                ? isActive
+                                  ? "已套用到圖表，點一下移除"
+                                  : "套用到圖表"
+                                : "尚未建置：" + (strategy.signalUnavailableReason ?? "")
+                            }
+                            className={cn(
+                              "t-fast flex shrink-0 items-center gap-1 rounded-key border px-2 py-1 text-[11px] font-bold",
+                              isActive
+                                ? "border-accent bg-accent-soft text-accent"
+                                : "border-line-strong text-fg-3 hover:border-accent/60 hover:text-accent",
+                              !available && "cursor-not-allowed opacity-40",
+                            )}
+                          >
+                            {isActive ? <CheckIcon aria-hidden /> : null}
+                            {isActive ? "已套用" : "套用"}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant="outline">
+                            {strategy.type ? TYPE_LABEL[strategy.type] ?? strategy.type : MISSING}
+                          </Badge>
+                          {strategy.difficulty ? (
+                            <Badge
+                              variant="outline"
+                              className={DIFFICULTY_CLASS[strategy.difficulty] ?? ""}
+                            >
+                              難度 {strategy.difficulty}
+                            </Badge>
+                          ) : null}
+                          {strategy.riskLevel ? (
+                            <Badge
+                              variant="outline"
+                              className={RISK_CLASS[strategy.riskLevel] ?? ""}
+                            >
+                              風險 {strategy.riskLevel}
+                            </Badge>
+                          ) : null}
+                          {strategy.markets.map((item) => (
+                            <Badge key={item} variant="outline">
+                              {MARKET_LABEL[item] ?? item}
+                            </Badge>
+                          ))}
+                        </div>
+
+                        {strategy.plain ? (
+                          <p className="text-xs leading-relaxed text-fg-2">{strategy.plain}</p>
+                        ) : null}
+
+                        {teachingMode ? (
+                          <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 sm:grid-cols-2">
+                            <div>
+                              <p className="text-[11px] font-bold text-fg-2">優點</p>
+                              <ul className="mt-1 space-y-1">
+                                {(strategy.pros.length > 0 ? strategy.pros : [MISSING]).map(
+                                  (item, index) => (
+                                    <li key={index} className="text-[11px] text-fg-3">
+                                      ・{item}
+                                    </li>
+                                  ),
+                                )}
+                              </ul>
+                            </div>
+                            <div>
+                              <p className="text-[11px] font-bold text-fg-2">缺點</p>
+                              <ul className="mt-1 space-y-1">
+                                {(strategy.cons.length > 0 ? strategy.cons : [MISSING]).map(
+                                  (item, index) => (
+                                    <li key={index} className="text-[11px] text-fg-3">
+                                      ・{item}
+                                    </li>
+                                  ),
+                                )}
+                              </ul>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {!available && strategy.signalUnavailableReason ? (
+                          <p className="text-[11px] text-fg-3">{strategy.signalUnavailableReason}</p>
+                        ) : null}
+
+                        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                          <Badge variant={stateTone(signal?.state ?? null)}>
+                            {signal?.state
+                              ? STATE_LABEL[signal.state.toLowerCase()] ?? signal.state
+                              : signalsError
+                                ? "訊號載入失敗"
+                                : MISSING}
+                          </Badge>
+                          <button
+                            type="button"
+                            onClick={() => onOpenTutorial(strategy.id)}
+                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] text-fg-3 hover:text-accent"
+                          >
+                            <PlayIcon aria-hidden />
+                            教學
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExpanded(isOpen ? null : strategy.id)}
+                            aria-expanded={isOpen}
+                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] text-fg-3 hover:text-fg-2"
+                          >
+                            {isOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+                            {isOpen ? "收合" : "詳細"}
+                          </button>
+                        </div>
+                      </article>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {expandedRow ? (
+                <section className="mt-4 rounded-key border border-line p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[13px] font-bold text-fg">
+                      {expandedRow.strategy.name}　
+                      <span className="mono text-[11px] font-normal text-fg-3">
+                        {expandedRow.strategy.id}
+                      </span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(null)}
+                      aria-label="收合詳細內容"
+                      className="t-fast rounded-[6px] p-1 text-fg-3 hover:text-fg-2"
+                    >
+                      <Cross2Icon aria-hidden />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+                      <dt className="text-fg-3">核心原理</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.principle ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">進場規則</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.entryRules ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">出場規則</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.exitRules ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">適用市場</dt>
+                      <dd className="text-fg-2">
+                        {expandedRow.strategy.markets.length > 0
+                          ? expandedRow.strategy.markets
+                              .map((item) => MARKET_LABEL[item] ?? item)
+                              .join("／")
+                          : MISSING}
+                      </dd>
+
+                      <dt className="text-fg-3">風險</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.risk ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">不適用情況</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.notApplicable ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">看圖方式</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.chartHint ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">常見誤用</dt>
+                      <dd className="text-fg-2">{expandedRow.strategy.commonMistake ?? MISSING}</dd>
+
+                      <dt className="text-fg-3">公開出處</dt>
+                      <dd className="flex flex-col gap-1 text-fg-2">
+                        {expandedRow.strategy.sources.length === 0 ? (
+                          <span>{MISSING}</span>
+                        ) : (
+                          expandedRow.strategy.sources.map((source) => (
+                            <span key={source.label}>
+                              {source.label}
+                              {source.author ? "，" + source.author : ""}
+                              {source.year ? "（" + source.year + "）" : ""}
+                              {source.url ? (
+                                <a
+                                  href={source.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="t-fast ml-1 text-accent hover:underline"
+                                >
+                                  連結
+                                </a>
+                              ) : null}
+                            </span>
+                          ))
+                        )}
+                      </dd>
+                    </dl>
+
+                    <div className="flex flex-col gap-3">
+                      <div className="rounded-key border border-line px-3 py-2">
+                        <p className="text-xs font-medium text-fg">目前訊號</p>
+                        <p className="mt-1 text-xs text-fg-2">
+                          {expandedRow.signal?.state
+                            ? STATE_LABEL[expandedRow.signal.state.toLowerCase()] ??
+                              expandedRow.signal.state
+                            : MISSING}
+                          {expandedRow.signal?.reason ? "：" + expandedRow.signal.reason : ""}
+                        </p>
+                        <p className="mono mt-1 text-[11px] text-fg-3">
+                          資料時間{" "}
+                          {formatDateTime(
+                            expandedRow.signal?.dataTime ?? expandedRow.signal?.ts ?? null,
+                          ) === "—"
+                            ? MISSING
+                            : formatDateTime(
+                                expandedRow.signal?.dataTime ?? expandedRow.signal?.ts ?? null,
+                              )}
+                        </p>
+                      </div>
+
+                      <div className="rounded-key border border-line px-3 py-2">
+                        <p className="text-xs font-medium text-fg">
+                          回測統計（{symbol} · {interval}）
+                        </p>
+
+                        {expandedBacktest?.error ? (
+                          <p className="mt-1 text-xs text-fg-3">
+                            {expandedBacktest.error}（回測統計 {MISSING}）
+                          </p>
+                        ) : !expandedBacktest?.payload ? (
+                          <p className="mt-1 text-xs text-fg-3">計算中</p>
+                        ) : (
+                          <>
+                            <dl className="mono tnum mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-fg-2">
+                              <dt className="text-fg-3">累積報酬</dt>
+                              <dd>
+                                {expandedBacktest.payload.stats.totalReturn === null
+                                  ? MISSING
+                                  : num(expandedBacktest.payload.stats.totalReturn, 2) + "%"}
+                              </dd>
+                              <dt className="text-fg-3">Sharpe</dt>
+                              <dd>
+                                {expandedBacktest.payload.stats.sharpe === null
+                                  ? MISSING
+                                  : num(expandedBacktest.payload.stats.sharpe, 2)}
+                              </dd>
+                              <dt className="text-fg-3">最大回撤</dt>
+                              <dd>
+                                {expandedBacktest.payload.stats.maxDrawdown === null
+                                  ? MISSING
+                                  : num(expandedBacktest.payload.stats.maxDrawdown, 2) + "%"}
+                              </dd>
+                              <dt className="text-fg-3">勝率</dt>
+                              <dd>
+                                {expandedBacktest.payload.stats.winRate === null
+                                  ? "—（無已平倉交易）"
+                                  : num(expandedBacktest.payload.stats.winRate, 2) + "%"}
+                              </dd>
+                              <dt className="text-fg-3">已平倉交易</dt>
+                              <dd>
+                                {expandedBacktest.payload.stats.trades === null
+                                  ? MISSING
+                                  : num(expandedBacktest.payload.stats.trades, 0) + " 筆"}
+                              </dd>
+                            </dl>
+                            {expandedBacktest.payload.hasOpenPosition ? (
+                              <div className="mt-2 rounded-key bg-ink-800 px-3 py-2">
+                                <p className="text-[11px] font-bold text-fg-2">
+                                  尚有未平倉部位（未平倉不計入勝率，總報酬含未實現損益）
+                                </p>
+                                <p className="mono tnum mt-1 text-[11px] text-fg-3">
+                                  進場時間{" "}
+                                  {formatDateTime(expandedBacktest.payload.position?.entryTs ?? null) ===
+                                  "—"
+                                    ? MISSING
+                                    : formatDateTime(
+                                        expandedBacktest.payload.position?.entryTs ?? null,
+                                      )}
+                                  {" · 進場價 "}
+                                  {expandedBacktest.payload.position?.entryPrice === null ||
+                                  expandedBacktest.payload.position?.entryPrice === undefined
+                                    ? MISSING
+                                    : num(expandedBacktest.payload.position.entryPrice, 2)}
+                                  {" · 最新價 "}
+                                  {expandedBacktest.payload.position?.lastPrice === null ||
+                                  expandedBacktest.payload.position?.lastPrice === undefined
+                                    ? MISSING
+                                    : num(expandedBacktest.payload.position.lastPrice, 2)}
+                                  {" · 浮動損益 "}
+                                  {expandedBacktest.payload.position?.unrealizedPct === null ||
+                                  expandedBacktest.payload.position?.unrealizedPct === undefined
+                                    ? MISSING
+                                    : num(expandedBacktest.payload.position.unrealizedPct, 2) + "%"}
+                                </p>
+                                {expandedBacktest.payload.position?.lastInvestmentPrice ? (
+                                  <p className="mono tnum mt-1 text-[11px] text-fg-3">
+                                    最近一次投入成交價{" "}
+                                    {num(expandedBacktest.payload.position.lastInvestmentPrice, 2)}
+                                    {"（共 "}
+                                    {expandedBacktest.payload.position.installments ?? 0}
+                                    {" 次投入，加權平均成本 "}
+                                    {num(expandedBacktest.payload.position.avgCost ?? 0, 2)}
+                                    {"）"}
+                                  </p>
+                                ) : null}
+                                <p className="mono tnum mt-1 text-[11px] text-fg-3">
+                                  已平倉報酬{" "}
+                                  {expandedBacktest.payload.stats.realizedReturn === null
+                                    ? MISSING
+                                    : num(expandedBacktest.payload.stats.realizedReturn, 2) + "%"}
+                                  {" · 未平倉浮動 "}
+                                  {expandedBacktest.payload.stats.unrealizedReturn === null
+                                    ? MISSING
+                                    : num(expandedBacktest.payload.stats.unrealizedReturn, 2) + "%"}
+                                </p>
+                              </div>
+                            ) : null}
+                            <p className="mono mt-1 text-[11px] text-fg-3">
+                              資料期間{" "}
+                              {formatDateTime(expandedBacktest.payload.dataFrom) === "—" ||
+                              formatDateTime(expandedBacktest.payload.dataTo) === "—"
+                                ? MISSING
+                                : formatDateTime(expandedBacktest.payload.dataFrom) +
+                                  " ～ " +
+                                  formatDateTime(expandedBacktest.payload.dataTo)}
+                              {" · 計算時間 "}
+                              {formatDateTime(expandedBacktest.payload.computedAt) === "—"
+                                ? MISSING
+                                : formatDateTime(expandedBacktest.payload.computedAt)}
+                            </p>
+                            {expandedBacktest.payload.method ? (
+                              <p className="mt-1 text-[11px] text-fg-3">
+                                計算方法：{expandedBacktest.payload.method}
+                              </p>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+
+                      <div className="rounded-key border border-line px-3 py-2">
+                        <p className="flex items-center gap-1 text-xs font-medium text-fg">
+                          <InfoCircledIcon aria-hidden />
+                          教學
+                        </p>
+                        <p className="mt-1 text-xs text-fg-2">
+                          {expandedRow.strategy.plain ?? MISSING}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTutorial(expandedRow.strategy.id)}
+                          className="t-fast mt-2 flex items-center gap-1 rounded-[6px] border border-line-strong px-2 py-1 text-[11px] text-fg-2 hover:border-accent/60 hover:text-accent"
+                        >
+                          <PlayIcon aria-hidden />
+                          開啟逐步教學
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+            </>
+          )}
+        </CardContent>
+      ) : null}
+    </Card>
+  );
+}

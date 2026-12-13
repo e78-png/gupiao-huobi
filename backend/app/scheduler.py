@@ -1,0 +1,344 @@
+"""排程與背景工作。
+
+台股：即時輪詢（5 秒）、日線回填。
+加密：REST 快取（15 秒）＋ WebSocket 串流、K 線回填。
+美股：yfinance 每日收盤（20 分鐘，非即時）。
+新聞：RSS 輪詢（10 分鐘）。
+社群：Stocktwits 輪詢（15 分鐘）。
+事件：GDELT 輪詢（5 分鐘；API 本身限每 5 秒 1 次，provider 內有間隔保護）。
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+from . import db
+from .config import (
+    BACKFILL_MONTHS,
+    BINANCE_REST_INTERVAL_SECONDS,
+    CANDLE_REFRESH_SECONDS,
+    EVENTS_REFRESH_MINUTES,
+    FETCH_CONCURRENCY,
+    NEWS_REFRESH_MINUTES,
+    REALTIME_INTERVAL_SECONDS,
+    SENTIMENT_REFRESH_MINUTES,
+    US_REFRESH_MINUTES,
+    load_symbols,
+)
+from .net import make_client
+from .providers import binance, gdelt
+from .providers import news as news_provider
+from .providers import sentiment as sentiment_provider
+from .providers import twse, us
+from .sse import broadcaster
+
+log = logging.getLogger("market.scheduler")
+
+EVENT_QUERY = "economy"
+
+
+class MarketScheduler:
+    def __init__(self) -> None:
+        self.cfg = load_symbols()
+        self.twse_codes = [
+            {"code": s["code"], "market": s.get("market", "tse")} for s in self.cfg.get("twse", [])
+        ]
+        self.twse_market = {s["code"]: s.get("market", "tse") for s in self.cfg.get("twse", [])}
+        self.crypto_symbols = [s["symbol"] for s in self.cfg.get("crypto", [])]
+        self.us_symbols = [(s["code"].upper(), s.get("name") or s["code"].upper()) for s in self.cfg.get("us", [])]
+        self.scheduler = AsyncIOScheduler(timezone="Asia/Taipei")
+        self.client = make_client()
+        self._ws_task: asyncio.Task | None = None
+        self._stop = asyncio.Event()
+        self._twse_lock = asyncio.Lock()
+        self._crypto_lock = asyncio.Lock()
+        self._us_lock = asyncio.Lock()
+        self._news_lock = asyncio.Lock()
+        self._sentiment_lock = asyncio.Lock()
+        self._events_lock = asyncio.Lock()
+        self._last_publish = 0.0
+        # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
+        self._ws_last: dict[str, float] = {}
+
+    # ---------- 台股 ----------
+    async def twse_realtime(self) -> None:
+        if self._twse_lock.locked():
+            return
+        async with self._twse_lock:
+            try:
+                rows = await twse.fetch_realtime(self.client, self.twse_codes)
+            except Exception as exc:
+                db.log_fetch("twse_realtime", False, repr(exc))
+                return
+            if not rows:
+                db.log_fetch("twse_realtime", False, "empty payload")
+                return
+            db.upsert_quotes(rows)
+            db.log_fetch("twse_realtime", True, f"{len(rows)} rows")
+            for row in rows:
+                await broadcaster.publish("quote", row)
+
+    # ---------- 加密 ----------
+    async def crypto_rest(self) -> None:
+        if self._crypto_lock.locked():
+            return
+        async with self._crypto_lock:
+            try:
+                rows = await binance.fetch_24hr(self.client, self.crypto_symbols)
+            except Exception as exc:
+                db.log_fetch("crypto_rest", False, repr(exc))
+                return
+            if not rows:
+                return
+            # 來源標籤：若該檔 30 秒內有 WebSocket tick，代表即時價正由 WS 提供，
+            # 就不要把來源標成 REST（否則 UI 的「資料源」欄會在兩個值之間跳動）
+            now = time.monotonic()
+            for row in rows:
+                last = self._ws_last.get(row["symbol"])
+                if last is not None and now - last < 30:
+                    row["source"] = "binance.ws"
+            db.upsert_quotes(rows)
+            db.log_fetch("crypto_rest", True, f"{len(rows)} rows")
+            for row in rows:
+                await broadcaster.publish("quote", row)
+
+    async def crypto_ws(self) -> None:
+        async def on_quote(row: dict) -> None:
+            self._ws_last[row["symbol"]] = time.monotonic()
+            db.upsert_quotes([row])
+            await broadcaster.publish("quote", row)
+
+        log.info("binance websocket starting for %s", self.crypto_symbols)
+        await binance.stream_tickers(self.crypto_symbols, on_quote, self._stop)
+
+    # ---------- K 線 ----------
+    async def refresh_crypto_candles(self) -> None:
+        sem = asyncio.Semaphore(FETCH_CONCURRENCY)
+
+        async def one(symbol: str, interval: str) -> None:
+            async with sem:
+                try:
+                    bars = await binance.fetch_klines(self.client, symbol, interval, 300)
+                except Exception as exc:
+                    db.log_fetch(f"klines:{symbol}:{interval}", False, repr(exc))
+                    return
+                db.upsert_candles(symbol, interval, bars)
+                db.log_fetch(f"klines:{symbol}:{interval}", True, f"{len(bars)} bars")
+
+        tasks = []
+        for symbol in self.crypto_symbols:
+            for interval in self.cfg.get("crypto_intervals", ["1m", "1h", "1d"]):
+                tasks.append(one(symbol, interval))
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def backfill_twse_daily(self) -> None:
+        sem = asyncio.Semaphore(1)
+
+        async def one(item: dict) -> None:
+            code = item["code"]
+            async with sem:
+                try:
+                    bars = await twse.fetch_daily(self.client, code, BACKFILL_MONTHS)
+                except Exception as exc:
+                    db.log_fetch(f"daily:{code}", False, repr(exc))
+                    return
+                db.upsert_candles(code, "1d", bars)
+                db.log_fetch(f"daily:{code}", True, f"{len(bars)} bars")
+
+        await asyncio.gather(*(one(c) for c in self.twse_codes), return_exceptions=True)
+
+    async def refresh_twse_daily(self) -> None:
+        """盤後增量：只抓最近 1 個月的日線，補上新的交易日。"""
+        sem = asyncio.Semaphore(1)
+
+        async def one(item: dict) -> None:
+            async with sem:
+                try:
+                    bars = await twse.fetch_daily(self.client, item["code"], 1)
+                except Exception as exc:
+                    db.log_fetch(f"daily:{item['code']}", False, repr(exc))
+                    return
+                db.upsert_candles(item["code"], "1d", bars)
+                db.log_fetch(f"daily:{item['code']}", True, f"{len(bars)} bars")
+
+        await asyncio.gather(*(one(i) for i in self.twse_codes), return_exceptions=True)
+
+    async def backfill_crypto_daily(self) -> None:
+        await self.refresh_crypto_candles()
+
+    # ---------- 美股（yfinance 每日收盤；非即時） ----------
+    async def refresh_us(self) -> None:
+        if self._us_lock.locked():
+            return
+        async with self._us_lock:
+            ok = 0
+            for code, name in self.us_symbols:
+                try:
+                    bars, source = await us.fetch_daily(code, 6)
+                except Exception as exc:
+                    db.log_fetch(f"us:{code}", False, repr(exc))
+                    continue
+                db.upsert_candles(code, "1d", bars)
+                try:
+                    quote = us.quote_from_bars(code, name, bars, source)
+                except Exception as exc:
+                    db.log_fetch(f"us:{code}", False, repr(exc))
+                    continue
+                db.upsert_quotes([quote])
+                ok += 1
+                await broadcaster.publish("quote", quote)
+                await asyncio.sleep(0.6)  # 對 Yahoo 保持低頻，不觸發限流
+            db.log_fetch("us_quotes", ok > 0, f"{ok}/{len(self.us_symbols)} symbols")
+
+    # ---------- 新聞（RSS） ----------
+    async def refresh_news(self) -> None:
+        if self._news_lock.locked():
+            return
+        async with self._news_lock:
+            try:
+                rows = await news_provider.fetch_all()
+            except Exception as exc:
+                db.log_fetch("news", False, repr(exc))
+                return
+            if not rows:
+                db.log_fetch("news", False, "empty payload")
+                return
+            db.upsert_news(rows)
+            counts = {"tw": 0, "us": 0}
+            for row in rows:
+                counts[row["market"]] = counts.get(row["market"], 0) + 1
+            db.log_fetch("news", True, f"{len(rows)} items {counts}")
+            for market, count in counts.items():
+                await broadcaster.publish("news", {"market": market, "count": count})
+
+    # ---------- 社群情緒（Stocktwits） ----------
+    async def refresh_sentiment(self) -> None:
+        if self._sentiment_lock.locked():
+            return
+        async with self._sentiment_lock:
+            rows = await sentiment_provider.fetch_all([c for c, _ in self.us_symbols])
+            if not rows:
+                db.log_fetch("sentiment", False, "empty payload")
+                return
+            db.upsert_sentiment(rows)
+            db.log_fetch("sentiment", True, f"{len(rows)} messages")
+            await broadcaster.publish("sentiment", {"symbol": "us", "count": len(rows)})
+
+    # ---------- 全球事件（GDELT） ----------
+    async def refresh_events(self, query: str = EVENT_QUERY) -> None:
+        if self._events_lock.locked():
+            return
+        async with self._events_lock:
+            try:
+                rows = await gdelt.fetch_events(query, 75)
+            except Exception as exc:
+                db.log_fetch("events", False, repr(exc))
+                return
+            if not rows:
+                db.log_fetch("events", False, "empty payload")
+                return
+            db.upsert_events(rows)
+            db.log_fetch("events", True, f"{len(rows)} articles")
+            await broadcaster.publish("events", {"query": query, "count": len(rows)})
+
+    # ---------- 生命週期 ----------
+    async def start(self) -> None:
+        self.scheduler.add_job(
+            self.twse_realtime,
+            "interval",
+            seconds=REALTIME_INTERVAL_SECONDS,
+            id="twse_realtime",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.crypto_rest,
+            "interval",
+            seconds=BINANCE_REST_INTERVAL_SECONDS,
+            id="crypto_rest",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_twse_daily,
+            "interval",
+            minutes=30,
+            id="twse_daily_refresh",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_crypto_candles,
+            "interval",
+            seconds=CANDLE_REFRESH_SECONDS,
+            id="crypto_candles",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_us,
+            "interval",
+            minutes=US_REFRESH_MINUTES,
+            id="us_quotes",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_news,
+            "interval",
+            minutes=NEWS_REFRESH_MINUTES,
+            id="news",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_sentiment,
+            "interval",
+            minutes=SENTIMENT_REFRESH_MINUTES,
+            id="sentiment",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_events,
+            "interval",
+            minutes=EVENTS_REFRESH_MINUTES,
+            id="events",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.start()
+        self._ws_task = asyncio.create_task(self.crypto_ws())
+        asyncio.create_task(self._bootstrap())
+
+    async def _bootstrap(self) -> None:
+        with contextlib.suppress(Exception):
+            await self.twse_realtime()
+        with contextlib.suppress(Exception):
+            await self.crypto_rest()
+        with contextlib.suppress(Exception):
+            await self.backfill_crypto_daily()
+        with contextlib.suppress(Exception):
+            await self.backfill_twse_daily()
+        with contextlib.suppress(Exception):
+            await self.refresh_news()
+        with contextlib.suppress(Exception):
+            await self.refresh_sentiment()
+        with contextlib.suppress(Exception):
+            await self.refresh_events()
+        with contextlib.suppress(Exception):
+            await self.refresh_us()
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self.scheduler.running:
+            self.scheduler.shutdown(wait=False)
+        if self._ws_task:
+            self._ws_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._ws_task
+        await self.client.aclose()

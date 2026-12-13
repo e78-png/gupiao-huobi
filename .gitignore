@@ -1,0 +1,39 @@
+# Python 虛擬環境與編譯產物
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / 前端
+node_modules/
+dist/
+.vite/
+
+# 執行期資料庫與輸出（重新啟動後端會自動重建）
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+backend/tools/*.txt
+
+# 本機環境變數
+.env
+.env.*
+*.local
+
+# 編輯器與作業系統
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 測試與除錯輸出
+.playwright-mcp/
+
+# 內部調查文件（2026-12-11 開源方案調查與架構建議）含本機環境路徑，不隨公開倉庫散布；
+# 本機檔案保留，只是不進版控。
+docs/2026-12-11-*.md
