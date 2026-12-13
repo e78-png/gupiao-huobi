@@ -647,11 +647,20 @@ def human_fundamentals(payload: dict) -> str:
         f"　殖利率 {fnum(table.get('median_dividend_yield'), 2)}%"
     )
     for item in table.get("items") or []:
+        # 殖利率與「比中位數」都可能缺值，先各自組成字串再拼，避免用 + 串接 f-string 造成語法錯誤。
+        yld = (
+            f"{fnum(item.get('dividend_yield'), 2)}%"
+            if item.get("dividend_yield") is not None
+            else "—"
+        )
+        vs = (
+            f"　比中位數 {signed(item.get('pe_vs_median_pct'), 1)}%"
+            if item.get("pe_vs_median_pct") is not None
+            else ""
+        )
         lines.append(
             f"    {item.get('symbol'):<8}{item.get('name') or ''}"
-            f"　PE {fnum(item.get('pe'), 2)}　殖利率 "
-            + (f"{fnum(item.get('dividend_yield'), 2)}%" if item.get('dividend_yield') is not None else "—")
-            f"　{('比中位數 ' + signed(item.get('pe_vs_median_pct'), 1) + '%') if item.get('pe_vs_median_pct') is not None else ''}"
+            f"　PE {fnum(item.get('pe'), 2)}　殖利率 {yld}{vs}"
         )
     lines.append(f"  {payload.get('disclaimer')}")
     return "\n".join(lines)

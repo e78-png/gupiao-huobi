@@ -529,7 +529,9 @@ def get_strategy_tutorial(symbol: str, strategy_id: str, interval: str = "1d",
     if strategy.scope == "portfolio":
         from . import portfolio
 
-        snapshot = portfolio.build(strategy, lookback=max(int(limit), 180))
+        # 固定用配置面板預設的 180 日視窗：兩處若用不同 lookback，同一時間點會算出不同的
+        # 目前權重，教學文字與面板數字就對不起來。
+        snapshot = portfolio.build(strategy)
         steps = tutorial.build_portfolio_steps(
             strategy=strategy, knowledge=knowledge, signal=snapshot
         )

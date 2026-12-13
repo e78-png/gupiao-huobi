@@ -301,6 +301,14 @@ def build_portfolio_steps(*, strategy, knowledge: dict, signal: dict) -> list[di
             f"偏離 {_pp(row.get('drift'))}"
             f"（{'超過門檻' if row.get('breach') else '在門檻內'}）"
         )
+    window_bars = values.get("window_bars")
+    if window_bars:
+        span_from = _fmt_ts(values.get("window_from"))
+        span_to = _fmt_ts(values.get("window_to"))
+        span = f"（{span_from} 至 {span_to}）" if span_from and span_to else ""
+        lines.append(
+            f"以下權重用最近 {window_bars} 個共同交易日計算{span}，與配置面板同一個視窗。"
+        )
     if values.get("portfolio_return") is not None:
         lines.append(
             f"期間模擬報酬 {_pct(values.get('portfolio_return'), signed=True)}、"
