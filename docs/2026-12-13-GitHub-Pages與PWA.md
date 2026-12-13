@@ -92,8 +92,12 @@ iOS Safari 分享 →「加入主畫面」即可以 standalone 模式開啟。
 
 ## 4. 版本更新檢查
 
-查 `https://api.github.com/repos/e78-png/gupiao-huobi/releases/latest`，與目前版本比較
-（目前版本由建置時的 `VITE_APP_VERSION` 帶入，預設 `v0.1.0`）。
+查 `https://api.github.com/repos/e78-png/gupiao-huobi/releases/latest`，與目前版本比較。
+目前版本由建置時的 `VITE_APP_VERSION` 帶入；Pages 的建置流程會用
+`git describe --tags --abbrev=0` 取目前 HEAD 可到達的最近 tag，
+所以發新 Release 時只要 tag 指到新的 commit，網頁版就會自動知道自己是舊版。
+頁尾版本列另有「重新檢查」按鈕，隨時可以再查一次。
+（測試時可用 `VITE_APP_VERSION`／`VITE_RELEASE_API` 覆寫來驗證三態。）
 
 三種狀態分開處理：
 
@@ -116,3 +120,28 @@ iOS Safari 分享 →「加入主畫面」即可以 standalone 模式開啟。
 * GitHub Actions 的執行環境可能被部分來源擋 IP 或限流；以每次 workflow 的「來源狀態」為準。
 * CLI 與 MCP 只在本機版可用（Pages 只提供網頁）。
 * 排程部署每 15 分鐘一次；若想改成其他頻率，改 `.github/workflows/pages.yml` 的 `cron` 即可。
+
+---
+
+## 6. 已上線驗證（2026-12-13）
+
+公開網址：**<https://e78-png.github.io/gupiao-huobi/>**（HTTP 200）
+
+| 項目 | 實測結果 |
+|---|---|
+| Pages 網址 HTTP 狀態 | 200 |
+| workflow 排程 | `*/15 * * * *`（每 15 分鐘）＋ push ＋ 手動觸發 |
+| 最近一次成功執行 | workflow「資料快照與 GitHub Pages 發佈」，run `49050400836`，conclusion `success` |
+| Pages 版資料時間 | `2026-12-13 09:23`（UTC 01:23:43） |
+| Pages 版筆數 | 報價 14（台股 10／美股 4／加密 0）、新聞 225（台 175／美 50）、情緒 120、事件 0、標的 14 |
+| 來源狀態（Actions 環境） | twse_realtime／twse_daily／binance_quote／yfinance／news_rss（9 來源）／stocktwits＝可用；**binance＝抓不到（HTTPStatusError）**；**gdelt＝抓不到（HTTP 429 速率限制）** |
+| PWA | `manifest.webmanifest` 200、`sw.js` 200、四個圖示 200；service worker `activated`，scope `https://e78-png.github.io/gupiao-huobi/` |
+| iOS 加入主畫面 | `apple-touch-icon` 200、`apple-mobile-web-app-capable=yes` |
+| 版本檢查 | 頁尾顯示「版本 v0.1.0　已是最新版本（v0.1.0）　重新檢查」；按「重新檢查」會實際向 `api.github.com/.../releases/latest` 發一次請求 |
+| 前端 console | 0 errors、0 warnings |
+| 水平溢出 | 0（1440 寬視窗） |
+
+**Actions 環境抓不到的來源**：`binance`（Binance 公開端點回 HTTPStatusError）與
+`gdelt`（HTTP 429 速率限制）。兩者都在 `meta.json` 的 `sources` 裡標為 `unavailable`
+並附原因，介面頁首條會直接列出；加密報價因此為 0 筆、事件地圖為空，
+**不用任何假資料頂替**。
