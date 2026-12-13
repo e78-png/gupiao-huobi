@@ -307,6 +307,8 @@ export interface OverlayLevel {
   method: string | null;
   /** 產生此標註的策略（後端未標則為 null＝共用標註） */
   strategyId: string | null;
+  /** 是否在價格軸顯示標籤；false＝只畫線（教學示範用來避免標籤互相蓋住） */
+  axisLabel?: boolean | null;
 }
 
 export interface OverlayTrendline {

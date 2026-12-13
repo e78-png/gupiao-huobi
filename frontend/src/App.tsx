@@ -210,6 +210,23 @@ export function App() {
   /* 教學模式：獨立視圖，不動主圖的預設顯示 */
   const [tutorialStrategyId, setTutorialStrategyId] = useState<string | null>(null);
 
+  /* 手機標的底部面板：還能不能往下滑（只用來決定提示文字，不影響版面） */
+  const [sheetHint, setSheetHint] = useState(false);
+  const sheetScrollRef = useRef<HTMLDivElement | null>(null);
+  const updateSheetHint = useCallback(() => {
+    const el = sheetScrollRef.current;
+    if (!el) return;
+    setSheetHint(el.scrollHeight - el.scrollTop - el.clientHeight > 12);
+  }, []);
+  useEffect(() => {
+    if (!symbolSheetOpen) {
+      setSheetHint(false);
+      return;
+    }
+    const timer = window.setTimeout(updateSheetHint, 180);
+    return () => window.clearTimeout(timer);
+  }, [symbolSheetOpen, updateSheetHint]);
+
   const items = symbols?.[market] ?? [];
   const currentSymbol = selected[market];
   const currentItem = items.find((item) => itemSymbol(item) === currentSymbol) ?? null;
@@ -1571,17 +1588,35 @@ export function App() {
             className="absolute inset-0 bg-black/55"
           />
           <div className="absolute inset-x-0 bottom-0 flex max-h-[72vh] flex-col rounded-t-panel border-t border-line-strong bg-ink-900">
+            {/* 可下滑暗示：拖曳把手畫在標題列的上緣留白裡，不佔用版面、不擋內容 */}
+            <span
+              aria-hidden
+              data-sheet-handle=""
+              className="pointer-events-none absolute left-1/2 top-1 h-1 w-9 -translate-x-1/2 rounded-full bg-line-strong"
+            />
             <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
               <h2 className="text-secondary font-bold text-fg">{marketLabel} 標的</h2>
-              <button
-                type="button"
-                onClick={() => setSymbolSheetOpen(false)}
-                className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
-              >
-                關閉
-              </button>
+              <div className="flex items-center gap-2">
+                {sheetHint ? (
+                  <span data-sheet-hint="" className="mono text-label text-fg-3">
+                    往下滑還有更多
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setSymbolSheetOpen(false)}
+                  className="t-fast rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
+                >
+                  關閉
+                </button>
+              </div>
             </header>
-            <div className="scroll-area overflow-y-auto" data-scroll-area="symbol-sheet">
+            <div
+              ref={sheetScrollRef}
+              onScroll={updateSheetHint}
+              className="scroll-area overflow-y-auto"
+              data-scroll-area="symbol-sheet"
+            >
               <Watchlist
                 items={items}
                 selected={currentSymbol}

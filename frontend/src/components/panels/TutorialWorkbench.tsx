@@ -185,6 +185,51 @@ export function TutorialWorkbench({
     [extraSeries, window_],
   );
 
+  /**
+   * 價格軸標籤分層：太靠近現價或彼此太近的價位線只畫線、不標軸標籤，
+   * 避免像「現價 2295.00」壓住「第 3 格 2298.33」這種情況。
+   * 所有價位仍完整列在下方「圖上標註」清單裡。
+   */
+  const labelPlan = useMemo(() => {
+    const bars = window_.bars;
+    const highs: number[] = [];
+    const lows: number[] = [];
+    bars.forEach((bar) => {
+      if (typeof bar.high === "number" && Number.isFinite(bar.high)) highs.push(bar.high);
+      if (typeof bar.low === "number" && Number.isFinite(bar.low)) lows.push(bar.low);
+    });
+    const max = highs.length > 0 ? Math.max(...highs) : null;
+    const min = lows.length > 0 ? Math.min(...lows) : null;
+    const range = max !== null && min !== null && max > min ? max - min : null;
+    const lastClose = bars.length > 0 ? bars[bars.length - 1].close : null;
+
+    const keep = new Set<string>();
+    const keptValues: number[] = [];
+    if (range === null) {
+      scene.levels.forEach((level) => keep.add(level.id));
+      return { keep, range: null, labeled: [] as number[], minGapPct: null as number | null };
+    }
+
+    const nearClose = 0.012;
+    const minGap = 0.015;
+    [...scene.levels]
+      .sort((a, b) => b.value - a.value)
+      .forEach((level) => {
+        if (typeof lastClose === "number" && Math.abs(level.value - lastClose) / range < nearClose) return;
+        if (keptValues.some((value) => Math.abs(value - level.value) / range < minGap)) return;
+        keptValues.push(level.value);
+        keep.add(level.id);
+      });
+
+    let minGapPct: number | null = null;
+    const sorted = [...keptValues].sort((a, b) => b - a);
+    for (let index = 1; index < sorted.length; index += 1) {
+      const gap = ((sorted[index - 1] - sorted[index]) / range) * 100;
+      if (minGapPct === null || gap < minGapPct) minGapPct = gap;
+    }
+    return { keep, range, labeled: sorted, minGapPct };
+  }, [scene, window_]);
+
   /* 示範標註 → 圖表要吃的 overlays 形狀（全部由實際計算的價位組成） */
   const demoOverlays = useMemo<OverlaysPayload>(() => {
     const lastTs = window_.bars.length > 0 ? window_.bars[window_.bars.length - 1].ts : null;
@@ -206,6 +251,7 @@ export function TutorialWorkbench({
         reason: level.reason,
         method: "教學示範・實際 K 線計算",
         strategyId,
+        axisLabel: labelPlan.keep.has(level.id),
       })),
       trendlines: [],
       events: [],
@@ -233,7 +279,14 @@ export function TutorialWorkbench({
         strategyId,
       })),
     };
-  }, [scene, strategyId, symbol, market, interval, window_]);
+  }, [scene, strategyId, symbol, market, interval, window_, labelPlan]);
+
+  /* 「你正在看的示範段落」與「最新一根」是兩件事：兩個日期都標出來 */
+  const focusBar = scene.focusIndex !== null ? bars[scene.focusIndex] ?? null : null;
+  const latestBar = bars.length > 0 ? bars[bars.length - 1] : null;
+  const focusLabel = focusBar
+    ? formatDateTime(focusBar.ts) + "（第 " + ((scene.focusIndex ?? 0) + 1) + "／" + bars.length + " 根）"
+    : "尚未提供";
 
   /* 鍵盤：Esc 關閉、←→ 切換區塊 */
   useEffect(() => {
@@ -285,7 +338,8 @@ export function TutorialWorkbench({
           <div className="flex flex-wrap items-center gap-2">
             {demo.current !== "unknown" ? (
               <Badge variant="outline">
-                這段資料目前：{demo.current === "match" ? "符合條件" : "不符合條件"}
+                最新一根{latestBar ? "（" + formatDateTime(latestBar.ts) + "）" : ""}：
+                {demo.current === "match" ? "符合條件" : "不符合條件"}
               </Badge>
             ) : null}
             <button
@@ -402,21 +456,34 @@ export function TutorialWorkbench({
                 </p>
               </div>
             ) : (
-              <p
-                data-demo-verdict={concept ? "concept" : state}
-                className={cn(
-                  "rounded-key border px-2.5 py-1.5 text-label leading-relaxed",
-                  concept || state === "match"
-                    ? "border-up/30 bg-up/5 text-fg-2"
-                    : "border-line-strong bg-ink-850 text-fg-2",
-                )}
-              >
-                {scene.verdict}
-              </p>
+              <>
+                <p
+                  data-demo-verdict={concept ? "concept" : state}
+                  className={cn(
+                    "rounded-key border px-2.5 py-1.5 text-label leading-relaxed",
+                    concept || state === "match"
+                      ? "border-up/30 bg-up/5 text-fg-2"
+                      : "border-line-strong bg-ink-850 text-fg-2",
+                  )}
+                >
+                  {scene.verdict}
+                </p>
+                <p data-demo-focus={focusBar ? String(focusBar.ts) : ""} className="mono text-label text-fg-3">
+                  你正在看的示範段落：{focusLabel}
+                  {latestBar ? "　·　最新一根：" + formatDateTime(latestBar.ts) : ""}
+                </p>
+              </>
             )}
 
             {window_.bars.length > 0 ? (
-              <div className="relative w-full overflow-hidden">
+              <div
+                className="relative w-full overflow-hidden"
+                data-demo-geom={
+                  labelPlan.range !== null
+                    ? "range=" + labelPlan.range.toFixed(2) + ";labels=" + labelPlan.labeled.length + ";minGapPct=" + (labelPlan.minGapPct === null ? "-" : labelPlan.minGapPct.toFixed(2))
+                    : "range=-"
+                }
+              >
                 <CandleChart
                   bars={window_.bars}
                   indicators={null}
@@ -471,7 +538,13 @@ export function TutorialWorkbench({
             {/* 圖上標註清單：每個價位與標記都附上計算理由 */}
             <div className={cn("mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2", cannotDemo && "hidden")}>
               {scene.levels.map((level) => (
-                <div key={level.id} data-demo-level="" className="rounded-key border border-line px-2 py-1.5">
+                <div
+                  key={level.id}
+                  data-demo-level=""
+                  data-demo-labeled={labelPlan.keep.has(level.id) ? "1" : "0"}
+                  data-demo-value={String(level.value)}
+                  className="rounded-key border border-line px-2 py-1.5"
+                >
                   <p className="mono text-label text-fg">{level.label}</p>
                   <p className="mt-0.5 text-label leading-relaxed text-fg-3">{level.reason}</p>
                 </div>

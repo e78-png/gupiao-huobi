@@ -23,50 +23,65 @@ type Series = {
   /** 欄位標題 */
   label: string;
   values: (number | null)[];
+  /** 這一欄固定的小數位數 */
+  digits: number;
 };
 
 /** 取出某個指標的所有欄位；資料形狀由 Indicators 定義 */
 function seriesOf(indicators: Indicators, id: string): Series[] {
   if (id === "ma") {
     const ma = indicators.ma ?? {};
-    return Object.entries(ma).map(([key, values]) => ({
-      key,
-      label: key,
-      values: Array.isArray(values) ? values : [],
-    }));
+    return Object.entries(ma).map(([key, values]) => {
+      const list = Array.isArray(values) ? values : [];
+      return { key, label: key, values: list, digits: digitsFor(list) };
+    });
   }
   if (id === "rsi") {
     const rsi = indicators.rsi ?? {};
-    return Object.entries(rsi).map(([key, values]) => ({
-      key,
-      label: key,
-      values: Array.isArray(values) ? values : [],
-    }));
+    return Object.entries(rsi).map(([key, values]) => {
+      const list = Array.isArray(values) ? values : [];
+      return { key, label: key, values: list, digits: digitsFor(list) };
+    });
   }
   if (id === "macd") {
     const macd = indicators.macd;
     if (!macd) return [];
     return [
-      { key: "dif", label: "DIF", values: Array.isArray(macd.dif) ? macd.dif : [] },
-      { key: "dea", label: "DEA", values: Array.isArray(macd.dea) ? macd.dea : [] },
-      { key: "hist", label: "柱狀", values: Array.isArray(macd.hist) ? macd.hist : [] },
+      { key: "dif", label: "DIF", ...seriesDigits(Array.isArray(macd.dif) ? macd.dif : []) },
+      { key: "dea", label: "DEA", ...seriesDigits(Array.isArray(macd.dea) ? macd.dea : []) },
+      { key: "hist", label: "柱狀", ...seriesDigits(Array.isArray(macd.hist) ? macd.hist : []) },
     ];
   }
   if (id === "kdj") {
     const kdj = indicators.kdj;
     if (!kdj) return [];
     return [
-      { key: "k", label: "K", values: Array.isArray(kdj.k) ? kdj.k : [] },
-      { key: "d", label: "D", values: Array.isArray(kdj.d) ? kdj.d : [] },
-      { key: "j", label: "J", values: Array.isArray(kdj.j) ? kdj.j : [] },
+      { key: "k", label: "K", ...seriesDigits(Array.isArray(kdj.k) ? kdj.k : []) },
+      { key: "d", label: "D", ...seriesDigits(Array.isArray(kdj.d) ? kdj.d : []) },
+      { key: "j", label: "J", ...seriesDigits(Array.isArray(kdj.j) ? kdj.j : []) },
     ];
   }
   return [];
 }
 
-function cellValue(value: number | null | undefined): string {
+/** 同一欄用同一個小數位數，數字才能上下對位（仍是原始數值，只是顯示位數一致） */
+function digitsFor(values: (number | null)[]): number {
+  let max = 2;
+  values.forEach((value) => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      max = Math.max(max, digitsOf(value));
+    }
+  });
+  return Math.min(max, 4);
+}
+
+function seriesDigits(values: (number | null)[]): { values: (number | null)[]; digits: number } {
+  return { values, digits: digitsFor(values) };
+}
+
+function cellValue(value: number | null | undefined, digits: number): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  return num(value, digitsOf(value));
+  return num(value, digits);
 }
 
 export type IndicatorDetailTableProps = {
@@ -96,7 +111,9 @@ export function IndicatorDetailTable({
     const start = Math.max(0, length - MAX_ROWS);
     const indexes: number[] = [];
     for (let i = start; i < length; i++) indexes.push(i);
-    return { id, series, length, indexes };
+    // 同一個指標的所有欄位用同一個小數位，整段數字寬度才會一致
+    const digits = series.reduce((max, item) => Math.max(max, item.digits), 2);
+    return { id, series, length, indexes, digits };
   });
 
   const withData = sections.filter((section) => section.length > 0).length;
@@ -151,7 +168,7 @@ export function IndicatorDetailTable({
                         {section.series.map((item) => (
                           <span key={item.key}>
                             <span className="text-fg-3">{item.label}</span>{" "}
-                            {cellValue(item.values[section.length - 1])}
+                            {cellValue(item.values[section.length - 1], section.digits)}
                           </span>
                         ))}
                       </p>
@@ -160,9 +177,9 @@ export function IndicatorDetailTable({
                         <table className="w-full border-collapse text-label">
                           <thead className="sticky top-0 bg-ink-900">
                             <tr className="border-b border-line text-left text-label text-fg-3">
-                              <th className="py-1 pr-3 font-medium">時間</th>
+                              <th className="py-1 pr-3 text-left font-medium">時間</th>
                               {section.series.map((item) => (
-                                <th key={item.key} className="py-1 pr-3 font-medium">
+                                <th key={item.key} className="py-1 pl-3 text-right font-medium">
                                   {item.label}
                                 </th>
                               ))}
@@ -171,12 +188,15 @@ export function IndicatorDetailTable({
                           <tbody>
                             {[...section.indexes].reverse().map((index) => (
                               <tr key={index} className="border-b border-line last:border-b-0">
-                                <td className="mono tnum py-1 pr-3 text-fg-2">
+                                <td className="whitespace-nowrap py-1 pr-3 text-left text-fg-2">
                                   {bars[index] ? formatDateTime(bars[index].ts) : "—"}
                                 </td>
                                 {section.series.map((item) => (
-                                  <td key={item.key} className="mono tnum py-1 pr-3 text-fg-2">
-                                    {cellValue(item.values[index])}
+                                  <td
+                                    key={item.key}
+                                    className="mono tnum whitespace-nowrap py-1 pl-3 text-right text-fg-2"
+                                  >
+                                    {cellValue(item.values[index], section.digits)}
                                   </td>
                                 ))}
                               </tr>

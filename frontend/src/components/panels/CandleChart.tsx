@@ -556,7 +556,7 @@ export function CandleChart({
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
         lineVisible: true,
-        axisLabelVisible: true,
+        axisLabelVisible: line.axisLabel !== false,
         axisLabelColor: line.color,
         axisLabelTextColor: "#0b0d14",
         title: line.title,

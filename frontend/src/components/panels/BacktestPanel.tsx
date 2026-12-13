@@ -972,37 +972,37 @@ export function BacktestPanel({
                     <table className="w-full border-collapse text-label">
                       <thead className="sticky top-0 bg-ink-900">
                         <tr className="border-b border-line text-left text-label text-fg-3">
-                          <th className="py-1 pr-3 font-medium">進場時間</th>
-                          <th className="py-1 pr-3 font-medium">進場價</th>
-                          <th className="py-1 pr-3 font-medium">出場時間</th>
-                          <th className="py-1 pr-3 font-medium">出場價</th>
-                          <th className="py-1 pr-3 font-medium">報酬</th>
-                          <th className="py-1 font-medium">持有根數</th>
+                          <th className="py-1 pr-3 text-left font-medium">進場時間</th>
+                          <th className="py-1 px-3 text-right font-medium">進場價</th>
+                          <th className="py-1 px-3 text-left font-medium">出場時間</th>
+                          <th className="py-1 px-3 text-right font-medium">出場價</th>
+                          <th className="py-1 px-3 text-right font-medium">報酬</th>
+                          <th className="py-1 pl-3 text-right font-medium">持有根數</th>
                         </tr>
                       </thead>
                       <tbody>
                         {trades.map((trade, index) => (
                           <tr key={index} className="border-b border-line last:border-b-0">
-                            <td className="mono tnum py-1 pr-3 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 pr-3 text-left text-fg-2">
                               {formatDateTime(trade.entryTs) === "—"
                                 ? MISSING
                                 : formatDateTime(trade.entryTs)}
                             </td>
-                            <td className="mono tnum py-1 pr-3 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 px-3 text-right text-fg-2">
                               {trade.entryPrice === null ? MISSING : num(trade.entryPrice, 2)}
                             </td>
-                            <td className="mono tnum py-1 pr-3 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 px-3 text-left text-fg-2">
                               {formatDateTime(trade.exitTs) === "—"
                                 ? MISSING
                                 : formatDateTime(trade.exitTs)}
                             </td>
-                            <td className="mono tnum py-1 pr-3 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 px-3 text-right text-fg-2">
                               {trade.exitPrice === null ? MISSING : num(trade.exitPrice, 2)}
                             </td>
-                            <td className={"mono tnum py-1 pr-3 " + pctTone(trade.returnPct)}>
+                            <td className={"mono tnum whitespace-nowrap py-1 px-3 text-right " + pctTone(trade.returnPct)}>
                               {pct(trade.returnPct)}
                             </td>
-                            <td className="mono tnum py-1 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 pl-3 text-right text-fg-2">
                               {trade.barsHeld === null ? MISSING : num(trade.barsHeld, 0)}
                             </td>
                           </tr>
@@ -1078,20 +1078,20 @@ export function BacktestPanel({
             ) : (
               <>
                 <p className="mono mt-2 text-label text-fg-3">
-                  同一組基準參數下比較 {testParam} 的不同取值（數字皆由實際 {intervalSel} K 線算出）。
+                  同一組基準參數下比較 {testParam} 的不同取值（數字皆由實際 {intervalSel} K 線算出）。琥珀色列＝這組的最佳值，並以左側色條標示。
                 </p>
                 <div className="scroll-area scroll-compact mt-2 max-h-[320px] overflow-auto" data-scroll-area="backtest-params">
                   <table className="w-full border-collapse text-label">
                     <thead className="sticky top-0 bg-ink-900">
                       <tr className="border-b border-line text-left text-label text-fg-3">
-                        <th className="py-1 pr-3 font-medium">{testParam}</th>
-                        <th className="py-1 pr-3 font-medium">全部參數</th>
-                        <th className="py-1 pr-3 font-medium">總報酬</th>
-                        <th className="py-1 pr-3 font-medium">年化</th>
-                        <th className="py-1 pr-3 font-medium">夏普</th>
-                        <th className="py-1 pr-3 font-medium">最大回撤</th>
-                        <th className="py-1 pr-3 font-medium">勝率</th>
-                        <th className="py-1 font-medium">交易筆數</th>
+                        <th className="py-1 pr-3 text-right font-medium">{testParam}</th>
+                        <th className="py-1 px-3 text-left font-medium">全部參數</th>
+                        <th className="py-1 px-3 text-right font-medium">總報酬</th>
+                        <th className="py-1 px-3 text-right font-medium">年化</th>
+                        <th className="py-1 px-3 text-right font-medium">夏普</th>
+                        <th className="py-1 px-3 text-right font-medium">最大回撤</th>
+                        <th className="py-1 px-3 text-right font-medium">勝率</th>
+                        <th className="py-1 pl-3 text-right font-medium">交易筆數</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1105,36 +1105,38 @@ export function BacktestPanel({
                             key={index}
                             className={
                               "border-b border-line last:border-b-0" +
-                              (isBest ? " bg-accent-soft" : "")
+                              (isBest ? " border-l-2 border-l-accent bg-accent-soft" : " border-l-2 border-l-transparent")
                             }
                           >
-                            <td className="mono tnum py-1 pr-3 text-fg">
+                            <td className="mono tnum whitespace-nowrap py-1 pr-3 text-right text-fg">
                               {item.params[testParam] !== undefined
-                                ? num(item.params[testParam], digitsOf(item.params[testParam]))
+                                ? num(
+                                    item.params[testParam],
+                                    Number.isInteger(item.params[testParam])
+                                      ? 0
+                                      : digitsOf(item.params[testParam]),
+                                  )
                                 : MISSING}
                             </td>
-                            <td className="mono py-1 pr-3 text-label text-fg-3">
+                            <td className="mono whitespace-nowrap py-1 px-3 text-left text-label text-fg-3">
                               {paramText || MISSING}
                             </td>
-                            <td className={"mono tnum py-1 pr-3 " + pctTone(item.totalReturn)}>
+                            <td className={"mono tnum whitespace-nowrap py-1 px-3 text-right " + pctTone(item.totalReturn)}>
                               {pct(item.totalReturn)}
-                              {isBest ? (
-                                <span className="ml-1 text-label font-bold text-accent">最佳</span>
-                              ) : null}
                             </td>
-                            <td className={"mono tnum py-1 pr-3 " + pctTone(item.cagr)}>
+                            <td className={"mono tnum whitespace-nowrap py-1 px-3 text-right " + pctTone(item.cagr)}>
                               {pct(item.cagr)}
                             </td>
-                            <td className="mono tnum py-1 pr-3 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 px-3 text-right text-fg-2">
                               {item.sharpe === null ? MISSING : num(item.sharpe, 2)}
                             </td>
-                            <td className={"mono tnum py-1 pr-3 " + pctTone(item.maxDrawdown)}>
+                            <td className={"mono tnum whitespace-nowrap py-1 px-3 text-right " + pctTone(item.maxDrawdown)}>
                               {pct(item.maxDrawdown)}
                             </td>
-                            <td className="mono tnum py-1 pr-3 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 px-3 text-right text-fg-2">
                               {item.winRate === null ? MISSING : pct(item.winRate)}
                             </td>
-                            <td className="mono tnum py-1 text-fg-2">
+                            <td className="mono tnum whitespace-nowrap py-1 pl-3 text-right text-fg-2">
                               {item.tradeCount === null
                                 ? MISSING
                                 : num(item.tradeCount, 0) + " 筆"}

@@ -26,6 +26,8 @@ export interface PriceLineView {
   title: string;
   /** 產生這條線的策略（null＝共用標註） */
   strategyId: string | null;
+  /** 價格軸是否顯示標籤（教學示範會關掉間距太近的那幾條） */
+  axisLabel: boolean;
 }
 
 /** 圖上的一條回歸通道邊線 */
@@ -130,6 +132,7 @@ export function buildOverlayView(
         color,
         title: labelOf(level.label, kind || "水平線"),
         strategyId: level.strategyId,
+        axisLabel: level.axisLabel !== false,
       });
     }
     annotations.push({
@@ -212,6 +215,7 @@ export function buildOverlayView(
         color,
         title: label,
         strategyId: strategy,
+        axisLabel: true,
       });
       annotations.push({
         id,
@@ -299,6 +303,21 @@ export function buildOverlayView(
       color,
     });
   });
+
+  // 價格軸標籤防撞：兩條價位線太近時只留一條的軸標籤（線仍然都畫），
+  // 避免現價或相鄰價位把彼此的字蓋掉。門檻用價格的 0.3%。
+  const labeledPrices: number[] = [];
+  [...priceLines]
+    .sort((a, b) => b.price - a.price)
+    .forEach((line) => {
+      if (!line.axisLabel) return;
+      const minGap = Math.abs(line.price) * 0.003;
+      if (labeledPrices.some((value) => Math.abs(value - line.price) < minGap)) {
+        line.axisLabel = false;
+        return;
+      }
+      labeledPrices.push(line.price);
+    });
 
   return { priceLines, trendlines, markers, annotations };
 }
