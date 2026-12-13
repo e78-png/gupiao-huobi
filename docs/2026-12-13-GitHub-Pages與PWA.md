@@ -165,14 +165,15 @@ iOS Safari 分享 →「加入主畫面」即可以 standalone 模式開啟。
 | 項目 | 實測結果 |
 |---|---|
 | Pages 網址 HTTP 狀態 | 200 |
-| workflow 排程 | `*/15 * * * *`（每 15 分鐘）＋ push ＋ 手動觸發 |
-| 最近一次成功執行 | workflow「資料快照與 GitHub Pages 發佈」，run `49050400836`，conclusion `success` |
-| Pages 版資料時間 | `2026-12-13 09:23`（UTC 01:23:43） |
-| Pages 版筆數 | 報價 14（台股 10／美股 4／加密 0）、新聞 225（台 175／美 50）、情緒 120、事件 0、標的 14 |
+| workflow 排程 | `7,22,37,52 * * * *`（每 15 分鐘）＋ push ＋ 手動觸發 |
+| 最近一次成功執行 | run `49065051935`（`workflow_dispatch`，由本機排程器觸發），conclusion `success` |
+| 成功執行總數 | 12 筆（push 與手動觸發皆成功；`event: schedule` 目前 0 筆，原因見 2.1） |
+| Pages 版資料時間 | `2026-12-13 12:12`（UTC 04:12:59） |
+| Pages 版筆數 | 報價 14（台股 10／美股 4／加密 0）、新聞 229（台 179／美 50）、情緒 120、事件 0、標的 14 |
 | 來源狀態（Actions 環境） | twse_realtime／twse_daily／binance_quote／yfinance／news_rss（9 來源）／stocktwits＝可用；**binance＝抓不到（HTTPStatusError）**；**gdelt＝抓不到（HTTP 429 速率限制）** |
 | PWA | `manifest.webmanifest` 200、`sw.js` 200、四個圖示 200；service worker `activated`，scope `https://e78-png.github.io/gupiao-huobi/` |
 | iOS 加入主畫面 | `apple-touch-icon` 200、`apple-mobile-web-app-capable=yes` |
-| 版本檢查 | 頁尾顯示「版本 v0.1.0　已是最新版本（v0.1.0）　重新檢查」；按「重新檢查」會實際向 `api.github.com/.../releases/latest` 發一次請求 |
+| 版本檢查 | 頁尾顯示「版本 v0.1.0　已是最新版本（v0.1.0）　重新檢查」；按「重新檢查」會實際向 `api.github.com/.../releases/latest` 發一次請求（實測有攔到該請求） |
 | 前端 console | 0 errors、0 warnings |
 | 水平溢出 | 0（1440 寬視窗） |
 
