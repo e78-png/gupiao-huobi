@@ -45,6 +45,10 @@ from .strategies import DISCLAIMER, STRATEGIES, catalog
 # Actions 排程頻率（分鐘）；介面上會一併顯示，避免被誤認為逐筆即時。
 UPDATE_INTERVAL_MINUTES = 15
 
+# 自動續跑（workflow_run 自我鏈式觸發）的鏈長上限：
+# 避免無限迴圈與過度消耗 Actions 分鐘；到達上限後排程會停下，需要重新啟動。
+MAX_CHAIN = 720
+
 MARKET_LABEL = {"twse": "台股（上市）", "us": "美股（非即時）", "crypto": "加密貨幣"}
 
 
@@ -137,7 +141,7 @@ async def _fetch_crypto(client, cfg: dict, limit: int) -> tuple[list[dict], dict
             out.append({"symbol": symbol, "bars": bars})
     if not out:
         return [], _fail("；".join(errors) or "Binance 沒有回傳資料")
-    return out, _ok(f"{len(out)} 檔日線")
+    return out, _ok(f"{binance.rest_host()}：{len(out)} 檔日線")
 
 
 def _tutorial_payload(
@@ -273,7 +277,9 @@ async def run(args: argparse.Namespace) -> int:
             crypto_quotes = await binance.fetch_24hr(
                 client, [row["symbol"] for row in crypto_rows]
             )
-            sources["binance_quote"] = _ok(f"{len(crypto_quotes)} 檔 24hr 報價")
+            sources["binance_quote"] = _ok(
+                f"{binance.rest_host()}：{len(crypto_quotes)} 檔 24hr 報價"
+            )
         except Exception as exc:  # noqa: BLE001
             sources["binance_quote"] = _fail(f"{type(exc).__name__}: {exc}")
 
@@ -446,12 +452,31 @@ async def run(args: argparse.Namespace) -> int:
         "crypto": _watchlist("crypto", cfg.get("crypto", [])[: args.crypto]),
     }
 
+    # 排程觸發方式：GitHub Actions 以 workflow_run 自我鏈式觸發下一次更新。
+    # 觸發時把鏈編號與觸發時間一起帶進來，寫在 meta.json 讓下一次排程讀得到。
+    dispatched_at = args.dispatched_at or 0
+    scheduler = {
+        "mode": "auto-chain" if args.chain > 0 else "manual",
+        "chain": args.chain,
+        "max_chain": MAX_CHAIN,
+        "interval_minutes": args.interval_minutes,
+        "dispatched_at": dispatched_at or None,
+        "next_due_at": (
+            dispatched_at + args.interval_minutes * 60_000 if dispatched_at else None
+        ),
+        "note": (
+            "排程由 GitHub Actions 的 workflow_run 自我鏈式觸發；"
+            "間隔與鏈長上限都記在這裡，到上限會自動停下。"
+        ),
+    }
+
     meta = {
         "generated_at": int(time.time() * 1000),
         "started_at": started,
         "duration_ms": int(time.time() * 1000) - started,
         "mode": "scheduled-snapshot",
-        "update_interval_minutes": UPDATE_INTERVAL_MINUTES,
+        "update_interval_minutes": args.interval_minutes,
+        "scheduler": scheduler,
         "note": (
             "本頁資料由 GitHub Actions 排程抓取後產生靜態 JSON，"
             "不是逐筆即時；顯示的資料時間即該次抓取時間。"
@@ -460,7 +485,12 @@ async def run(args: argparse.Namespace) -> int:
         "markets": {
             "twse": _market("twse", sources.get("twse_realtime", _fail("")), "盤中 3–5 秒延遲；快照為排程抓取時的官方值。"),
             "us": _market("us", sources.get("yfinance", _fail("")), "每日收盤資料，非即時；每筆報價附資料時間。"),
-            "crypto": _market("crypto", sources.get("binance", _fail("")), "Binance 公開端點；快照為排程抓取時的值。"),
+            "crypto": _market(
+                "crypto",
+                sources.get("binance", _fail("")),
+                "Binance 公開市場資料端點（data-api.binance.vision，備援 api.binance.com）；"
+                "快照為排程抓取時的值。",
+            ),
         },
         "sources": sources,
         "counts": {
@@ -540,6 +570,14 @@ def main() -> int:
     parser.add_argument("--us", type=int, default=4, help="美股標的數")
     parser.add_argument("--crypto", type=int, default=4, help="加密標的數")
     parser.add_argument("--months", type=int, default=6, help="日線回溯月數")
+    parser.add_argument("--chain", type=int, default=0, help="自動續跑鏈編號（0＝手動／push 觸發）")
+    parser.add_argument("--dispatched-at", type=int, default=0, help="本次觸發時間（epoch 毫秒）")
+    parser.add_argument(
+        "--interval-minutes",
+        type=int,
+        default=UPDATE_INTERVAL_MINUTES,
+        help="排程間隔（分鐘）",
+    )
     args = parser.parse_args()
     return asyncio.run(run(args))
 

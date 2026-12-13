@@ -1,4 +1,9 @@
-"""加密貨幣資料源：Binance REST（K 線與 24hr 快照）＋ WebSocket（真即時 tick）。"""
+"""加密貨幣資料源：Binance 公開端點（K 線與 24hr 快照）＋ WebSocket（真即時 tick）。
+
+端點策略：`api.binance.com` 對部分地區／雲端 IP 回 HTTP 451（restricted location），
+GitHub Actions 的 runner 正好落在該區；因此優先使用 Binance 官方的公開市場資料端點
+`data-api.binance.vision`，並保留 `api.binance.com` 為後備。兩者提供相同的 /api/v3 行情端點。
+"""
 from __future__ import annotations
 
 import asyncio
@@ -9,12 +14,15 @@ from typing import Awaitable, Callable
 
 import httpx
 
-from ..config import BINANCE_REST, BINANCE_WS
+from ..config import BINANCE_REST, BINANCE_REST_CANDIDATES, BINANCE_WS
 
 log = logging.getLogger("market.binance")
 
 # 回呼是 async：寫 SQLite ＋ 廣播 SSE 都在 event loop 上做
 QuoteCallback = Callable[[dict], Awaitable[None]]
+
+# 最近一次成功使用的公開端點 host；介面要標示資料實際來自哪個端點。
+_last_host: str | None = None
 
 
 def _f(value) -> float | None:
@@ -24,34 +32,54 @@ def _f(value) -> float | None:
         return None
 
 
+def _host(base: str) -> str:
+    """把 base URL 轉成顯示用的 host（例如 data-api.binance.vision）。"""
+    return base.split("//", 1)[-1].strip("/")
+
+
+def rest_host() -> str:
+    """最近一次成功使用的 Binance 公開端點 host。"""
+    return _last_host or _host(BINANCE_REST_CANDIDATES[0])
+
+
 async def fetch_24hr(client: httpx.AsyncClient, symbols: list[str]) -> list[dict]:
+    """抓 24hr 報價；依序嘗試各公開端點，來源欄位記錄實際使用的 host。"""
+    global _last_host
     if not symbols:
         return []
     raw = json.dumps(symbols, separators=(",", ":"))
-    resp = await client.get(f"{BINANCE_REST}/api/v3/ticker/24hr", params={"symbols": raw})
-    if resp.status_code != 200:
+    for base in BINANCE_REST_CANDIDATES:
+        try:
+            resp = await client.get(f"{base}/api/v3/ticker/24hr", params={"symbols": raw})
+        except Exception:
+            continue
+        if resp.status_code == 200:
+            payload = resp.json()
+            if not isinstance(payload, list):
+                payload = [payload]
+            _last_host = _host(base)
+            return [_to_quote(item, _last_host) for item in payload]
         # 批次端點被拒時，逐檔抓取（次數少、節流）
         out: list[dict] = []
         for symbol in symbols:
             try:
                 single = await client.get(
-                    f"{BINANCE_REST}/api/v3/ticker/24hr", params={"symbol": symbol}
+                    f"{base}/api/v3/ticker/24hr", params={"symbol": symbol}
                 )
                 if single.status_code == 200:
                     payload = single.json()
                     if isinstance(payload, dict):
-                        out.append(_to_quote(payload))
+                        out.append(_to_quote(payload, _host(base)))
             except Exception:
                 continue
             await asyncio.sleep(0.25)
-        return [q for q in out if q]
-    payload = resp.json()
-    if not isinstance(payload, list):
-        payload = [payload]
-    return [_to_quote(item) for item in payload]
+        if out:
+            _last_host = _host(base)
+            return out
+    return []
 
 
-def _to_quote(item: dict) -> dict:
+def _to_quote(item: dict, source: str) -> dict:
     last = _f(item.get("lastPrice"))
     prev = _f(item.get("prevClosePrice")) or _f(item.get("openPrice"))
     change = _f(item.get("priceChange"))
@@ -70,20 +98,35 @@ def _to_quote(item: dict) -> dict:
         "volume": _f(item.get("volume")),
         "turnover": _f(item.get("quoteVolume")),
         "ts": int(item.get("closeTime") or 0) or None,
-        "source": "binance.rest",
+        "source": source,
     }
 
 
 async def fetch_klines(
     client: httpx.AsyncClient, symbol: str, interval: str, limit: int = 300
 ) -> list[dict]:
-    resp = await client.get(
-        f"{BINANCE_REST}/api/v3/klines",
-        params={"symbol": symbol, "interval": interval, "limit": limit},
-    )
-    resp.raise_for_status()
+    """抓日線；依序嘗試各公開端點。全部失敗時丟出例外，不回傳假資料。"""
+    global _last_host
+    payload = None
+    for base in BINANCE_REST_CANDIDATES:
+        try:
+            resp = await client.get(
+                f"{base}/api/v3/klines",
+                params={"symbol": symbol, "interval": interval, "limit": limit},
+            )
+        except Exception:
+            continue
+        if resp.status_code == 200:
+            _last_host = _host(base)
+            payload = resp.json()
+            break
+    if payload is None:
+        raise RuntimeError(
+            "Binance 公開端點都沒有回傳 K 線："
+            + "、".join(_host(base) for base in BINANCE_REST_CANDIDATES)
+        )
     bars = []
-    for row in resp.json():
+    for row in payload:
         bars.append(
             {
                 "ts": int(row[0]),

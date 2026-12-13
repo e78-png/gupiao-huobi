@@ -15,7 +15,15 @@ TWSE_REALTIME_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
 TWSE_DAILY_URL = "https://www.twse.com.tw/exchangeReport/STOCK_DAY"
 TWSE_DAY_ALL_URL = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
 
-BINANCE_REST = "https://api.binance.com"
+# Binance 公開市場資料端點（依序嘗試）。
+# api.binance.com 對部分地區／雲端 IP 回 HTTP 451（restricted location），
+# GitHub Actions 的 runner 正好落在該區；data-api.binance.vision 是 Binance 官方的
+# 公開市場資料端點，提供相同的 /api/v3 行情端點且不需要金鑰。
+BINANCE_REST_CANDIDATES = (
+    "https://data-api.binance.vision",
+    "https://api.binance.com",
+)
+BINANCE_REST = BINANCE_REST_CANDIDATES[0]
 BINANCE_WS = "wss://stream.binance.com/stream"
 
 USER_AGENT = (

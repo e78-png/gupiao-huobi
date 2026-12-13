@@ -1,0 +1,104 @@
+name: Pages 排程自續
+
+# GitHub 內建 cron 在本倉庫尚未被排程器派發（實測 5 小時 0 筆 event: schedule），
+# 因此改用 workflow_run 自我鏈式觸發：每次 Pages 部署完成後，這個 workflow 讀取
+# 已部署的 data/meta.json 的 scheduler 區塊，等到「上次觸發時間 + 間隔」到點，
+# 再觸發下一次部署。整條鏈不依賴本機、不依賴任何憑證。
+#
+# 防呆：
+#   - 間隔與鏈長上限都寫在 meta.json（由後端產生，不在這裡寫死數值）。
+#   - 到達鏈長上限就停下，不會無限迴圈。
+#   - concurrency 只保留一個排程器在跑。
+
+on:
+  workflow_run:
+    workflows: ["資料快照與 GitHub Pages 發佈"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: pages-scheduler
+  cancel-in-progress: true
+
+jobs:
+  chain:
+    name: 安排下一次更新
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 讀取已部署的排程狀態
+        id: state
+        run: |
+          set -euo pipefail
+          curl -sS -m 30 -H 'Cache-Control: no-cache' \
+            "https://e78-png.github.io/gupiao-huobi/data/meta.json?ts=$(date +%s)" -o /tmp/meta.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open('/tmp/meta.json'))
+          s = d.get('scheduler') or {}
+          print('chain=%d' % int(s.get('chain') or 0))
+          print('max_chain=%d' % int(s.get('max_chain') or 720))
+          print('interval=%d' % int(s.get('interval_minutes') or 15))
+          print('dispatched=%d' % int(s.get('dispatched_at') or 0))
+          print('generated=%d' % int(d.get('generated_at') or 0))
+          PY
+
+      - name: 檢查鏈長上限
+        id: cap
+        env:
+          CHAIN: ${{ steps.state.outputs.chain }}
+          MAX: ${{ steps.state.outputs.max_chain }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          echo "上一輪部署結果：$RUN_CONCLUSION"
+          if [ "$CHAIN" -ge "$MAX" ]; then
+            echo "reach=true" >> "$GITHUB_OUTPUT"
+            echo "已達自動續跑上限（chain=$CHAIN / max=$MAX），停止續跑。"
+            echo "要重新啟動：手動觸發 pages.yml（chain 會從 0 重新計算）。"
+          else
+            echo "reach=false" >> "$GITHUB_OUTPUT"
+            echo "目前 chain=$CHAIN / max=$MAX，間隔 ${{ steps.state.outputs.interval }} 分鐘。"
+          fi
+
+      - name: 等到下次更新時間
+        if: steps.cap.outputs.reach != 'true'
+        id: wait
+        env:
+          DISPATCHED: ${{ steps.state.outputs.dispatched }}
+          INTERVAL: ${{ steps.state.outputs.interval }}
+        run: |
+          set -euo pipefail
+          NOW=$(date +%s000)
+          if [ "$DISPATCHED" -gt 0 ]; then
+            DUE=$(( DISPATCHED + INTERVAL * 60000 ))
+          else
+            DUE=$NOW
+          fi
+          SLEEP=$(( DUE - NOW ))
+          if [ "$SLEEP" -lt 0 ]; then SLEEP=0; fi
+          MAXSLEEP=$(( (INTERVAL + 5) * 60000 ))
+          if [ "$SLEEP" -gt "$MAXSLEEP" ]; then SLEEP=$MAXSLEEP; fi
+          echo "距下次更新還有 $(( SLEEP / 1000 )) 秒（目標間隔 ${INTERVAL} 分鐘）。"
+          sleep $(( SLEEP / 1000 ))
+          echo "due=$DUE" >> "$GITHUB_OUTPUT"
+
+      - name: 觸發下一次部署
+        if: steps.cap.outputs.reach != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ steps.state.outputs.chain }}
+          DUE: ${{ steps.wait.outputs.due }}
+        run: |
+          set -euo pipefail
+          NEXT=$(( CHAIN + 1 ))
+          python3 - <<PY
+          import json
+          body = {"ref": "main", "inputs": {"chain": str($NEXT), "dispatched_at": "$DUE"}}
+          json.dump(body, open('/tmp/dispatch.json', 'w'))
+          PY
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/pages.yml/dispatches" --input /tmp/dispatch.json
+          echo "已觸發下一次部署：chain=$NEXT dispatched_at=$DUE"

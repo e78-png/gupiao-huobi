@@ -6,6 +6,15 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      chain:
+        description: "自動續跑鏈編號（0＝手動或 push 觸發）"
+        type: number
+        default: 0
+      dispatched_at:
+        description: "本次觸發時間（epoch 毫秒）"
+        type: string
+        default: "0"
   push:
     branches:
       - main
@@ -40,6 +49,9 @@ jobs:
 
       - name: 抓取公開來源並寫成快照 JSON
         working-directory: backend
+        env:
+          CHAIN: ${{ inputs.chain || 0 }}
+          DISPATCHED_AT: ${{ inputs.dispatched_at || '0' }}
         run: >
           python -m app.snapshot
           --out ../site/data
@@ -47,6 +59,8 @@ jobs:
           --us 4
           --crypto 4
           --months 6
+          --chain "$CHAIN"
+          --dispatched-at "$DISPATCHED_AT"
 
       - name: 上傳快照
         uses: actions/upload-artifact@v4
