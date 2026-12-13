@@ -40,6 +40,9 @@ site/
 frontend/public/data/
 frontend/dist-pages*/
 
+# 本機排程觸發 Pages 部署的日誌。
+.local/
+
 # 內部調查文件（2026-12-11 開源方案調查與架構建議）含本機環境路徑，不隨公開倉庫散布；
 # 本機檔案保留，只是不進版控。
 docs/2026-12-11-*.md
