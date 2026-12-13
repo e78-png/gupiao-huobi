@@ -60,6 +60,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 需要完整 tag 才能判斷目前版本號，所以要抓完整歷史。
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -75,13 +78,20 @@ jobs:
           name: pages-data
           path: frontend/public/data
 
+      - name: 取得版本號（取目前 HEAD 可到達的最近 tag）
+        id: ver
+        run: |
+          TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.1.0")
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "本次建置版本：$TAG"
+
       - name: 建置靜態前端（Pages 版）
         working-directory: frontend
         env:
           VITE_STATIC_DATA: "1"
           VITE_BASE: "./"
           VITE_DATA_BASE: "./data"
-          VITE_APP_VERSION: "v0.1.0"
+          VITE_APP_VERSION: ${{ steps.ver.outputs.tag }}
         run: npm run build -- --outDir dist
 
       - uses: actions/configure-pages@v5

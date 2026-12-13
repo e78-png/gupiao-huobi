@@ -239,10 +239,11 @@ export function App() {
     };
   }, []);
 
-  /* 版本更新檢查：有新版／已是最新／查詢失敗三種狀態分開處理 */
-  useEffect(() => {
-    const controller = new AbortController();
-    checkLatestRelease(controller.signal)
+  /* 版本更新檢查：有新版／已是最新／查詢失敗三種狀態分開處理。
+     載入時自動檢查一次，另外提供「重新檢查」按鈕讓使用者隨時再查。 */
+  const runVersionCheck = useCallback(() => {
+    setVersion({ state: "checking", latest: null, url: null, publishedAt: null, message: null });
+    checkLatestRelease()
       .then((result) => setVersion(result))
       .catch(() =>
         setVersion({
@@ -253,8 +254,11 @@ export function App() {
           message: "查詢 GitHub Releases 失敗",
         }),
       );
-    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    runVersionCheck();
+  }, [runVersionCheck]);
 
   /* SSE：報價即時更新，新聞／情緒／事件用事件觸發重抓 */
   useEffect(() => {
@@ -837,6 +841,13 @@ export function App() {
           ) : (
             "版本檢查失敗：" + (version.message ?? "查不到 GitHub Releases")
           )}
+          <button
+            type="button"
+            onClick={runVersionCheck}
+            className="t-fast ml-2 underline decoration-dotted underline-offset-2 hover:text-accent"
+          >
+            重新檢查
+          </button>
         </p>
       </footer>
 
