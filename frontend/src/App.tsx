@@ -109,7 +109,7 @@ function Panel({
       )}
     >
       <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
-        <h2 className="text-label font-bold tracking-wide text-fg-3">{title}</h2>
+        <h2 className="text-label font-bold text-fg-3">{title}</h2>
         <button
           type="button"
           onClick={() => onToggle(panelKey)}
@@ -908,6 +908,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [moveSymbol, moveInterval, togglePanel]);
 
+  /* 主題與動效同時掛到 <html>：頁面層級的捲動條、背景與 focus 外框才會跟著換色 */
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = settings.layout.theme;
+    root.dataset.motion = motionEnabled ? "on" : "off";
+  }, [settings.layout.theme, motionEnabled]);
+
   return (
     <div
       className={cn("min-h-screen", tutorialStrategyId && "lg:pr-[420px]")}
@@ -959,7 +966,7 @@ export function App() {
 
       <TabBar value={tab} onChange={setTab} />
 
-      <main className="mx-auto w-full max-w-[1600px] px-3 pb-24 pt-4 sm:px-6 md:pb-10">
+      <main className="grid-field mx-auto w-full max-w-[1600px] px-3 pb-24 pt-4 sm:px-6 md:pb-10">
         {fatal ? (
           <Card className="mb-4">
             <CardHeader>
@@ -995,7 +1002,10 @@ export function App() {
                     counts={marketCounts}
                   />
                 </div>
-                <div className="max-h-[calc(100vh-330px)] overflow-y-auto">
+                <div
+                  className="scroll-area max-h-[calc(100vh-330px)] overflow-y-auto"
+                  data-scroll-area="watchlist"
+                >
                   <Watchlist
                     items={items}
                     selected={currentSymbol}
@@ -1110,6 +1120,7 @@ export function App() {
               <Panel
                 title="走勢圖"
                 panelKey="chart"
+                className="tick-frame"
                 open={panels.chart !== false}
                 onToggle={togglePanel}
               >
@@ -1340,7 +1351,7 @@ export function App() {
               {/* 手機：報價明細放到圖表下方，首屏留給圖表 */}
               <div className="xl:hidden">
                 <div className="rounded-panel border border-line bg-ink-900 px-4 py-3">
-                  <p className="mb-1 text-label font-bold tracking-wide text-fg-3">報價明細</p>
+                  <p className="mb-1 text-label font-bold text-fg-3">報價明細</p>
                   <QuoteDetail
                     quote={quote}
                     symbol={currentSymbol}
@@ -1360,7 +1371,10 @@ export function App() {
                 open={panels.analysis !== false}
                 onToggle={togglePanel}
               >
-                <div className="max-h-[72vh] overflow-y-auto xl:max-h-none xl:overflow-visible">
+                <div
+                  className="scroll-area max-h-[72vh] overflow-y-auto xl:max-h-none xl:overflow-visible"
+                  data-scroll-area="analysis"
+                >
                   <AnalysisPanel
                     symbol={currentSymbol}
                     interval={intervals[market]}
@@ -1623,7 +1637,7 @@ export function App() {
                 關閉
               </button>
             </header>
-            <div className="overflow-y-auto">
+            <div className="scroll-area overflow-y-auto" data-scroll-area="symbol-sheet">
               <Watchlist
                 items={items}
                 selected={currentSymbol}

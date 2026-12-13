@@ -101,7 +101,10 @@ export function Watchlist({
 
       {/* 分組頁籤 */}
       {visibleGroups.length > 1 ? (
-        <div className="flex gap-1 overflow-x-auto border-b border-line px-3 py-1.5">
+        <div
+          className="scroll-compact flex gap-1 overflow-x-auto border-b border-line px-3 py-1.5"
+          data-scroll-area="watchlist-groups"
+        >
           {visibleGroups.map((item) => (
             <button
               key={item.id || "all"}

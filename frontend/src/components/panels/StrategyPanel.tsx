@@ -265,7 +265,7 @@ export function StrategyPanel({
             aria-expanded={!collapsed}
             className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
           >
-            {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
+            {collapsed ? <ChevronRightIcon aria-hidden className="size-3" /> : <ChevronDownIcon aria-hidden className="size-3" />}
             {collapsed ? "展開" : "收合"}
           </button>
         </div>
@@ -433,7 +433,7 @@ export function StrategyPanel({
                             aria-expanded={isOpen}
                             className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
                           >
-                            {isOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+                            {isOpen ? <ChevronDownIcon aria-hidden className="size-3" /> : <ChevronRightIcon aria-hidden className="size-3" />}
                             {isOpen ? "收合" : "詳細"}
                           </button>
                         </div>

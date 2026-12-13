@@ -674,7 +674,7 @@ export function BacktestPanel({
           aria-expanded={!collapsed}
           className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
         >
-          {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
+          {collapsed ? <ChevronRightIcon aria-hidden className="size-3" /> : <ChevronDownIcon aria-hidden className="size-3" />}
           {collapsed ? "展開" : "收合"}
         </button>
       </CardHeader>
@@ -968,7 +968,7 @@ export function BacktestPanel({
                 {trades.length === 0 ? (
                   <p className="mt-2 text-label text-fg-3">{MISSING}</p>
                 ) : (
-                  <div className="mt-2 max-h-[320px] overflow-auto">
+                  <div className="scroll-area scroll-compact mt-2 max-h-[320px] overflow-auto" data-scroll-area="backtest-trades">
                     <table className="w-full border-collapse text-label">
                       <thead className="sticky top-0 bg-ink-900">
                         <tr className="border-b border-line text-left text-label text-fg-3">
@@ -1080,7 +1080,7 @@ export function BacktestPanel({
                 <p className="mono mt-2 text-label text-fg-3">
                   同一組基準參數下比較 {testParam} 的不同取值（數字皆由實際 {intervalSel} K 線算出）。
                 </p>
-                <div className="mt-2 max-h-[320px] overflow-auto">
+                <div className="scroll-area scroll-compact mt-2 max-h-[320px] overflow-auto" data-scroll-area="backtest-params">
                   <table className="w-full border-collapse text-label">
                     <thead className="sticky top-0 bg-ink-900">
                       <tr className="border-b border-line text-left text-label text-fg-3">

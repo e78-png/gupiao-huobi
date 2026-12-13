@@ -118,7 +118,7 @@ export function IndicatorDetailTable({
           aria-expanded={!collapsed}
           className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-fg-2"
         >
-          {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
+          {collapsed ? <ChevronRightIcon aria-hidden className="size-3" /> : <ChevronDownIcon aria-hidden className="size-3" />}
           {collapsed ? "展開" : "收合"}
         </button>
       </CardHeader>
@@ -156,7 +156,7 @@ export function IndicatorDetailTable({
                         ))}
                       </p>
 
-                      <div className="mt-2 max-h-[280px] overflow-auto">
+                      <div className="scroll-area scroll-compact mt-2 max-h-[280px] overflow-auto" data-scroll-area="indicator-table">
                         <table className="w-full border-collapse text-label">
                           <thead className="sticky top-0 bg-ink-900">
                             <tr className="border-b border-line text-left text-label text-fg-3">

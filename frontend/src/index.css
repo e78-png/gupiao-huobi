@@ -43,6 +43,17 @@
 
   /* 單一 easing */
   --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 背景格線（儀表的量測網格）：中性色、極低對比 */
+  --color-grid: rgba(238, 240, 245, 0.045);
+
+  /* 自訂捲動條：12px 命中區，滑塊本體 4px（hover 6px） */
+  --sb-size: 12px;
+  --sb-thumb: rgba(238, 240, 245, 0.18);
+  --sb-thumb-hover: rgba(238, 240, 245, 0.34);
+  --sb-thumb-active: rgba(217, 164, 65, 0.6);
+  --sb-track-line: rgba(238, 240, 245, 0.1);
+  --sb-tick: rgba(238, 240, 245, 0.12);
 }
 
 /* 主題：高對比深色／淺色（覆寫 Tailwind v4 的色彩 token，元件不需要改） */
@@ -56,6 +67,12 @@
   --color-fg-3: #9aa3b5;
   --color-line: rgba(238, 240, 245, 0.14);
   --color-line-strong: rgba(238, 240, 245, 0.26);
+  --color-grid: rgba(238, 240, 245, 0.07);
+  --sb-thumb: rgba(238, 240, 245, 0.3);
+  --sb-thumb-hover: rgba(238, 240, 245, 0.48);
+  --sb-thumb-active: rgba(217, 164, 65, 0.75);
+  --sb-track-line: rgba(238, 240, 245, 0.1);
+  --sb-tick: rgba(238, 240, 245, 0.14);
 }
 
 [data-theme="light"] {
@@ -72,6 +89,12 @@
   --color-down: #17805a;
   --color-line: rgba(16, 20, 28, 0.12);
   --color-line-strong: rgba(16, 20, 28, 0.22);
+  --color-grid: rgba(16, 20, 28, 0.05);
+  --sb-thumb: rgba(16, 20, 28, 0.24);
+  --sb-thumb-hover: rgba(16, 20, 28, 0.4);
+  --sb-thumb-active: rgba(138, 100, 16, 0.6);
+  --sb-track-line: rgba(16, 20, 28, 0.08);
+  --sb-tick: rgba(16, 20, 28, 0.12);
 }
 
 @layer base {
@@ -111,6 +134,86 @@
 
   ::selection {
     background: var(--color-accent-soft);
+  }
+
+  /*
+   * 自訂捲動條（web 風格，全站一套）：
+   * - 細軌道：透明底 + 內側 1px 導軌線 + 每 16px 一道刻度，讓「這裡可以捲」一直看得見；
+   * - 膠囊滑塊：命中區 12px，本體 4px（hover 6px），拖曳時轉為琥珀色；
+   * - 只在有精準指標的裝置（桌機滑鼠／觸控板）套用；
+   *   觸控裝置（hover: none / pointer: coarse）完全不套用，維持原生慣性捲動。
+   * - 顏色全部走 token，深色／高對比／淺色三種主題各自一組。
+   */
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: var(--sb-size);
+      height: var(--sb-size);
+    }
+
+    ::-webkit-scrollbar-track {
+      background-color: transparent;
+    }
+
+    ::-webkit-scrollbar-track:vertical {
+      border-left: 1px solid var(--sb-track-line);
+      background-image: repeating-linear-gradient(
+        to bottom,
+        var(--sb-tick) 0 1px,
+        transparent 1px 16px
+      );
+    }
+
+    ::-webkit-scrollbar-track:horizontal {
+      border-top: 1px solid var(--sb-track-line);
+      background-image: repeating-linear-gradient(
+        to right,
+        var(--sb-tick) 0 1px,
+        transparent 1px 16px
+      );
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background-color: var(--sb-thumb);
+      background-clip: content-box;
+      border: 4px solid transparent;
+      border-radius: 999px;
+      min-height: 40px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--sb-thumb-hover);
+      border-width: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:active {
+      background-color: var(--sb-thumb-active);
+      border-width: 3px;
+    }
+
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-button {
+      display: none;
+      height: 0;
+      width: 0;
+    }
+  }
+
+  /*
+   * Firefox 沒有 ::-webkit-scrollbar，改用標準屬性；只在 Firefox 生效。
+   * 這一段千萬不能給 Chromium：一旦設了 scrollbar-width／scrollbar-color，
+   * Chromium 會改走標準捲動條渲染路徑，直接忽略上面 ::-webkit-scrollbar 的尺寸
+   * （實測：設了就變成 15px 軌道、9px 滑塊，設定的 12px／4px 全部失效）。
+   */
+  @supports (-moz-appearance: none) {
+    html,
+    .scroll-area,
+    .scroll-compact {
+      scrollbar-width: thin;
+      scrollbar-color: var(--sb-thumb) transparent;
+    }
   }
 }
 
@@ -187,6 +290,92 @@
 
   .tutorial-step {
     animation: tutorialStep 240ms var(--ease-instrument) both;
+  }
+
+  /*
+   * 全站捲動區的統一寫法：內容會捲動的容器一律加 .scroll-area（可再加 data-scroll-area 供量測）。
+   * - scrollbar-gutter: stable 讓內容由短變長時不會左右跳一下；
+   * - overscroll-behavior: contain 讓內層捲到底不會把整頁一起捲。
+   */
+  .scroll-area {
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 小元件（頁籤列、表格）用較窄的捲動條，避免吃掉列高 */
+  .scroll-compact {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .scroll-compact::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    .scroll-compact::-webkit-scrollbar-thumb {
+      border-width: 3px;
+    }
+  }
+
+  /*
+   * 背景量測網格：只鋪在工作區（main）上，面板本身是不透明的，
+   * 所以網格只出現在面板之間的縫隙，讀起來像儀表底板而不是裝飾圖案。
+   */
+  .grid-field {
+    background-image:
+      linear-gradient(to right, var(--color-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-grid) 1px, transparent 1px);
+    background-size: 32px 32px;
+    background-position: -1px -1px;
+  }
+
+  /* 頁首底緣的刻度尺：每 16px 一道 1px 刻度，儀表刻度的語彙 */
+  .ruler {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    left: 0;
+    height: 4px;
+    pointer-events: none;
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--sb-tick) 0 1px,
+      transparent 1px 16px
+    );
+    box-shadow: inset 0 1px 0 var(--color-line);
+  }
+
+  /* 主圖面板的四角記號：只有主圖有，其他地方不用 */
+  .tick-frame {
+    position: relative;
+  }
+
+  .tick-frame::before,
+  .tick-frame::after {
+    content: "";
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    pointer-events: none;
+    border-color: var(--color-line-strong);
+    border-style: solid;
+  }
+
+  .tick-frame::before {
+    top: -1px;
+    left: -1px;
+    border-width: 1px 0 0 1px;
+    border-top-left-radius: var(--radius-panel);
+  }
+
+  .tick-frame::after {
+    right: -1px;
+    bottom: -1px;
+    border-width: 0 1px 1px 0;
+    border-bottom-right-radius: var(--radius-panel);
   }
 }
 

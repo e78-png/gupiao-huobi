@@ -34,7 +34,10 @@ export function NewsPanel({ payload, error, loading, title }: Props) {
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="max-h-[520px] min-h-0 flex-1 overflow-y-auto">
+      <CardContent
+        className="scroll-area max-h-[520px] min-h-0 flex-1 overflow-y-auto"
+        data-scroll-area="news"
+      >
         {sources.length > 0 ? (
           <p className="mb-3 flex flex-wrap items-center gap-1.5 text-label text-fg-3">
             <span>來源</span>

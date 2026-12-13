@@ -44,9 +44,11 @@ export function TopBar({ conn, onOpenSettings, onOpenShortcuts }: Props) {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink-950">
+      {/* 儀表刻度尺：貼在頁首底緣，只是尺度語彙，不承載資訊 */}
+      <div aria-hidden className="ruler" />
       <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center gap-3 px-3 sm:px-6">
         <div className="flex min-w-0 items-baseline gap-3">
-          <span className="text-title font-bold tracking-wide text-accent">股鰾</span>
+          <span className="text-title font-bold text-accent">股鰾</span>
           <span className="hidden truncate text-label text-fg-3 sm:inline">
             台股 · 美股 · 加密 即時行情
           </span>

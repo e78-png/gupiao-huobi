@@ -83,7 +83,7 @@ export function StrategyTutorial({
         aria-modal="true"
         aria-label="策略教學"
         tabIndex={-1}
-        className="pointer-events-auto absolute inset-x-0 bottom-0 h-[62vh] overflow-y-auto rounded-t-panel border-t border-line-strong bg-ink-900 lg:inset-y-0 lg:right-0 lg:left-auto lg:h-full lg:w-[420px] lg:rounded-none lg:border-l lg:border-t-0"
+        className="scroll-area pointer-events-auto absolute inset-x-0 bottom-0 h-[62vh] overflow-y-auto rounded-t-panel border-t border-line-strong bg-ink-900 lg:inset-y-0 lg:right-0 lg:left-auto lg:h-full lg:w-[420px] lg:rounded-none lg:border-l lg:border-t-0"
       >
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-ink-900 px-4 py-3">
           <div className="min-w-0">
@@ -179,7 +179,7 @@ export function StrategyTutorial({
               disabled={safeIndex === 0}
               className="t-fast flex items-center gap-1 rounded-[6px] border border-line-strong px-2 py-1 text-label text-fg-2 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <ChevronLeftIcon aria-hidden />
+              <ChevronLeftIcon aria-hidden className="size-3" />
               上一步
             </button>
             <button
@@ -190,7 +190,7 @@ export function StrategyTutorial({
               className="t-fast flex items-center gap-1 rounded-[6px] border border-accent/50 bg-accent-soft px-2 py-1 text-label font-bold text-accent"
             >
               {safeIndex >= total - 1 ? "完成" : "下一步"}
-              {safeIndex >= total - 1 ? null : <ChevronRightIcon aria-hidden />}
+              {safeIndex >= total - 1 ? null : <ChevronRightIcon aria-hidden className="size-3" />}
             </button>
           </div>
         </footer>

@@ -51,7 +51,10 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="max-h-[520px] min-h-0 flex-1 overflow-y-auto">
+      <CardContent
+        className="scroll-area max-h-[520px] min-h-0 flex-1 overflow-y-auto"
+        data-scroll-area="sentiment"
+      >
         {error ? (
           <p className="py-4 text-label text-fg-3">{error}</p>
         ) : (

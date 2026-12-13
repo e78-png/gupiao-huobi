@@ -328,7 +328,7 @@ function OrderBookBlock({
   if (!book || (asks.length === 0 && bids.length === 0)) {
     return (
       <div className="mt-3">
-        <p className="text-label font-bold tracking-wide text-fg-3">五檔</p>
+        <p className="text-label font-bold text-fg-3">五檔</p>
         <p className="text-label text-fg-3">尚未提供</p>
       </div>
     );

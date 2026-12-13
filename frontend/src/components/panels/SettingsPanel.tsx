@@ -106,7 +106,7 @@ function Section({
   return (
     <section className="border-t border-line px-5 py-4">
       <div className="mb-3 flex flex-wrap items-baseline gap-2">
-        <h3 className="text-label font-bold tracking-wide text-fg-2">{title}</h3>
+        <h3 className="text-label font-bold text-fg-2">{title}</h3>
         {hint ? <span className="text-label text-fg-3">{hint}</span> : null}
       </div>
       <div className="flex flex-col gap-3">{children}</div>
@@ -498,7 +498,10 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
           </IconButton>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div
+          className="scroll-area min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          data-scroll-area="settings"
+        >
           {/* --------------------------- 自選清單 --------------------------- */}
           <Section title="自選清單" hint="分組、代號與排序">
             <div className="flex flex-col gap-1">
@@ -645,7 +648,7 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
                   label="下移"
                   disabled={!selectedSymbol}
                 >
-                  <ChevronDownIcon aria-hidden />
+                  <ChevronDownIcon aria-hidden className="size-3" />
                 </IconButton>
                 <span className="text-label text-fg-3">
                   {selectedSymbol ? "目前選取：" + selectedSymbol : "先選一個標的再排序"}
