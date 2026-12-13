@@ -14,6 +14,8 @@ const proxy = {
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Pages 版部署在 GitHub Pages 的子路徑 → 用相對 base；本機版維持根路徑。
+  base: process.env.VITE_BASE ?? "/",
   server: {
     host: "127.0.0.1",
     port: 5173,

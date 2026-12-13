@@ -21,6 +21,7 @@ const CONN_TEXT: Record<ConnState, string> = {
   connecting: "連線中",
   live: "已連線",
   offline: "後端未連線",
+  scheduled: "排程更新",
 };
 
 type Props = {
@@ -39,7 +40,13 @@ export function TopBar({ market, onMarketChange, conn, health }: Props) {
   }, []);
 
   const dotColor =
-    conn === "live" ? "bg-down" : conn === "connecting" ? "bg-accent" : "bg-up";
+    conn === "live"
+      ? "bg-down"
+      : conn === "scheduled"
+        ? "bg-accent"
+        : conn === "connecting"
+          ? "bg-accent"
+          : "bg-up";
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-ink-950">

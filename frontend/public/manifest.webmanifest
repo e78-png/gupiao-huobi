@@ -1,0 +1,50 @@
+{
+  "name": "股鰾貨幣 · 台股/美股/加密行情",
+  "short_name": "股鰾貨幣",
+  "description": "台股、美股與加密貨幣的投資行情檢視器：K 線、策略疊加、教學模式。資料由 GitHub Actions 排程抓取。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d14",
+  "theme_color": "#0b0d14",
+  "lang": "zh-Hant-TW",
+  "dir": "ltr",
+  "categories": [
+    "finance",
+    "news",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "台積電 2330",
+      "short_name": "2330",
+      "url": "./?symbol=2330"
+    },
+    {
+      "name": "比特幣 BTCUSDT",
+      "short_name": "BTC",
+      "url": "./?symbol=BTCUSDT"
+    }
+  ]
+}

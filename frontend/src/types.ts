@@ -147,7 +147,8 @@ export interface Health {
   recent_fetches?: unknown[];
 }
 
-export type ConnState = "connecting" | "live" | "offline";
+/** scheduled＝Pages 靜態版（排程更新，不是逐筆即時） */
+export type ConnState = "connecting" | "live" | "offline" | "scheduled";
 
 /* ------------------------------------------------------------------ *
  * 投資策略與圖表疊加（2026-12-13 規格）

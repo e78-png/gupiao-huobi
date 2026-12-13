@@ -5,6 +5,19 @@
 架構依據 `docs/2026-12-11-開源方案調查與架構建議.md` 的「組合 A」，
 2026-12-13 的擴充（美股／新聞／社群／事件地圖）規格見 `docs/2026-12-13-擴充實作規格.md`。
 
+## 網頁版（GitHub Pages）與 PWA
+
+不用在本機跑任何東西也能開：**https://e78-png.github.io/gupiao-huobi/**
+
+- 資料由 GitHub Actions **每 15 分鐘**抓一次公開來源寫成靜態 JSON（排程更新，**不是逐筆即時**；
+  介面頁首條一直寫著資料時間與更新頻率）。
+- 同一個網址可安裝成應用程式（PWA）：iOS Safari「加入主畫面」、Android／PC 用瀏覽器的
+  「安裝應用程式」；離線時會明確顯示「離線／資料時間」，不會拿舊行情冒充即時。
+- 介面會檢查 GitHub Releases：有新版就提示並連到下載頁；查不到版本時只說「查不到」，
+  不會假裝已是最新。
+- 本機版（本機後端 ＋ CLI ＋ MCP）功能完整保留，沒有被削弱；兩版的差異見
+  [docs/2026-12-13-GitHub-Pages與PWA.md](docs/2026-12-13-GitHub-Pages與PWA.md)。
+
 ## 快速啟動
 
 ```bat
@@ -180,6 +193,7 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
 │  │  ├─ net.py          共用 httpx client（TLS 設定見「已知限制」）
 │  │  ├─ query.py        唯讀查詢層（CLI 與 MCP 共用，錯誤帶明確 kind）
 │  │  ├─ strategies.py   策略目錄（規則、風險、公開出處、參數）
+│  │  ├─ snapshot.py     Pages 版資料快照（Actions 排程抓資料 → 靜態 JSON）
 │  │  ├─ knowledge.py    策略教學知識（說明、優缺點、難度、風險等級、看圖方式）
 │  │  ├─ engine.py       各策略的訊號判定引擎（收盤訊號、下一根開盤成交）
 │  │  ├─ tech.py         指標包裝（ta / MIT）＋ 線性回歸、n-bar pivot

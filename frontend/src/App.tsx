@@ -13,7 +13,10 @@ import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
 import { API_BASE, api } from "./lib/api";
 import { buildOverlayView } from "./lib/annotations";
+import { STATIC_MODE, loadMeta, type StaticMeta } from "./lib/static";
+import { CURRENT_VERSION, checkLatestRelease, type VersionResult } from "./lib/version";
 import { cn } from "./lib/utils";
+import { formatDateTime } from "./lib/format";
 import type {
   Bar,
   ConnState,
@@ -83,6 +86,19 @@ export function App() {
   const [events, setEvents] = useState<EventsPayload | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
+
+  /* Pages 靜態版：快照的 meta（資料時間、更新頻率、來源狀態）與離線狀態 */
+  const [staticMeta, setStaticMeta] = useState<StaticMeta | null>(null);
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== "undefined" && navigator.onLine === false,
+  );
+  const [version, setVersion] = useState<VersionResult>({
+    state: "checking",
+    latest: null,
+    url: null,
+    publishedAt: null,
+    message: null,
+  });
 
   /* 投資策略與圖表疊加 */
   const [strategies, setStrategies] = useState<Strategy[]>([]);
@@ -183,22 +199,67 @@ export function App() {
         .then((data) => {
           if (!alive) return;
           setHealth(data);
-          setConn("live");
+          setConn(STATIC_MODE ? "scheduled" : "live");
         })
         .catch(() => {
           if (alive) setConn("offline");
         });
     };
     void load();
-    const timer = setInterval(load, 15000);
+    const timer = setInterval(load, STATIC_MODE ? 300000 : 15000);
     return () => {
       alive = false;
       clearInterval(timer);
     };
   }, []);
 
+  /* Pages 靜態版：讀快照 meta（資料時間、更新頻率、來源狀態） */
+  useEffect(() => {
+    if (!STATIC_MODE) return;
+    let alive = true;
+    loadMeta()
+      .then((meta) => {
+        if (alive) setStaticMeta(meta);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /* 離線狀態：離線時要明確說出來，不讓舊資料看起來像即時 */
+  useEffect(() => {
+    const on = () => setOffline(false);
+    const off = () => setOffline(true);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+
+  /* 版本更新檢查：有新版／已是最新／查詢失敗三種狀態分開處理 */
+  useEffect(() => {
+    const controller = new AbortController();
+    checkLatestRelease(controller.signal)
+      .then((result) => setVersion(result))
+      .catch(() =>
+        setVersion({
+          state: "failed",
+          latest: null,
+          url: null,
+          publishedAt: null,
+          message: "查詢 GitHub Releases 失敗",
+        }),
+      );
+    return () => controller.abort();
+  }, []);
+
   /* SSE：報價即時更新，新聞／情緒／事件用事件觸發重抓 */
   useEffect(() => {
+    // Pages 靜態版沒有後端長連線；資料由排程快照提供，不開 EventSource。
+    if (STATIC_MODE) return;
     let source: EventSource | null = null;
     try {
       source = new EventSource(API_BASE + "/api/stream");
@@ -528,6 +589,42 @@ export function App() {
     >
       <TopBar market={market} onMarketChange={setMarket} conn={conn} health={health} />
 
+      {STATIC_MODE ? (
+        <div className="border-b border-line bg-ink-900 px-3 py-2 sm:px-6">
+          <div className="mx-auto w-full max-w-[1600px]">
+            <p className="text-[11px] leading-relaxed text-fg-3">
+              <span className="font-bold text-accent">GitHub Pages 版</span>
+              ：資料由 GitHub Actions 排程每 {staticMeta?.update_interval_minutes ?? "—"} 分鐘抓取一次，
+              資料時間{" "}
+              {formatDateTime(staticMeta?.generated_at ?? null) === "—"
+                ? "尚未提供"
+                : formatDateTime(staticMeta?.generated_at ?? null)}
+              ；這是排程更新、不是逐筆即時，美股為每日收盤資料。
+            </p>
+            {staticMeta?.sources ? (
+              <p className="mt-1 text-[11px] text-fg-3">
+                來源狀態：{" "}
+                {Object.entries(staticMeta.sources)
+                  .map(
+                    ([name, status]) =>
+                      name +
+                      "：" +
+                      (status?.status === "available"
+                        ? "可用"
+                        : "抓不到（" + (status?.detail ?? "原因未提供") + "）"),
+                  )
+                  .join("　")}
+              </p>
+            ) : null}
+            {offline ? (
+              <p className="mt-1 text-[11px] font-bold text-up">
+                目前離線：抓不到新的快照，畫面上的資料時間就是最後一次成功抓取的時間。
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <main className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5">
         {fatal ? (
           <Card className="mb-4">
@@ -716,6 +813,31 @@ export function App() {
             {health.counts.sentiment ?? 0} · 事件 {health.counts.events ?? 0}
           </p>
         ) : null}
+
+        <p className="mono mt-1 text-[11px] text-fg-3">
+          版本 {CURRENT_VERSION}　
+          {version.state === "checking" ? (
+            "檢查版本中…"
+          ) : version.state === "up-to-date" ? (
+            "已是最新版本（" + (version.latest ?? CURRENT_VERSION) + "）"
+          ) : version.state === "outdated" ? (
+            <>
+              有新版 {version.latest ?? ""}
+              {version.url ? (
+                <a
+                  href={version.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="t-fast ml-1 text-accent hover:underline"
+                >
+                  前往下載
+                </a>
+              ) : null}
+            </>
+          ) : (
+            "版本檢查失敗：" + (version.message ?? "查不到 GitHub Releases")
+          )}
+        </p>
       </footer>
 
       {tutorialStrategyId ? (

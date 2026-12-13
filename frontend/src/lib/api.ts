@@ -14,6 +14,8 @@ import {
   normalizeStrategies,
   normalizeTutorial,
 } from "./overlays";
+import { STATIC_MODE, loadMeta, loadSymbolFile } from "./static";
+import { fetchData } from "./static-data";
 
 /** 後端 base；留空＝同源（dev 由 Vite proxy 轉發到 127.0.0.1:8000） */
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
@@ -44,7 +46,8 @@ async function getJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-export const api = {
+/** 本機版：直接打後端 API。 */
+const liveApi = {
   health: () => getJson<Health>("/api/health"),
   symbols: () => getJson<SymbolsPayload>("/api/symbols"),
   candles: (symbol: string, interval: string, limit = 300) =>
@@ -57,7 +60,9 @@ export const api = {
         limit,
     ),
   news: (market: NewsMarket, limit = 50) =>
-    getJson<NewsPayload>("/api/news?market=" + market + "&limit=" + limit),
+    getJson<NewsPayload>(
+      "/api/news?market=" + encodeURIComponent(market) + "&limit=" + limit,
+    ),
   sentiment: (symbol: string, limit = 30) =>
     getJson<SentimentPayload>(
       "/api/sentiment?symbol=" + encodeURIComponent(symbol) + "&limit=" + limit,
@@ -89,19 +94,6 @@ export const api = {
           limit,
       ),
     ),
-  tutorial: async (symbol: string, strategy: string, interval: string, limit = 400) =>
-    normalizeTutorial(
-      await getJson<unknown>(
-        "/api/tutorial?symbol=" +
-          encodeURIComponent(symbol) +
-          "&strategy=" +
-          encodeURIComponent(strategy) +
-          "&interval=" +
-          encodeURIComponent(interval) +
-          "&limit=" +
-          limit,
-      ),
-    ),
   backtest: async (symbol: string, strategy: string, interval: string, limit = 300) =>
     normalizeBacktest(
       await getJson<unknown>(
@@ -115,4 +107,137 @@ export const api = {
           limit,
       ),
     ),
+  tutorial: async (symbol: string, strategy: string, interval: string, limit = 400) =>
+    normalizeTutorial(
+      await getJson<unknown>(
+        "/api/tutorial?symbol=" +
+          encodeURIComponent(symbol) +
+          "&strategy=" +
+          encodeURIComponent(strategy) +
+          "&interval=" +
+          encodeURIComponent(interval) +
+          "&limit=" +
+          limit,
+      ),
+    ),
 };
+
+/**
+ * Pages 靜態版：讀 GitHub Actions 產出的 JSON 快照。
+ *
+ * 快照 JSON 的形狀與 /api/… 一致，所以同樣走正規化層；
+ * 抓不到就是抓不到（下 ApiError），介面顯示「尚未提供」與原因。
+ */
+const staticApi = {
+  health: async (): Promise<Health> => {
+    const meta = await loadMeta();
+    const symbols = meta.symbols ?? {};
+    const markets = (meta.markets ?? {}) as Record<string, unknown>;
+    return {
+      status: "ok",
+      markets: markets as Health["markets"],
+      counts: meta.counts as Health["counts"],
+      twse_symbols: (symbols.twse ?? []).length,
+      us_symbols: (symbols.us ?? []).length,
+      crypto_symbols: (symbols.crypto ?? []).length,
+      sse_clients: 0,
+    };
+  },
+  symbols: async (): Promise<SymbolsPayload> => {
+    const meta = await loadMeta();
+    const symbols = meta.symbols ?? {};
+    const watch = meta.watchlist ?? {};
+    const quoteOf = (market: string, code: string) => {
+      const rows = (watch[market] ?? []) as Record<string, unknown>[];
+      return rows.find((row) => row.symbol === code) ?? null;
+    };
+    const pick = (market: string) =>
+      (symbols[market] ?? []).map((item) => ({
+        code: item.code ?? item.symbol,
+        symbol: item.symbol ?? item.code,
+        name: item.name ?? item.code ?? item.symbol ?? "",
+        market: item.market ?? market,
+        quote: quoteOf(market, item.code ?? item.symbol ?? "") as never,
+      }));
+    return {
+      twse: pick("twse") as never,
+      us: pick("us") as never,
+      crypto: pick("crypto") as never,
+      intervals: (meta.intervals ?? { twse: ["1d"], us: ["1d"], crypto: ["1d"] }) as never,
+    };
+  },
+  candles: async (symbol: string, interval: string) => {
+    const file = await loadSymbolFile(symbol);
+    return {
+      symbol,
+      interval,
+      bars: (file.bars ?? []) as never,
+      indicators: (file.indicators ?? null) as never,
+      quote: (file.quote ?? null) as never,
+    };
+  },
+  news: async (market: NewsMarket, limit = 50) => {
+    const data = await fetchData("/news-" + market + ".json");
+    const items = ((data.items ?? []) as unknown[]).slice(0, limit);
+    return {
+      market,
+      count: items.length,
+      sources: (data.sources ?? []) as string[],
+      items,
+    } as unknown as NewsPayload;
+  },
+  sentiment: async (symbol: string, limit = 30) => {
+    const data = await fetchData("/sentiment.json");
+    const all = (data.items ?? []) as Record<string, unknown>[];
+    const items = all
+      .filter((row) => String(row.symbol ?? "").toUpperCase() === symbol.toUpperCase())
+      .slice(0, limit);
+    const counts = { bullish: 0, bearish: 0, neutral: 0 };
+    items.forEach((row) => {
+      const kind = row.sentiment;
+      if (kind === "bullish" || kind === "bearish" || kind === "neutral") {
+        counts[kind] += 1;
+      }
+    });
+    return {
+      symbol: symbol.toUpperCase(),
+      market: "us",
+      source: "stocktwits",
+      counts,
+      items,
+    } as unknown as SentimentPayload;
+  },
+  events: async (query = "economy", limit = 100) => {
+    const data = await fetchData("/events.json");
+    return {
+      query,
+      count: Number(data.count ?? 0),
+      countries: Number(data.countries ?? 0),
+      updated_at: Number(data.updated_at ?? 0),
+      items: ((data.items ?? []) as unknown[]).slice(0, limit),
+    } as unknown as EventsPayload;
+  },
+  strategies: async () => normalizeStrategies(await loadMeta()),
+  signals: async (symbol: string) =>
+    normalizeSignals((await loadSymbolFile(symbol)).signals),
+  overlays: async (symbol: string) =>
+    normalizeOverlays((await loadSymbolFile(symbol)).overlays),
+  backtest: async (symbol: string, strategy: string) => {
+    const file = await loadSymbolFile(symbol);
+    const payload = ((file.backtests ?? {}) as Record<string, unknown>)[strategy];
+    if (!payload) {
+      throw new ApiError("此標的尚未提供這個策略的回測快照（尚未提供）", 404);
+    }
+    return normalizeBacktest(payload);
+  },
+  tutorial: async (symbol: string, strategy: string) => {
+    const file = await loadSymbolFile(symbol);
+    const payload = ((file.tutorials ?? {}) as Record<string, unknown>)[strategy];
+    if (!payload) {
+      throw new ApiError("此標的尚未提供這個策略的教學內容（尚未提供）", 404);
+    }
+    return normalizeTutorial(payload);
+  },
+};
+
+export const api = (STATIC_MODE ? staticApi : liveApi) as typeof liveApi;
