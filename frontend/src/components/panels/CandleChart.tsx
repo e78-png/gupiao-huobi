@@ -395,6 +395,43 @@ export function CandleChart({
     };
   }, [bars]);
 
+  /*
+   * 時間軸右側留白：lightweight-charts 的刻度標籤以刻度位置為中心繪製，
+   * 最右側的標籤若超出畫布就會被裁掉（窄圖表特別明顯）。
+   * 這裡依實際 barSpacing 反推「至少需要幾個 bar 的右側空白」，
+   * 讓半個標籤寬一定落在畫布內；rightOffset 只用來留白，不改任何資料。
+   */
+  useEffect(() => {
+    const chart = chartRef.current;
+    const container = containerRef.current;
+    if (!chart || !container) return;
+
+    /** 年/月 標籤最寬約 46px（11px 等寬字），加左右內距 */
+    const LABEL_PX = 46;
+    const apply = () => {
+      const timeScale = chart.timeScale();
+      const options = timeScale.options();
+      const spacing = options.barSpacing && options.barSpacing > 0 ? options.barSpacing : 6;
+      const needed = Math.min(
+        48,
+        Math.max(3, Math.ceil((LABEL_PX / 2 + 6) / spacing)),
+      );
+      if (options.rightOffset !== needed) {
+        timeScale.applyOptions({ rightOffset: needed });
+      }
+    };
+
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(container);
+    const timeScale = chart.timeScale();
+    timeScale.subscribeVisibleLogicalRangeChange(apply);
+    return () => {
+      observer.disconnect();
+      timeScale.unsubscribeVisibleLogicalRangeChange(apply);
+    };
+  }, [bars, interval]);
+
   /* 配色／格線：theme 或 showGrid 改變時即時套用 */
   useEffect(() => {
     const chart = chartRef.current;

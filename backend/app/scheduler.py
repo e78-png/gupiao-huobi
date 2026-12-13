@@ -31,11 +31,13 @@ from .config import (
     NEWS_REFRESH_MINUTES,
     REALTIME_INTERVAL_SECONDS,
     SENTIMENT_REFRESH_MINUTES,
+    FUNDAMENTALS_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
 from .net import make_client
 from .providers import binance, crypto, gdelt
+from .providers import fundamentals as fundamentals_provider
 from .providers import gold as gold_provider
 from .providers import macro as macro_provider
 from .providers import news as news_provider
@@ -69,6 +71,7 @@ class MarketScheduler:
         self._events_lock = asyncio.Lock()
         self._gold_lock = asyncio.Lock()
         self._macro_lock = asyncio.Lock()
+        self._fundamentals_lock = asyncio.Lock()
         self._last_publish = 0.0
         # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
         self._ws_last: dict[str, float] = {}
@@ -322,6 +325,32 @@ class MarketScheduler:
             db.log_fetch("macro", True, f"{count} points")
             await broadcaster.publish("macro", {"count": count})
 
+    # ---------- 基本面（本益比／殖利率） ----------
+    async def refresh_fundamentals(self) -> None:
+        """抓台股（TWSE OpenAPI）與美股（yfinance）的基本面快照。
+
+        抓不到的市場不影響另一個；錯誤寫進 fetch_log，DB 不寫任何預設值。
+        """
+        if self._fundamentals_lock.locked():
+            return
+        async with self._fundamentals_lock:
+            cfg = load_symbols()
+            payload = await fundamentals_provider.fetch_all(
+                self.client,
+                cfg.get("twse", []),
+                cfg.get("us", []),
+            )
+            count = db.upsert_fundamentals(payload["rows"])
+            ok = bool(payload["rows"])
+            detail = (
+                f"twse {payload['twse_count']}／tpex {payload['tpex_count']}／us {payload['us_count']}"
+            )
+            if payload["errors"]:
+                detail += "；" + "；".join(payload["errors"][:4])
+            db.log_fetch("fundamentals", ok, detail)
+            if ok:
+                await broadcaster.publish("fundamentals", {"count": count})
+
     # ---------- 生命週期 ----------
     async def start(self) -> None:
         self.scheduler.add_job(
@@ -392,6 +421,15 @@ class MarketScheduler:
             next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
         )
         self.scheduler.add_job(
+            self.refresh_fundamentals,
+            "interval",
+            minutes=FUNDAMENTALS_REFRESH_MINUTES,
+            id="fundamentals",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
+        )
+        self.scheduler.add_job(
             self.refresh_news,
             "interval",
             minutes=NEWS_REFRESH_MINUTES,
@@ -436,6 +474,8 @@ class MarketScheduler:
             await self.refresh_events()
         with contextlib.suppress(Exception):
             await self.refresh_us()
+        with contextlib.suppress(Exception):
+            await self.refresh_fundamentals()
 
     async def stop(self) -> None:
         self._stop.set()

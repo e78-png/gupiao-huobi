@@ -94,6 +94,18 @@ CREATE TABLE IF NOT EXISTS user_settings (
     value      TEXT NOT NULL,
     updated_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS fundamentals (
+    symbol         TEXT PRIMARY KEY,
+    market         TEXT NOT NULL,
+    name           TEXT,
+    pe             REAL,
+    dividend_yield REAL,
+    pb             REAL,
+    as_of          TEXT,
+    source         TEXT,
+    fetched_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_fundamentals_market ON fundamentals(market);
 CREATE TABLE IF NOT EXISTS fetch_log (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     ts     INTEGER,
@@ -118,7 +130,7 @@ def get_conn() -> sqlite3.Connection:
         return _conn
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str:
@@ -531,3 +543,56 @@ def delete_setting(key: str) -> bool:
         cur = conn.execute("DELETE FROM user_settings WHERE key = ?", (key,))
         conn.commit()
     return cur.rowcount > 0
+
+
+# ---------- 基本面（本益比／殖利率／股價淨值比） ----------
+
+def upsert_fundamentals(rows: Iterable[dict]) -> int:
+    """寫入基本面快照（symbol 為主鍵，重複時覆寫）。
+
+    只寫入抓到的值；None 就存 NULL，不用 0 或任何預設值頂替。
+    """
+    payload = [
+        (
+            r["symbol"], r["market"], r.get("name"), r.get("pe"),
+            r.get("dividend_yield"), r.get("pb"), r.get("as_of"),
+            r.get("source"), r.get("fetched_at") or int(time.time() * 1000),
+        )
+        for r in rows
+    ]
+    if not payload:
+        return 0
+    conn = get_conn()
+    with _lock:
+        conn.executemany(
+            """
+            INSERT INTO fundamentals (symbol, market, name, pe, dividend_yield, pb,
+                                      as_of, source, fetched_at)
+            VALUES (?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                market=excluded.market, name=excluded.name, pe=excluded.pe,
+                dividend_yield=excluded.dividend_yield, pb=excluded.pb,
+                as_of=excluded.as_of, source=excluded.source, fetched_at=excluded.fetched_at
+            """,
+            payload,
+        )
+        conn.commit()
+    return len(payload)
+
+
+def get_fundamentals(symbol: str) -> dict | None:
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM fundamentals WHERE symbol = ?", (symbol,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_fundamentals(market: str | None = None) -> list[dict]:
+    conn = get_conn()
+    if market:
+        rows = conn.execute(
+            "SELECT * FROM fundamentals WHERE market = ? ORDER BY symbol", (market,)
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM fundamentals ORDER BY market, symbol").fetchall()
+    return [dict(r) for r in rows]
+

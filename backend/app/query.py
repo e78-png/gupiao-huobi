@@ -459,7 +459,18 @@ def get_signals(symbol: str, strategy_id: str = "") -> dict:
     for strategy in STRATEGIES:
         if strategy_id and strategy.id != strategy_id:
             continue
-        results.append(engine.evaluate(strategy, df))
+        if strategy.id == "value_dividend":
+            # 基本面策略：判定來自基本面快照，不是 K 線
+            from . import valuation
+
+            results.append(valuation.evaluate(strategy, key, market, df))
+        elif strategy.scope == "portfolio":
+            # 組合策略：判定來自跨市場權重（與這個標的的 K 線無關，但仍回同一形狀）
+            from . import portfolio
+
+            results.append(portfolio.build(strategy))
+        else:
+            results.append(engine.evaluate(strategy, df))
     return {
         "symbol": key,
         "market": market,
@@ -513,7 +524,63 @@ def get_strategy_tutorial(symbol: str, strategy_id: str, interval: str = "1d",
             {"strategy": strategy_id},
         )
     strategy = BY_ID[strategy_id]
+    knowledge = teaching_fields(strategy.id)
+
+    if strategy.scope == "portfolio":
+        from . import portfolio
+
+        snapshot = portfolio.build(strategy, lookback=max(int(limit), 180))
+        steps = tutorial.build_portfolio_steps(
+            strategy=strategy, knowledge=knowledge, signal=snapshot
+        )
+        return {
+            "symbol": "PORTFOLIO",
+            "market": "portfolio",
+            "interval": interval,
+            "strategy": strategy.id,
+            "name": strategy.name_zh,
+            "difficulty": knowledge.get("difficulty"),
+            "risk_level": knowledge.get("risk_level"),
+            "steps": steps,
+            "bars_used": snapshot.get("bars_used"),
+            "data_from": snapshot.get("data_from"),
+            "data_to": snapshot.get("data_to"),
+            "computed_at": int(time.time() * 1000),
+            "disclaimer": DISCLAIMER,
+        }
+
     market, key, df = _strategy_frame(symbol, interval, limit)
+    if strategy.id == "value_dividend":
+        from . import valuation
+
+        signal = valuation.evaluate(strategy, key, market, df)
+        steps = tutorial.build_steps(
+            strategy=strategy,
+            knowledge=knowledge,
+            signal=signal,
+            position=None,
+            markers=[],
+            events=signal.get("events") or [],
+            symbol=key,
+            market=market,
+            interval=interval,
+        )
+        return {
+            "symbol": key,
+            "market": market,
+            "interval": interval,
+            "strategy": strategy.id,
+            "name": strategy.name_zh,
+            "difficulty": knowledge.get("difficulty"),
+            "risk_level": knowledge.get("risk_level"),
+            "steps": steps,
+            "bars_used": int(len(df)),
+            "data_from": int(df["ts"].iloc[0]) if len(df) else None,
+            "data_to": int(df["ts"].iloc[-1]) if len(df) else None,
+            "computed_at": int(time.time() * 1000),
+            "disclaimer": DISCLAIMER,
+        }
+
     signal = engine.evaluate(strategy, df)
     overlay_payload = overlays.build(key, market, interval, df, [strategy])
 
@@ -533,7 +600,6 @@ def get_strategy_tutorial(symbol: str, strategy_id: str, interval: str = "1d",
         if row.get("strategy") == strategy.id
     ]
 
-    knowledge = teaching_fields(strategy.id)
     steps = tutorial.build_steps(
         strategy=strategy,
         knowledge=knowledge,
@@ -578,7 +644,7 @@ def run_backtest(
     from dataclasses import replace
 
     from . import backtest
-    from .strategies import BY_ID, STRATEGIES
+    from .strategies import BY_ID, DISCLAIMER, STRATEGIES
 
     if strategy_id not in BY_ID:
         raise QueryError(
@@ -586,6 +652,40 @@ def run_backtest(
             f"未知策略 {strategy_id}；可用：{', '.join(s.id for s in STRATEGIES)}",
             {"strategy": strategy_id},
         )
+    strategy_named = BY_ID[strategy_id]
+    if strategy_named.scope == "portfolio":
+        from . import portfolio
+
+        payload = portfolio.backtest(strategy_named, lookback=max(int(limit), 180))
+        payload.update({"symbol": "PORTFOLIO", "market": "portfolio", "interval": interval})
+        return payload
+    if strategy_named.id == "value_dividend":
+        from . import valuation
+
+        market, key, df = _strategy_frame(symbol, interval, limit)
+        signal = valuation.evaluate(strategy_named, key, market, df)
+        return {
+            "strategy": strategy_named.id,
+            "name": strategy_named.name_zh,
+            "category": strategy_named.category,
+            "source": strategy_named.source,
+            "status": "not_available",
+            "computed_at": int(time.time() * 1000),
+            "bars_used": int(len(df)),
+            "data_from": int(df["ts"].iloc[0]) if len(df) else None,
+            "data_to": int(df["ts"].iloc[-1]) if len(df) else None,
+            "bars_per_year": 252,
+            "note": (
+                "本專案只保存最新一筆基本面快照（本益比／殖利率），沒有歷史序列，"
+                "因此不提供回測績效，也不以任何假數字代替。"
+            ),
+            "disclaimer": DISCLAIMER,
+            "reason": (
+                "沒有歷史基本面序列可回測；目前訊號仍由最新快照算出"
+                + (f"（{signal.get('reason')}）" if signal.get("reason") else "。")
+            ),
+        }
+
     market, key, df = _strategy_frame(symbol, interval, limit)
     if from_ts or to_ts:
         ts = df["ts"]
@@ -991,3 +1091,69 @@ def save_settings(payload: dict) -> dict:
     from . import settings as settings_store
 
     return settings_store.save_settings(payload)
+
+
+# ------------------------------------------------------------------ *
+# 2026-12-13 缺口補完：跨市場配置（組合層級）與基本面
+# ------------------------------------------------------------------ *
+
+def get_portfolio(strategy_id: str = "rebalance_allocation", lookback: int = 180) -> dict:
+    """組合層級策略的跨市場權重與再平衡判定（全部由實際日線算出）。"""
+    from . import portfolio
+    from .strategies import BY_ID, STRATEGIES
+
+    if strategy_id not in BY_ID:
+        raise QueryError(
+            "invalid_argument",
+            f"未知策略 {strategy_id}；可用：{', '.join(s.id for s in STRATEGIES)}",
+            {"strategy": strategy_id},
+        )
+    strategy = BY_ID[strategy_id]
+    if strategy.scope != "portfolio":
+        raise QueryError(
+            "invalid_argument",
+            f"{strategy_id} 不是組合層級策略；組合面板只提供 {', '.join(s.id for s in STRATEGIES if s.scope == 'portfolio')}",
+            {"strategy": strategy_id},
+        )
+    return portfolio.build(strategy, lookback=max(30, min(int(lookback), 600)))
+
+
+def get_fundamentals(symbol: str) -> dict:
+    """單一標的的基本面快照 ＋ 同市場自選清單的橫斷面表（來源與日期照實回傳）。"""
+    from . import valuation
+    from .strategies import DISCLAIMER
+
+    market = market_of(symbol)
+    key = canonical_symbol(symbol)
+    if market not in ("twse", "us"):
+        raise QueryError(
+            "invalid_argument",
+            f"基本面資料只支援台股與美股，{key} 屬於 {MARKETS[market]['label']}",
+            {"symbol": key, "market": market},
+        )
+    row = db.get_fundamentals(key)
+    if not row:
+        raise QueryError(
+            "data_not_available",
+            f"本機尚未取得 {key} 的基本面資料（本益比／股息殖利率）。"
+            "請確認後端已啟動，排程每 6 小時抓一次。",
+            {"symbol": key, "market": market},
+        )
+    table = valuation.watchlist_table(market)
+    return {
+        "symbol": key,
+        "market": market,
+        "market_label": table.get("market_label"),
+        "fundamentals": {
+            "pe": row.get("pe"),
+            "dividend_yield": row.get("dividend_yield"),
+            "pb": row.get("pb"),
+            "as_of": row.get("as_of"),
+            "source": row.get("source"),
+            "fetched_at": row.get("fetched_at"),
+        },
+        "peer_table": table,
+        "computed_at": int(time.time() * 1000),
+        "disclaimer": DISCLAIMER,
+    }
+

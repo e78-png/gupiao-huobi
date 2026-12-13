@@ -245,3 +245,96 @@ def _is_buy(marker: dict) -> bool:
 def _is_sell(marker: dict) -> bool:
     side = str(marker.get("side") or "").lower()
     return side in ("sell", "short", "空", "賣") or "sell" in side or "short" in side
+
+
+def build_portfolio_steps(*, strategy, knowledge: dict, signal: dict) -> list[dict]:
+    """組合層級策略的教學步驟：前四步靜態，最後一步用實際權重與偏離解釋。"""
+    steps: list[dict] = [
+        {
+            "key": "what",
+            "title": "這是什麼策略",
+            "body": knowledge.get("plain") or strategy.principle,
+            "bullets": [],
+            "focus": None,
+            "source": "靜態教學內容（knowledge.py）",
+        },
+        {
+            "key": "principle",
+            "title": "核心原理與規則",
+            "body": strategy.principle,
+            "bullets": _bullets([
+                ("進場規則", strategy.entry_rule),
+                ("出場規則", strategy.exit_rule),
+                ("參數", "、".join(f"{k}={v}" for k, v in strategy.params.items()) or None),
+            ]),
+            "focus": None,
+            "source": "靜態教學內容（strategies.py）",
+        },
+        {
+            "key": "pros",
+            "title": "優點",
+            "body": None,
+            "bullets": _bullets([(f"優點 {i}", text) for i, text in enumerate(knowledge.get("pros") or [], 1)]),
+            "focus": None,
+            "source": "靜態教學內容（knowledge.py）",
+        },
+        {
+            "key": "cons",
+            "title": "缺點與常見誤用",
+            "body": None,
+            "bullets": _bullets(
+                [(f"缺點 {i}", text) for i, text in enumerate(knowledge.get("cons") or [], 1)]
+                + [("常見誤用", knowledge.get("common_mistake"))]
+            ),
+            "focus": None,
+            "source": "靜態教學內容（knowledge.py）",
+        },
+    ]
+
+    markets = signal.get("markets") or []
+    values = signal.get("values") or {}
+    lines = [str(signal.get("reason") or "")]
+    for row in markets:
+        lines.append(
+            f"{row.get('label')}：目標 {_pct(row.get('target_weight'))}、"
+            f"目前 {_pct(row.get('current_weight'))}、"
+            f"偏離 {_pp(row.get('drift'))}"
+            f"（{'超過門檻' if row.get('breach') else '在門檻內'}）"
+        )
+    if values.get("portfolio_return") is not None:
+        lines.append(
+            f"期間模擬報酬 {_pct(values.get('portfolio_return'), signed=True)}、"
+            f"最大回撤 {_pct(values.get('max_drawdown'))}、"
+            f"再平衡 {values.get('rebalance_count')} 次。"
+        )
+    steps.append({
+        "key": "weights",
+        "title": "在組合視圖上怎麼看它的訊號",
+        "body": "\n".join(line for line in lines if line),
+        "bullets": [],
+        "focus": {"strategy_id": strategy.id, "annotation_id": None},
+        "source": "由實際日線計算（portfolio.build）",
+    })
+    return steps
+
+
+def _pp(value) -> str:
+    """權重偏離用「個百分點」，不是百分比。"""
+    if value is None:
+        return "尚未提供"
+    try:
+        number = float(value) * 100.0
+    except (TypeError, ValueError):
+        return "尚未提供"
+    return f"{number:+.2f} 個百分點"
+
+
+def _pct(value, signed: bool = False) -> str:
+    if value is None:
+        return "尚未提供"
+    try:
+        number = float(value) * 100.0
+    except (TypeError, ValueError):
+        return "尚未提供"
+    return f"{number:+.2f}%" if signed else f"{number:.2f}%"
+

@@ -310,6 +310,12 @@ export function QuoteDetail({
 /**
  * 五檔（買賣五檔）。
  *
+ * 單位查證（2026-12-13）：TWSE「集中市場交易制度介紹」明文寫「對外揭示撮合後
+ * 未成交買賣五檔價量（…10張…）」與「未成交最高五檔買進申報價格與張數」，
+ * 因此台股五檔量以「張」顯示是來源明文，不是依數值量級推斷。
+ * MIS API 的 f／g 欄位本身沒有標單位，文件依據是上列交易制度頁。
+ * 來源：https://www.twse.com.tw/zh/products/system/trading.html
+ *
  * 數字全部來自後端實際抓到的來源（目前只有台股 MIS 提供五檔）；沒有資料就寫
  * 「尚未提供」，不用任何示範數字補位。
  */
@@ -341,7 +347,7 @@ function OrderBookBlock({
     <div className="mt-3">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-label font-bold tracking-wide text-fg-3">
-          五檔（數量單位：{unit}）
+          五檔（申報張數・單位：{unit}）
         </p>
         {book.time ? (
           <span className="mono text-label text-fg-3">

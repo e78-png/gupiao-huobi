@@ -15,6 +15,7 @@ import { cn } from "../../lib/utils";
 import { formatDateTime, num } from "../../lib/format";
 import type {
   BacktestPayload,
+  FundamentalsPayload,
   Strategy,
   StrategySignal,
   SignalsPayload,
@@ -43,7 +44,7 @@ const STATE_LABEL: Record<string, string> = {
   signal: "持倉訊號",
   flat: "無訊號",
   insufficient_data: "資料不足",
-  not_available: "尚未建置",
+  not_available: "尚未提供",
   // 其他介面沿用的說法
   buy: "偏多",
   long: "偏多",
@@ -130,6 +131,9 @@ export function StrategyPanel({
   const [signals, setSignals] = useState<SignalsPayload | null>(null);
   const [signalsError, setSignalsError] = useState<string | null>(null);
   const [backtests, setBacktests] = useState<Record<string, BacktestState>>({});
+  /* 基本面策略（價值與殖利率）展開時，才抓同市場的本益比／殖利率表 */
+  const [fundamentals, setFundamentals] = useState<FundamentalsPayload | null>(null);
+  const [fundamentalsError, setFundamentalsError] = useState<string | null>(null);
 
   /* 目前訊號：整個標的一次取回，展開時不必再打後端 */
   useEffect(() => {
@@ -180,6 +184,29 @@ export function StrategyPanel({
       alive = false;
     };
   }, [expanded, symbol, interval, backtests]);
+
+  useEffect(() => {
+    if (expanded !== "value_dividend" || !symbol) {
+      setFundamentals(null);
+      setFundamentalsError(null);
+      return;
+    }
+    let alive = true;
+    setFundamentalsError(null);
+    api
+      .fundamentals(symbol)
+      .then((data) => {
+        if (alive) setFundamentals(data);
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setFundamentals(null);
+        setFundamentalsError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [expanded, symbol]);
 
   /* 偵測新套用的策略 → 卡片閃動回饋 */
   useEffect(() => {
@@ -298,7 +325,9 @@ export function StrategyPanel({
                 {rows.map(({ strategy, signal }) => {
                   const isActive = active.includes(strategy.id);
                   const isOpen = expanded === strategy.id;
-                  const available = strategy.signalAvailable;
+                  // 能不能套用到圖表由 chartOverlay 決定；基本面策略有訊號但沒有逐日標註
+                  const available = strategy.chartOverlay;
+                  const hasSignal = strategy.signalAvailable;
 
                   return (
                     <li key={strategy.id}>
@@ -306,7 +335,7 @@ export function StrategyPanel({
                         className={cn(
                           "strategy-card flex h-full flex-col gap-2 rounded-key border p-3",
                           isActive && "strategy-card--on",
-                          !available && "strategy-card--off",
+                          !hasSignal && "strategy-card--off",
                           flashId === strategy.id && "strategy-card--flash",
                         )}
                       >
@@ -325,14 +354,15 @@ export function StrategyPanel({
                             aria-label={
                               available
                                 ? (isActive ? "從圖表移除 " : "套用到圖表 ") + strategy.name
-                                : "尚未建置：" + strategy.name
+                                : "不在單一標的的 K 線圖上標註：" + strategy.name
                             }
                             title={
                               available
                                 ? isActive
                                   ? "已套用到圖表，點一下移除"
                                   : "套用到圖表"
-                                : "尚未建置：" + (strategy.signalUnavailableReason ?? "")
+                                : strategy.signalUnavailableReason ??
+                                  "這個策略的判定在策略卡（或跨市場配置面板），不在單一標的的 K 線圖上標註"
                             }
                             className={cn(
                               "t-fast flex shrink-0 items-center gap-1 rounded-key border px-2 py-1 text-label font-bold",
@@ -407,7 +437,7 @@ export function StrategyPanel({
                           </div>
                         ) : null}
 
-                        {!available && strategy.signalUnavailableReason ? (
+                        {strategy.signalUnavailableReason ? (
                           <p className="text-label text-fg-3">{strategy.signalUnavailableReason}</p>
                         ) : null}
 
@@ -542,6 +572,89 @@ export function StrategyPanel({
                         </p>
                       </div>
 
+                      {expandedRow.strategy.id === "value_dividend" ? (
+                        <div className="rounded-key border border-line px-3 py-2">
+                          <p className="text-label font-medium text-fg">基本面（同市場自選清單）</p>
+                          {fundamentalsError ? (
+                            <p className="mt-1 text-label text-fg-3">
+                              {fundamentalsError}（基本面 {MISSING}）
+                            </p>
+                          ) : !fundamentals ? (
+                            <p className="mt-1 text-label text-fg-3">載入中</p>
+                          ) : (
+                            <>
+                              <p className="mono tnum mt-1 text-label text-fg-3">
+                                中位數本益比{" "}
+                                {fundamentals.peer_table.median_pe === null
+                                  ? MISSING
+                                  : num(fundamentals.peer_table.median_pe, 2)}
+                                {" · 有效樣本 "}
+                                {fundamentals.peer_table.pe_sample} 檔
+                                {" · 資料日期 "}
+                                {fundamentals.fundamentals.as_of ?? MISSING}
+                              </p>
+                              <div className="mt-2 max-h-64 overflow-auto">
+                                <table className="w-full border-collapse text-label">
+                                  <caption className="sr-only">
+                                    同市場自選清單的本益比、殖利率與股價淨值比
+                                  </caption>
+                                  <thead>
+                                    <tr className="border-b border-line text-fg-3">
+                                      <th scope="col" className="py-1 pr-2 text-left font-medium">
+                                        代號
+                                      </th>
+                                      <th scope="col" className="py-1 pr-2 text-left font-medium">
+                                        名稱
+                                      </th>
+                                      <th scope="col" className="py-1 pr-2 text-right font-medium">
+                                        本益比
+                                      </th>
+                                      <th scope="col" className="py-1 pr-2 text-right font-medium">
+                                        殖利率
+                                      </th>
+                                      <th scope="col" className="py-1 text-right font-medium">
+                                        淨值比
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {fundamentals.peer_table.items.map((row) => (
+                                      <tr
+                                        key={row.symbol}
+                                        className={cn(
+                                          "border-b border-line last:border-b-0",
+                                          row.symbol === fundamentals.symbol && "bg-ink-800",
+                                        )}
+                                      >
+                                        <td className="mono py-1 pr-2 text-fg-2">{row.symbol}</td>
+                                        <td className="py-1 pr-2 text-fg-3">
+                                          {row.name ?? MISSING}
+                                        </td>
+                                        <td className="mono tnum py-1 pr-2 text-right text-fg-2">
+                                          {row.pe === null ? MISSING : num(row.pe, 2)}
+                                        </td>
+                                        <td className="mono tnum py-1 pr-2 text-right text-fg-2">
+                                          {row.dividend_yield === null
+                                            ? MISSING
+                                            : num(row.dividend_yield, 2) + "%"}
+                                        </td>
+                                        <td className="mono tnum py-1 text-right text-fg-2">
+                                          {row.pb === null ? MISSING : num(row.pb, 2)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                              <p className="mono mt-1 text-label text-fg-3">
+                                來源 {fundamentals.fundamentals.source ?? MISSING}
+                                {" · 中位數只納入本益比為正的值；虧損股不列入排序。"}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      ) : null}
+
                       <div className="rounded-key border border-line px-3 py-2">
                         <p className="text-label font-medium text-fg">
                           回測統計（{symbol} · {interval}）
@@ -553,6 +666,11 @@ export function StrategyPanel({
                           </p>
                         ) : !expandedBacktest?.payload ? (
                           <p className="mt-1 text-label text-fg-3">計算中</p>
+                        ) : expandedBacktest.payload.status === "not_available" ? (
+                          <p className="mt-1 text-label text-fg-3">
+                            {expandedBacktest.payload.reason ?? "此策略不提供回測。"}
+                            （回測統計 {MISSING}）
+                          </p>
                         ) : (
                           <>
                             <dl className="mono tnum mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-label text-fg-2">

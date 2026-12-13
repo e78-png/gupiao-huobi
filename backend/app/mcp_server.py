@@ -525,3 +525,38 @@ def main() -> None:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+@server.tool(
+    name="get_portfolio_allocation",
+    description=(
+        "取得組合層級策略的跨市場配置：目標權重、目前權重、偏離（drift）與是否需要再平衡，"
+        "並附期間模擬報酬、最大回撤、再平衡次數與資料期間。"
+        "所有數字由自選清單各市場的實際日線等權籃子算出，不含交易成本與匯率。"
+    ),
+)
+def get_portfolio_allocation(strategy: str = "rebalance_allocation", lookback: int = 180) -> dict:
+    """strategy：組合層級策略 id（目前為 rebalance_allocation）；lookback：回看交易日數。"""
+    try:
+        payload = _query.get_portfolio(strategy, lookback)
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
+    name="get_fundamentals",
+    description=(
+        "取得單一標的基本面：本益比、股息殖利率、股價淨值比、資料日期與來源，"
+        "以及同市場自選清單的中位數與逐檔比較表。"
+        "台股來源為 TWSE OpenAPI BWIBBU_ALL、美股為 yfinance；抓不到的欄位回 null，不填預設值。"
+    ),
+)
+def get_fundamentals(symbol: str) -> dict:
+    """symbol：標的代號（台股或美股）。"""
+    try:
+        payload = _query.get_fundamentals(symbol)
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+

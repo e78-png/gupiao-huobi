@@ -328,8 +328,8 @@ STRATEGIES: tuple[Strategy, ...] = (
             "Baker、Bradley 與 Wurgler 指出高殖利率與低本益比在實證上高度重疊。"
             "此策略需要基本面資料才能判定。"
         ),
-        entry_rule="本益比低於自選清單中位數、且股息殖利率高於門檻 → 進場。",
-        exit_rule="本益比高於中位數或殖利率跌破門檻 → 出場。",
+        entry_rule="本益比低於同市場自選清單中位數、且股息殖利率達到門檻（預設 4%）→ 符合價值條件。",
+        exit_rule="本益比回到中位數以上、或殖利率跌破門檻 → 不再符合。",
         markets=("twse", "us"),
         risks=(
             "價值陷阱：便宜可能是因為基本面正在惡化。",
@@ -337,8 +337,8 @@ STRATEGIES: tuple[Strategy, ...] = (
             "需要一致的會計資料與股息資料，不同資料商口徑可能不同。",
         ),
         not_applicable=(
-            "虧損或本益比為負的標的（無法用本益比排序）。",
-            "未建置基本面資料時，本專案一律回「尚未建置」，不給訊號。",
+            "虧損或本益比為負的標的（無法用本益比排序，會排除在中位數之外）。",
+            "沒有基本面快照時（排程還沒抓到）不回訊號，只說明缺少哪個來源。",
         ),
         source={
             "type": "paper",
@@ -349,7 +349,6 @@ STRATEGIES: tuple[Strategy, ...] = (
             "link": "https://doi.org/10.1016/0304-405X(93)90023-5",
         },
         params={"pe_percentile": 0.5, "dividend_yield": 0.04},
-        needs=("fundamentals",),
     ),
 )
 
@@ -361,11 +360,11 @@ def get_strategy(strategy_id: str) -> Strategy:
 
 
 def _unavailable_reason(s: Strategy) -> str | None:
-    """說明為什麼這個策略目前不提供訊號（回 not_available 的理由）。"""
-    if s.needs:
-        return "此策略需要本專案尚未建置的資料來源，因此不提供訊號，也不以任何假值替代。"
+    """說明為什麼這個策略不畫在單一標的的 K 線圖上（不是沒有訊號）。"""
     if s.scope != "single_symbol":
-        return "此策略為組合層級（跨市場權重與再平衡），需在組合視圖計算。"
+        return "此策略為組合層級（跨市場權重與再平衡），訊號在「跨市場配置」面板計算，不畫在單一標的的 K 線圖上。"
+    if s.id == "value_dividend":
+        return "基本面策略以本益比與殖利率判定，K 線圖上沒有逐日標註；請看策略卡的目前訊號與基本面表。"
     return None
 
 
@@ -394,7 +393,8 @@ def catalog() -> list[dict]:
             "params": s.params,
             "needs": list(s.needs),
             "scope": s.scope,
-            "signal_available": (not s.needs) and s.scope == "single_symbol",
+            "signal_available": not s.needs,
+            "chart_overlay": s.scope == "single_symbol" and s.id != "value_dividend",
             "signal_unavailable_reason": _unavailable_reason(s),
             "disclaimer": DISCLAIMER,
         })

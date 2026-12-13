@@ -2,8 +2,10 @@ import type {
   AnalysisPayload,
   CandlesPayload,
   EventsPayload,
+  FundamentalsPayload,
   GoldPayload,
   Health,
+  PortfolioPayload,
   MacroPayload,
   NewsMarket,
   NewsPayload,
@@ -200,6 +202,17 @@ const liveApi = {
           limit,
       ),
     ),
+
+  /* 2026-12-13 缺口補完：跨市場配置與基本面 */
+  portfolio: (strategy = "rebalance_allocation", lookback = 180) =>
+    getJson<PortfolioPayload>(
+      "/api/portfolio?strategy=" +
+        encodeURIComponent(strategy) +
+        "&lookback=" +
+        lookback,
+    ),
+  fundamentals: (symbol: string) =>
+    getJson<FundamentalsPayload>("/api/fundamentals?symbol=" + encodeURIComponent(symbol)),
 };
 
 /**
@@ -333,6 +346,37 @@ const staticApi = {
       throw new ApiError("此標的尚未提供這個策略的回測快照（尚未提供）", 404);
     }
     return normalizeBacktest(payload);
+  },
+  /**
+   * 靜態版沒有後端計算：明確回「尚未提供」的說明，不偽造權重或基本面數字。
+   * 組合與基本面都需要後端排程抓資料與逐日模擬。
+   */
+  portfolio: async (_strategy?: string, _lookback?: number): Promise<PortfolioPayload> => ({
+    strategy: "rebalance_allocation",
+    name: "資產配置與再平衡",
+    scope: "portfolio",
+    symbol: "PORTFOLIO",
+    market: "portfolio",
+    interval: "1d",
+    computed_at: 0,
+    status: "not_available",
+    direction: "flat",
+    reason: "靜態版（Pages）不含後端組合模擬；請在本機後端版查看跨市場權重。",
+    events: [],
+    values: {},
+    markets: [],
+    warnings: [],
+    method: "",
+    disclaimer: "輔助判讀・非投資建議；本專案不做自動下單。",
+    data_from: null,
+    data_to: null,
+    bars_used: null,
+  }),
+  fundamentals: async (symbol: string): Promise<FundamentalsPayload> => {
+    throw new ApiError(
+      "靜態版（Pages）不含基本面快照；請在本機後端版查看 " + symbol + " 的本益比與殖利率。",
+      404,
+    );
   },
   tutorial: async (symbol: string, strategy: string) => {
     const file = await loadSymbolFile(symbol);

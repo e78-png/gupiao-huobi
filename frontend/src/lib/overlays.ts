@@ -82,6 +82,17 @@ function pickBoolean(rec: Rec, keys: string[]): boolean {
   return false;
 }
 
+/** 是否能畫在單一標的的 K 線圖上；缺漏時沿用 signal_available。 */
+function pickChartOverlay(rec: Rec): boolean {
+  for (const key of ["chart_overlay", "chartOverlay"]) {
+    const value = rec[key];
+    if (typeof value === "boolean") return value;
+    if (value === 0 || value === "0" || value === "false") return false;
+    if (value === 1 || value === "1" || value === "true") return true;
+  }
+  return pickSignalAvailable(rec);
+}
+
 /** 後端是否提供這個策略的訊號；欄位缺漏時視為可用（不要把策略藏起來）。 */
 function pickSignalAvailable(rec: Rec): boolean {
   for (const key of ["signal_available", "signalAvailable"]) {
@@ -237,6 +248,8 @@ function normalizeStrategy(value: unknown): import("../types").Strategy | null {
     risk: pickText(rec, STRATEGY_RISK_KEYS),
     notApplicable: pickText(rec, STRATEGY_NOT_APPLICABLE_KEYS),
     signalAvailable: pickSignalAvailable(rec),
+    // 能不能畫在單一 K 線圖上：後端沒回 chart_overlay 時沿用 signalAvailable
+    chartOverlay: pickChartOverlay(rec),
     signalUnavailableReason: pickString(rec, ["signal_unavailable_reason", "unavailable_reason"]),
     plain: pickString(rec, ["plain", "plain_language", "one_liner", "summary"]),
     pros: pickStringList(rec, STRATEGY_PROS_KEYS),
@@ -494,5 +507,7 @@ export function normalizeBacktest(raw: unknown): import("../types").BacktestPayl
     hasOpenPosition: pickBoolean(rec, ["has_open_position"]),
     position: normalizeBacktestPosition(rec),
     method: pickString(rec, ["method", "formula", "note", "notes", "basis"]),
+    status: pickString(rec, ["status"]),
+    reason: pickString(rec, ["reason", "message", "detail"]),
   };
 }

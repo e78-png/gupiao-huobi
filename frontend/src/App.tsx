@@ -9,6 +9,7 @@ import { NewsPanel } from "./components/panels/NewsPanel";
 import { OverlayList } from "./components/panels/OverlayList";
 import { QuoteCard, QuoteDetail, QuoteSummary } from "./components/panels/QuoteCard";
 import { SentimentPanel } from "./components/panels/SentimentPanel";
+import { PortfolioPanel } from "./components/panels/PortfolioPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
 import { TutorialWorkbench } from "./components/panels/TutorialWorkbench";
 import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
@@ -678,7 +679,7 @@ export function App() {
   const setAllStrategies = useCallback((enabled: boolean) => {
     setActiveStrategies(
       enabled
-        ? strategies.filter((item) => item.signalAvailable).map((item) => item.id)
+        ? strategies.filter((item) => item.signalAvailable && item.chartOverlay).map((item) => item.id)
         : [],
     );
   }, [strategies]);
@@ -1378,6 +1379,8 @@ export function App() {
 
         {tab === "strategy" ? (
           <div className="flex flex-col gap-4">
+            <PortfolioPanel refreshKey={refreshKey} />
+
             <StrategyPanel
               strategies={strategies}
               strategiesError={strategiesError}

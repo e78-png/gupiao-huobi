@@ -70,8 +70,11 @@ def ex_ch(code: str, market: str = "tse") -> str:
 def _order_book(item: dict) -> dict | None:
     """五檔買賣（mis.twse 欄位：a=賣五檔價、b=買五檔價、f=賣五檔量、g=買五檔量）。
 
-    實測（2026-12-13）：0050 五檔量 373/943/868/1180/562，對照同日成交量 338,925（張），
-    量級與「張」一致（與 v 欄同一單位），故數值原樣保存不做換算。
+    單位查證（2026-12-13）：TWSE「集中市場交易制度介紹」明文寫「對外揭示撮合後未成交
+    買賣五檔價量（…10張…）」「未成交最高五檔買進申報價格與張數」，
+    來源：https://www.twse.com.tw/zh/products/system/trading.html
+    因此 f／g 以「張」解讀，數值原樣保存不做換算（v＝累積成交量同為張）。
+    交叉檢查：同日 0050 五檔量 373/943/868/1180/562 與成交量 338,925 同量級。
     """
     def levels(prices: str, sizes: str) -> list[dict]:
         price_list = [x for x in str(prices or "").split("_") if x]

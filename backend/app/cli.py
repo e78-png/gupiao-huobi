@@ -600,6 +600,63 @@ def human_markets() -> str:
     return "\n".join(lines)
 
 
+def human_portfolio(payload: dict) -> str:
+    """跨市場配置：目標／目前權重、偏離與再平衡判定。"""
+    lines = [f"跨市場配置　策略 {payload.get('strategy')}（{payload.get('name')}）"]
+    values = payload.get("values") or {}
+    lines.append(
+        f"  判定　{payload.get('status')}　門檻 {fnum((values.get('drift_threshold') or 0) * 100, 1)} 個百分點"
+    )
+    lines.append(f"  理由　{payload.get('reason') or '尚未提供'}")
+    for row in payload.get("markets") or []:
+        lines.append(
+            f"  {row.get('label')}：目標 {fnum((row.get('target_weight') or 0) * 100, 2)}%"
+            f"　目前 {fnum((row.get('current_weight') or 0) * 100, 2)}%"
+            f"　偏離 {signed((row.get('drift') or 0) * 100, 2)} pp"
+            f"　{'超過門檻' if row.get('breach') else '門檻內'}"
+            f"（{row.get('symbol_count')} 檔）"
+        )
+    if values.get("portfolio_return") is not None:
+        lines.append(
+            f"  模擬　報酬 {signed(values['portfolio_return'] * 100, 2)}%"
+            f"　最大回撤 {fnum((values.get('max_drawdown') or 0) * 100, 2)}%"
+            f"　再平衡 {values.get('rebalance_count')} 次"
+        )
+    if payload.get("data_to"):
+        lines.append(f"  資料到 {when(payload.get('data_to'))}　計算 {when(payload.get('computed_at'))}")
+    for warning in payload.get("warnings") or []:
+        lines.append(f"  注意　{warning}")
+    lines.append(f"  {payload.get('method') or ''}")
+    lines.append(f"  {payload.get('disclaimer')}")
+    return "\n".join(lines)
+
+
+def human_fundamentals(payload: dict) -> str:
+    """基本面快照與同市場橫斷面。"""
+    row = payload.get("fundamentals") or {}
+    lines = [
+        f"基本面　{payload.get('symbol')}（{payload.get('market_label') or payload.get('market')}）",
+        f"  本益比 {fnum(row.get('pe'), 2)}　殖利率 {fnum(row.get('dividend_yield'), 2)}%"
+        f"　股價淨值比 {fnum(row.get('pb'), 2)}",
+        f"  資料日期 {row.get('as_of') or '尚未提供'}　來源 {row.get('source') or '尚未提供'}",
+    ]
+    table = payload.get("peer_table") or {}
+    lines.append(
+        f"  同市場中位數：本益比 {fnum(table.get('median_pe'), 2)}"
+        f"（有效 {table.get('pe_sample')} 檔）"
+        f"　殖利率 {fnum(table.get('median_dividend_yield'), 2)}%"
+    )
+    for item in table.get("items") or []:
+        lines.append(
+            f"    {item.get('symbol'):<8}{item.get('name') or ''}"
+            f"　PE {fnum(item.get('pe'), 2)}　殖利率 "
+            + (f"{fnum(item.get('dividend_yield'), 2)}%" if item.get('dividend_yield') is not None else "—")
+            f"　{('比中位數 ' + signed(item.get('pe_vs_median_pct'), 1) + '%') if item.get('pe_vs_median_pct') is not None else ''}"
+        )
+    lines.append(f"  {payload.get('disclaimer')}")
+    return "\n".join(lines)
+
+
 # ---------- 主流程 ----------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -682,6 +739,13 @@ def build_parser() -> argparse.ArgumentParser:
     pt.add_argument("--base-params", default="", help="其他參數的固定值，JSON 物件")
     pt.add_argument("--interval", default="1d")
     pt.add_argument("--limit", type=int, default=400)
+
+    pf = sub.add_parser("portfolio", help="跨市場配置：目標／目前權重與再平衡判定")
+    pf.add_argument("--strategy", default="rebalance_allocation", help="組合層級策略 id")
+    pf.add_argument("--lookback", type=int, default=180, help="回看幾個交易日")
+
+    fu = sub.add_parser("fundamentals", help="基本面：本益比／殖利率／股價淨值比與同市場表")
+    fu.add_argument("symbol")
 
     wd = sub.add_parser("world", help="世界局勢摘要（GDELT 事件彙整）")
     wd.add_argument("--query", default="economy")
@@ -814,6 +878,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "world":
             payload = query.get_world_summary(args.query, args.limit)
             emit_json({"ok": True, "command": "world", "data": payload}) if as_json else emit_human(human_world(payload))
+            return EXIT_OK
+
+        if args.command == "portfolio":
+            payload = query.get_portfolio(args.strategy, args.lookback)
+            emit_json({"ok": True, "command": "portfolio", "data": payload}) if as_json else emit_human(human_portfolio(payload))
+            return EXIT_OK
+
+        if args.command == "fundamentals":
+            payload = query.get_fundamentals(args.symbol)
+            emit_json({"ok": True, "command": "fundamentals", "data": payload}) if as_json else emit_human(human_fundamentals(payload))
             return EXIT_OK
 
         if args.command == "settings":

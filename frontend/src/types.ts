@@ -4,7 +4,7 @@ export type NewsMarket = "tw" | "us";
 /** 五檔的一個價位 */
 export interface OrderBookLevel {
   price: number | null;
-  /** 數量；台股為張 */
+  /** 數量；台股為申報張數（TWSE 交易制度：五檔以「張」揭示） */
   size: number | null;
 }
 
@@ -214,6 +214,8 @@ export interface Strategy {
   notApplicable: string | null;
   /** 後端是否提供這個策略的訊號（false＝尚未建置） */
   signalAvailable: boolean;
+  /** 是否能畫在單一標的的 K 線圖上（組合／基本面策略為 false） */
+  chartOverlay: boolean;
   /** 尚未建置的原因（後端說明） */
   signalUnavailableReason: string | null;
   /** 一句話說明（教學第 1 步） */
@@ -418,6 +420,109 @@ export interface BacktestPayload {
   position: BacktestPosition | null;
   /** 計算方法出處（若後端提供） */
   method: string | null;
+  /** 後端狀態：flat／signal／not_available…（沒有回傳就是 null） */
+  status: string | null;
+  /** 後端說明（例如為什麼無法回測） */
+  reason: string | null;
+}
+
+/* ------------------------------------------------------------------ *
+ * 組合層級：跨市場配置與再平衡
+ * ------------------------------------------------------------------ */
+
+export interface PortfolioMarketRow {
+  market: string;
+  label: string;
+  symbols: string[];
+  symbol_count: number;
+  target_weight: number | null;
+  current_weight: number | null;
+  drift: number | null;
+  breach: boolean;
+  window_return: number | null;
+  suggested_trade: number | null;
+}
+
+export interface PortfolioValues {
+  target_weights?: Record<string, number>;
+  current_weights?: Record<string, number>;
+  drift?: Record<string, number>;
+  drift_threshold?: number;
+  rebalance_interval?: number;
+  rebalance_count?: number;
+  portfolio_return?: number;
+  max_drawdown?: number;
+  window_bars?: number;
+  window_from?: number;
+  window_to?: number;
+  lookback?: number;
+}
+
+export interface PortfolioPayload {
+  strategy: string;
+  name: string;
+  scope: string;
+  symbol: string;
+  market: string;
+  interval: string;
+  computed_at: number;
+  status: string;
+  direction: string;
+  reason: string;
+  events: unknown[];
+  values: PortfolioValues;
+  markets: PortfolioMarketRow[];
+  warnings: string[];
+  method: string;
+  disclaimer: string;
+  data_from: number | null;
+  data_to: number | null;
+  bars_used: number | null;
+}
+
+/* ------------------------------------------------------------------ *
+ * 基本面：本益比／股息殖利率／股價淨值比
+ * ------------------------------------------------------------------ */
+
+export interface FundamentalsRow {
+  symbol: string;
+  name: string | null;
+  pe: number | null;
+  dividend_yield: number | null;
+  pb: number | null;
+  as_of: string | null;
+  source: string | null;
+}
+
+export interface PeerRow extends FundamentalsRow {
+  pe_vs_median_pct: number | null;
+}
+
+export interface PeerTable {
+  market: string;
+  market_label: string;
+  count: number;
+  pe_sample: number;
+  median_pe: number | null;
+  median_dividend_yield: number | null;
+  items: PeerRow[];
+}
+
+export interface FundamentalsPayload {
+  symbol: string;
+  market: string;
+  market_label: string;
+  fundamentals: {
+    pe: number | null;
+    dividend_yield: number | null;
+    pb: number | null;
+    as_of: string | null;
+    source: string | null;
+    fetched_at: number | null;
+  };
+  peer_table: PeerTable;
+  computed_at: number;
+  disclaimer: string;
 }
 
 

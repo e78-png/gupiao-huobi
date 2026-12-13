@@ -485,6 +485,31 @@ async def tutorial(
         raise HTTPException(status_code=400, detail=err.to_dict()["error"])
 
 
+@app.get("/api/portfolio")
+async def portfolio(
+    strategy: str = Query("rebalance_allocation"),
+    lookback: int = Query(180, ge=30, le=600),
+) -> dict:
+    """組合層級策略：跨市場目標權重、目前權重、偏離與再平衡判定（由實際日線算出）。"""
+    from . import query
+
+    try:
+        return query.get_portfolio(strategy, lookback)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/fundamentals")
+async def fundamentals(symbol: str = Query(...)) -> dict:
+    """單一標的基本面（本益比／殖利率／股價淨值比）＋同市場橫斷面表。"""
+    from . import query
+
+    try:
+        return query.get_fundamentals(symbol)
+    except query.QueryError as err:
+        raise HTTPException(status_code=404, detail=err.to_dict()["error"])
+
+
 @app.get("/api/gold")
 async def gold() -> dict:
     """黃金（XAU/USD）：PAXG 即時代理價＋COMEX 期貨價，含各來源實際延遲。"""
