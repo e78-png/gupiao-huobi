@@ -327,7 +327,7 @@ export function CandleChart({
       const line = chart.addSeries(LineSeries, {
         color: COLOR_NEUTRAL,
         lineWidth: 2,
-        priceLineVisible: false,
+        priceLineVisible: true,
         lastValueVisible: true,
         crosshairMarkerVisible: true,
       });
@@ -341,7 +341,8 @@ export function CandleChart({
         borderDownColor: DOWN,
         wickUpColor: UP,
         wickDownColor: DOWN,
-        priceLineVisible: false,
+        priceLineVisible: true,
+        lastValueVisible: true,
       });
       candleRef.current = candle;
       markersRef.current = createSeriesMarkers(candle, runtimeRef.current?.markers ?? []);
@@ -745,7 +746,7 @@ export function CandleChart({
 
   return (
     <div
-      className={`relative h-[320px] w-full sm:h-[440px] lg:h-[560px] ${className}`}
+      className={`relative h-[380px] w-full sm:h-[440px] lg:h-[560px] ${className}`}
     >
       <div ref={containerRef} className="h-full w-full" />
       {showCrosshairLegend && hover ? (

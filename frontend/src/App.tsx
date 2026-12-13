@@ -7,7 +7,7 @@ import { CandleChart, type ChartExtraSeries } from "./components/panels/CandleCh
 import { EventMapPanel } from "./components/panels/EventMapPanel";
 import { NewsPanel } from "./components/panels/NewsPanel";
 import { OverlayList } from "./components/panels/OverlayList";
-import { QuoteCard } from "./components/panels/QuoteCard";
+import { QuoteCard, QuoteDetail, QuoteSummary } from "./components/panels/QuoteCard";
 import { SentimentPanel } from "./components/panels/SentimentPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
 import { StrategyTutorial } from "./components/panels/StrategyTutorial";
@@ -140,6 +140,8 @@ export function App() {
   const [tab, setTab] = useState<AppTab>("quote");
   /* 手機：標的清單改由底部面板開啟（拇指可及） */
   const [symbolSheetOpen, setSymbolSheetOpen] = useState(false);
+  /* 手機：圖表控制列預設收合，避免長控制列把圖表擠出首屏 */
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [symbols, setSymbols] = useState<SymbolsPayload | null>(null);
   const [selected, setSelected] = useState<Record<MarketKey, string>>({
     twse: "",
@@ -733,6 +735,17 @@ export function App() {
     return enabled.filter((id) => !(onChart as string[]).includes(id));
   }, [settings.indicators.enabled]);
 
+  /* 近 20 根 K 線平均成交量：由實際 K 線算出，供報價區的量能比較條使用 */
+  const avgVolume = useMemo(() => {
+    const bars = candles?.bars ?? [];
+    const recent = bars
+      .slice(-20)
+      .map((bar) => bar.volume)
+      .filter((value): value is number => typeof value === "number" && value > 0);
+    if (recent.length === 0) return null;
+    return recent.reduce((sum, value) => sum + value, 0) / recent.length;
+  }, [candles]);
+
   /* 布林通道：由實際收盤價算出的中軌與上下軌（後端目前只提供 MA/MACD/KDJ/RSI） */
   const extraSeries = useMemo<ChartExtraSeries[]>(() => {
     const bars = candles?.bars ?? [];
@@ -950,7 +963,7 @@ export function App() {
 
         {tab === "quote" ? (
           <div
-            className="grid grid-cols-1 gap-4 xl:grid-cols-[248px_minmax(0,1fr)_320px]"
+            className="grid grid-cols-1 gap-4 xl:grid-cols-[272px_minmax(0,1fr)_320px]"
             style={{ gap: settings.layout.density === "compact" ? 10 : 16 }}
           >
             {/* 左欄：目前市場的標的清單（桌機看盤工作站） */}
@@ -973,6 +986,14 @@ export function App() {
                     items={items}
                     selected={currentSymbol}
                     onSelect={selectSymbol}
+                    groups={settings.watchlist.groups}
+                    activeGroup={settings.watchlist.activeGroup}
+                    onGroupChange={(id) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        watchlist: { ...prev.watchlist, activeGroup: id },
+                      }))
+                    }
                   />
                 </div>
               </Panel>
@@ -1000,24 +1021,43 @@ export function App() {
                 </button>
               </div>
 
-              <QuoteCard
-                item={currentItem}
-                quote={quote}
-                marketLabel={marketLabel}
-                symbol={currentSymbol}
-                delayed={marketDelayed}
-                note={marketNote}
-                detailOpen={panels.detail !== false}
-                onDetailChange={(open) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    layout: {
-                      ...prev.layout,
-                      panels: { ...prev.layout.panels, detail: open },
-                    },
-                  }))
-                }
-              />
+              {/* 桌機：報價＋明細一張卡；手機：只留精簡一行，明細移到圖表下方，首屏留給圖表 */}
+              <div className="hidden xl:block">
+                <QuoteCard
+                  item={currentItem}
+                  quote={quote}
+                  marketLabel={marketLabel}
+                  symbol={currentSymbol}
+                  delayed={marketDelayed}
+                  note={marketNote}
+                  avgVolume={avgVolume}
+                  detailOpen={panels.detail !== false}
+                  onDetailChange={(open) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      layout: {
+                        ...prev.layout,
+                        panels: { ...prev.layout.panels, detail: open },
+                      },
+                    }))
+                  }
+                />
+              </div>
+              <div className="xl:hidden">
+                <Card className="rise">
+                  <CardContent className="px-4 py-2.5">
+                    <QuoteSummary
+                      item={currentItem}
+                      quote={quote}
+                      marketLabel={marketLabel}
+                      symbol={currentSymbol}
+                      delayed={marketDelayed}
+                      note={marketNote}
+                      compact
+                    />
+                  </CardContent>
+                </Card>
+              </div>
 
               <Panel
                 title="走勢圖"
@@ -1044,15 +1084,89 @@ export function App() {
                       {interval}
                     </button>
                   ))}
-                  <span className="mono ml-auto text-[11px] text-fg-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        chart: { ...prev.chart, volume: !prev.chart.volume },
+                      }))
+                    }
+                    aria-pressed={settings.chart.volume}
+                    title="成交量副圖"
+                    className={cn(
+                      "t-fast ml-auto rounded-[6px] border px-2 py-0.5 text-[11px]",
+                      settings.chart.volume
+                        ? "border-accent/50 bg-accent-soft text-accent"
+                        : "border-line text-fg-3 hover:text-fg-2",
+                    )}
+                  >
+                    量
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        chart: {
+                          ...prev.chart,
+                          crosshairLegend: !prev.chart.crosshairLegend,
+                        },
+                      }))
+                    }
+                    aria-pressed={settings.chart.crosshairLegend}
+                    title="十字游標讀數"
+                    className={cn(
+                      "t-fast rounded-[6px] border px-2 py-0.5 text-[11px]",
+                      settings.chart.crosshairLegend
+                        ? "border-accent/50 bg-accent-soft text-accent"
+                        : "border-line text-fg-3 hover:text-fg-2",
+                    )}
+                  >
+                    游標
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileControlsOpen((value) => !value)}
+                    aria-pressed={mobileControlsOpen}
+                    title="指標設定"
+                    className={cn(
+                      "t-fast rounded-[6px] border px-2 py-0.5 text-[11px] xl:hidden",
+                      mobileControlsOpen
+                        ? "border-accent/50 bg-accent-soft text-accent"
+                        : "border-line text-fg-3 hover:text-fg-2",
+                    )}
+                  >
+                    指標
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePanel("controls")}
+                    aria-pressed={panels.controls !== false}
+                    title="指標設定"
+                    className={cn(
+                      "t-fast hidden rounded-[6px] border px-2 py-0.5 text-[11px] xl:inline",
+                      panels.controls !== false
+                        ? "border-accent/50 bg-accent-soft text-accent"
+                        : "border-line text-fg-3 hover:text-fg-2",
+                    )}
+                  >
+                    指標
+                  </button>
+                  <span className="mono text-[11px] text-fg-3">
                     {candlesError
                       ? "載入失敗"
                       : (candles?.bars.length ?? 0) + " 根 " + intervals[market] + " K 線"}
                   </span>
                 </div>
 
-                {panels.controls !== false ? (
-                  <div className="border-b border-line px-3 py-2">
+                {panels.controls !== false || mobileControlsOpen ? (
+                  <div
+                    className={cn(
+                      "border-b border-line px-3 py-2",
+                      mobileControlsOpen ? "" : "hidden xl:block",
+                    )}
+                  >
                     <ChartControls
                       chartType={settings.chart.type}
                       onChartType={(value) =>
@@ -1173,6 +1287,18 @@ export function App() {
                   </p>
                 ) : null}
               </Panel>
+
+              {/* 手機：報價明細放到圖表下方，首屏留給圖表 */}
+              <div className="xl:hidden">
+                <div className="rounded-panel border border-line bg-ink-900 px-4 py-3">
+                  <p className="mb-1 text-[11px] font-bold tracking-wide text-fg-3">報價明細</p>
+                  <QuoteDetail
+                    quote={quote}
+                    symbol={currentSymbol}
+                    avgVolume={avgVolume}
+                  />
+                </div>
+              </div>
             </div>
 
             {/* 右欄：分析與新聞快訊 */}
@@ -1352,6 +1478,10 @@ export function App() {
         ) : null}
       </main>
 
+      <p className="mono mx-auto hidden w-full max-w-[1600px] px-3 pt-3 text-[11px] text-fg-3 sm:px-6 xl:block">
+        快捷鍵　1-5 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
+      </p>
+
       <footer className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-2 sm:px-6">
         <p className="border-t border-line pt-4 text-xs text-fg-3">
           介面設計方法：
@@ -1443,7 +1573,19 @@ export function App() {
               </button>
             </header>
             <div className="overflow-y-auto">
-              <Watchlist items={items} selected={currentSymbol} onSelect={selectSymbol} />
+              <Watchlist
+                items={items}
+                selected={currentSymbol}
+                onSelect={selectSymbol}
+                groups={settings.watchlist.groups}
+                activeGroup={settings.watchlist.activeGroup}
+                onGroupChange={(id) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    watchlist: { ...prev.watchlist, activeGroup: id },
+                  }))
+                }
+              />
             </div>
           </div>
         </div>
