@@ -157,6 +157,8 @@ export function TutorialWorkbench({
   );
 
   const scene: DemoScene = conceptDemo ? conceptDemo.scene : state === "match" ? demo.matched : demo.unmatched;
+  /** 這個策略缺資料：狀態切換要明確顯示資料不足，不能假裝有符合／不符合 */
+  const cannotDemo = !conceptDemo && demo.current === "unknown" && Boolean(demo.missing);
   const extraSeries = conceptDemo ? conceptDemo.extra : demo.extra;
 
   /* 聚焦時間窗：把示範那一段 K 線放進畫面（仍是同一份實際資料的切片） */
@@ -255,7 +257,7 @@ export function TutorialWorkbench({
     rootRef.current?.focus();
   }, []);
 
-  const body = sectionBody(section, strategy);
+  const body = sectionBody(section, strategy, !cannotDemo);
 
   return (
     <div
@@ -327,55 +329,91 @@ export function TutorialWorkbench({
           <section className="flex min-w-0 flex-col gap-2 rounded-panel border border-line bg-ink-900 p-2 sm:p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5" role="group" aria-label="切換條件狀態">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConcept(null);
-                    setState("match");
-                  }}
-                  aria-pressed={!concept && state === "match"}
-                  className={cn(
-                    "t-fast rounded-key border px-2.5 py-1 text-label",
-                    !concept && state === "match"
-                      ? "border-up/60 bg-up/10 font-bold text-up"
-                      : "border-line text-fg-3 hover:text-fg-2",
-                  )}
-                >
-                  符合條件
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConcept(null);
-                    setState("mismatch");
-                  }}
-                  aria-pressed={!concept && state === "mismatch"}
-                  className={cn(
-                    "t-fast rounded-key border px-2.5 py-1 text-label",
-                    !concept && state === "mismatch"
-                      ? "border-down/60 bg-down/10 font-bold text-down"
-                      : "border-line text-fg-3 hover:text-fg-2",
-                  )}
-                >
-                  不符合條件
-                </button>
+                {cannotDemo ? (
+                  <span
+                    data-demo-unavailable=""
+                    className="rounded-key border border-line-strong bg-ink-850 px-2.5 py-1 text-label font-bold text-fg-2"
+                  >
+                    資料不足・無法示範
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConcept(null);
+                        setState("match");
+                      }}
+                      aria-pressed={!concept && state === "match"}
+                      className={cn(
+                        "t-fast rounded-key border px-2.5 py-1 text-label",
+                        !concept && state === "match"
+                          ? "border-up/60 bg-up/10 font-bold text-up"
+                          : "border-line text-fg-3 hover:text-fg-2",
+                      )}
+                    >
+                      符合條件
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConcept(null);
+                        setState("mismatch");
+                      }}
+                      aria-pressed={!concept && state === "mismatch"}
+                      className={cn(
+                        "t-fast rounded-key border px-2.5 py-1 text-label",
+                        !concept && state === "mismatch"
+                          ? "border-down/60 bg-down/10 font-bold text-down"
+                          : "border-line text-fg-3 hover:text-fg-2",
+                      )}
+                    >
+                      不符合條件
+                    </button>
+                  </>
+                )}
               </div>
               <p className="mono text-label text-fg-3">
                 {conceptDemo ? "概念示範" : demo.period ?? ""}
               </p>
             </div>
 
-            <p
-              data-demo-verdict={state}
-              className={cn(
-                "rounded-key border px-2.5 py-1.5 text-label leading-relaxed",
-                concept || state === "match"
-                  ? "border-up/30 bg-up/5 text-fg-2"
-                  : "border-line-strong bg-ink-850 text-fg-2",
-              )}
-            >
-              {scene.verdict}
-            </p>
+            {cannotDemo ? (
+              <div
+                data-demo-missing=""
+                className="rounded-key border border-line-strong bg-ink-850 px-2.5 py-2"
+              >
+                <p className="text-label font-bold text-fg-2">{demo.missing}</p>
+                {demo.needs && demo.needs.length > 0 ? (
+                  <>
+                    <p className="mt-1 text-label text-fg-3">要在圖上示範，需要這些資料：</p>
+                    <ul className="mt-1 space-y-0.5">
+                      {demo.needs.map((need, index) => (
+                        <li key={index} className="flex gap-1.5 text-label leading-relaxed text-fg-2">
+                          <span aria-hidden className="mt-[7px] size-1 shrink-0 rounded-full bg-fg-3" />
+                          <span>{need}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                <p className="mt-1 text-label text-fg-3">
+                  下面的 K 線仍是實際資料；但沒有上述資料就算不出這個策略的判定，所以圖上不標任何價位或買賣點。
+                </p>
+              </div>
+            ) : (
+              <p
+                data-demo-verdict={concept ? "concept" : state}
+                className={cn(
+                  "rounded-key border px-2.5 py-1.5 text-label leading-relaxed",
+                  concept || state === "match"
+                    ? "border-up/30 bg-up/5 text-fg-2"
+                    : "border-line-strong bg-ink-850 text-fg-2",
+                )}
+              >
+                {scene.verdict}
+              </p>
+            )}
 
             {window_.bars.length > 0 ? (
               <div className="relative w-full overflow-hidden">
@@ -431,7 +469,7 @@ export function TutorialWorkbench({
             ) : null}
 
             {/* 圖上標註清單：每個價位與標記都附上計算理由 */}
-            <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <div className={cn("mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2", cannotDemo && "hidden")}>
               {scene.levels.map((level) => (
                 <div key={level.id} data-demo-level="" className="rounded-key border border-line px-2 py-1.5">
                   <p className="mono text-label text-fg">{level.label}</p>
@@ -583,7 +621,7 @@ type SectionBody = {
 };
 
 /** 八個區塊的內容對應：靜態說明取自後端策略資料，數值由上面的計算補上 */
-function sectionBody(section: SectionId, strategy: Strategy | null): SectionBody {
+function sectionBody(section: SectionId, strategy: Strategy | null, canDemo = true): SectionBody {
   if (!strategy) {
     return { heading: null, paragraphs: [], bullets: [], footer: null };
   }
@@ -603,11 +641,17 @@ function sectionBody(section: SectionId, strategy: Strategy | null): SectionBody
       return {
         heading: "圖上示範",
         paragraphs: strategy.chartHint ? [strategy.chartHint] : [],
-        bullets: [
-          "左圖每一個價位線與買賣標記都由目前這份 K 線算出來，不是畫上去的示意圖。",
-          "切「符合條件」會跳到資料中最近一次真的成立的 K 線；切「不符合條件」會停在最近一根，並列出還差多少。",
-          "下方「概念示範」可以單獨看均線交叉、突破、支撐壓力、停損停利與回撤。",
-        ],
+        bullets: canDemo
+          ? [
+              "左圖每一個價位線與買賣標記都由目前這份 K 線算出來，不是畫上去的示意圖。",
+              "切「符合條件」會跳到資料中最近一次真的成立的 K 線；切「不符合條件」會停在最近一根，並列出還差多少。",
+              "下方「概念示範」可以單獨看均線交叉、突破、支撐壓力、停損停利與回撤。",
+            ]
+          : [
+              "這個策略缺示範需要的資料，所以圖上不標任何價位線或買賣點，只留實際 K 線。",
+              "左圖上方已列出「需要哪些資料」；補齊之後這裡才會出現圖上示範。",
+              "下方「概念示範」是通用的技術概念，仍然可以看。",
+            ],
         footer: null,
       };
     case "entry":

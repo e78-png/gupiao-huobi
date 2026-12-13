@@ -77,6 +77,8 @@ export type StrategyDemo = {
   current: "match" | "mismatch" | "unknown";
   /** 資料不足時的原因 */
   missing: string | null;
+  /** 資料不足時，明確列出需要哪些資料才能示範 */
+  needs?: string[];
 };
 
 const EMPTY_SCENE = (verdict: string): DemoScene => ({
@@ -924,17 +926,11 @@ function demoVolatilityTarget(ctx: DemoContext, target = 0.2): StrategyDemo {
   };
 }
 
-/** 定期定額／網格／再平衡／價值股息：用實際收盤算「成本線」與「投入點」 */
-function demoAllocation(
-  ctx: DemoContext,
-  strategyId: string,
-  label: string,
-  period: string,
-  step: number,
-): StrategyDemo {
+/** 定期定額：用實際收盤算「投入點」與「平均成本」（其他配置型策略不共用這一套） */
+function demoDca(ctx: DemoContext, step = 20): StrategyDemo {
   const { bars, close } = ctx;
   const last = bars.length - 1;
-  const base = { strategyId, period, extra: [] as DemoExtra[] };
+  const base = { strategyId: "dca", period: "每 " + step + " 根投入一次", extra: [] as DemoExtra[] };
   if (bars.length < step * 2 + 2) {
     return {
       ...base,
@@ -944,13 +940,18 @@ function demoAllocation(
       missing: "示範需要至少 " + (step * 2 + 2) + " 根 K 線",
     };
   }
-  // 每 step 根投入一次：只用實際收盤價
   const points: number[] = [];
   for (let i = bars.length - 1; i >= 0; i -= step) points.push(i);
   points.reverse();
   const prices = points.map((i) => close[i]).filter(isNum);
   if (prices.length === 0) {
-    return { ...base, matched: EMPTY_SCENE("沒有可用的收盤價"), unmatched: EMPTY_SCENE("沒有可用的收盤價"), current: "unknown", missing: "收盤價尚未提供" };
+    return {
+      ...base,
+      matched: EMPTY_SCENE("沒有可用的收盤價"),
+      unmatched: EMPTY_SCENE("沒有可用的收盤價"),
+      current: "unknown",
+      missing: "收盤價尚未提供",
+    };
   }
   const avgCost = prices.reduce((acc, v) => acc + v, 0) / prices.length;
   const nowClose = close[last];
@@ -962,24 +963,297 @@ function demoAllocation(
       ts: bars[i].ts,
       price,
       side: "buy",
-      label: label + " " + fmt(price),
+      label: "定期定額買入 " + fmt(price),
       reason: "每 " + step + " 根投入一次（用實際收盤價）",
     });
   });
-  const costLine: DemoLevel[] = [{ id: "tut-alloc-cost", kind: "support", label: "平均成本 " + fmt(avgCost), value: avgCost, reason: "所有投入點的實際收盤平均" }];
+  const costLine: DemoLevel[] = [
+    {
+      id: "tut-dca-cost",
+      kind: "support",
+      label: "平均成本 " + fmt(avgCost),
+      value: avgCost,
+      reason: "所有投入點的實際收盤平均",
+    },
+  ];
   const above = isNum(nowClose) ? nowClose - avgCost : null;
   const evidence: DemoEvidence[] = [
     { label: "投入次數", text: prices.length + " 次" },
     { label: "平均成本", text: fmt(avgCost) },
     { label: "最新收盤", text: fmt(nowClose) },
-    { label: "目前損益", text: isNum(above) ? (above >= 0 ? "+" : "") + gapText(above) + "（" + ((above / avgCost) * 100).toFixed(2) + "%）" : "尚未提供" },
+    {
+      label: "目前損益",
+      text: isNum(above)
+        ? (above >= 0 ? "+" : "") + gapText(above) + "（" + ((above / avgCost) * 100).toFixed(2) + "%）"
+        : "尚未提供",
+    },
   ];
   return {
     ...base,
-    matched: sceneOf("符合條件：價格在平均成本附近或之下，持續投入能壓低平均成本", costLine, marks.filter((m) => m.ts <= bars[Math.max(0, points[points.length - 1])].ts), null, evidence, last),
-    unmatched: sceneOf("不符合條件：價格明顯高於平均成本，同樣金額買到的單位變少，加碼效率下降", costLine.filter(() => true), [marks[marks.length - 1]].filter(Boolean), null, evidence, last),
+    matched: sceneOf(
+      "符合條件：價格在平均成本附近或之下，持續投入能壓低平均成本",
+      costLine,
+      marks.filter((m) => m.ts <= bars[Math.max(0, points[points.length - 1])].ts),
+      null,
+      evidence,
+      last,
+    ),
+    unmatched: sceneOf(
+      "不符合條件：價格明顯高於平均成本，同樣金額買到的單位變少，加碼效率下降",
+      costLine,
+      [marks[marks.length - 1]].filter((m): m is DemoMark => Boolean(m)),
+      null,
+      evidence,
+      last,
+    ),
     current: isNum(above) ? (above <= 0 ? "match" : "mismatch") : "unknown",
     missing: null,
+  };
+}
+
+/**
+ * 網格交易：用實際價格區間切格，走一遍 K 線看每一格什麼時候被觸及。
+ *
+ * 網格區間取「資料前 2/3 的實際最高／最低價」（等於画格子當下看得到的範圍），
+ * 後 1/3 用來驗證價格有沒有跑出格子；跑出去就是網格失效的真實案例。
+ */
+function demoGrid(ctx: DemoContext, gridCount = 6): StrategyDemo {
+  const { bars, close } = ctx;
+  const last = bars.length - 1;
+  const base = {
+    strategyId: "grid_trading",
+    period: gridCount + " 格・依實際價格區間切格",
+    extra: [] as DemoExtra[],
+  };
+  if (bars.length < 40) {
+    return {
+      ...base,
+      matched: EMPTY_SCENE("資料不足"),
+      unmatched: EMPTY_SCENE("資料不足"),
+      current: "unknown",
+      missing: "畫網格需要至少 40 根 K 線，目前只有 " + bars.length + " 根",
+    };
+  }
+
+  const setupEnd = Math.max(20, Math.floor(bars.length * 0.66));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < setupEnd; i += 1) {
+    const low = bars[i].low;
+    const high = bars[i].high;
+    if (isNum(low) && low < lo) lo = low;
+    if (isNum(high) && high > hi) hi = high;
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+    return {
+      ...base,
+      matched: EMPTY_SCENE("資料不足"),
+      unmatched: EMPTY_SCENE("資料不足"),
+      current: "unknown",
+      missing: "前 " + setupEnd + " 根 K 線的高低價不完整，畫不出網格",
+    };
+  }
+
+  const step = (hi - lo) / gridCount;
+  const priceOfGrid = (k: number) => lo + step * k;
+  const gridOfPrice = (price: number) =>
+    Math.min(gridCount - 1, Math.max(0, Math.floor((price - lo) / step)));
+
+  let firstIndex = -1;
+  let baseGrid = 0;
+  for (let i = 0; i < setupEnd; i += 1) {
+    const price = close[i];
+    if (isNum(price)) {
+      firstIndex = i;
+      baseGrid = gridOfPrice(price);
+      break;
+    }
+  }
+
+  const buys: DemoMark[] = [];
+  const sells: DemoMark[] = [];
+  let exitIndex = -1;
+  let exitAbove = false;
+  let cursor = baseGrid;
+  /** 最後一根仍在網格區間內的 K 線（示範「符合條件」要看這根，不是看跑出區間後的最新價） */
+  let lastValidIndex = firstIndex;
+  let lastValidGrid = baseGrid;
+
+  for (let i = firstIndex + 1; i <= last; i += 1) {
+    const price = close[i];
+    if (!isNum(price)) continue;
+    if (price > hi || price < lo) {
+      exitIndex = i;
+      exitAbove = price > hi;
+      break;
+    }
+    const grid = gridOfPrice(price);
+    if (grid < cursor) {
+      buys.push({
+        ts: bars[i].ts,
+        price,
+        side: "buy",
+        label: "買第 " + (grid + 1) + " 格 " + fmt(priceOfGrid(grid)),
+        reason: "價格從第 " + (cursor + 1) + " 格跌進第 " + (grid + 1) + " 格",
+      });
+    } else if (grid > cursor) {
+      sells.push({
+        ts: bars[i].ts,
+        price,
+        side: "sell",
+        label: "賣到第 " + (grid + 1) + " 格 " + fmt(priceOfGrid(grid)),
+        reason: "價格從第 " + (cursor + 1) + " 格漲回第 " + (grid + 1) + " 格",
+      });
+    }
+    cursor = grid;
+    lastValidIndex = i;
+    lastValidGrid = grid;
+  }
+
+  const nowClose = close[last];
+  const lastValidDate = tsLabel(bars[lastValidIndex].ts);
+  const gridLines = (markGrid: number): DemoLevel[] => {
+    const lines: DemoLevel[] = [];
+    for (let k = 0; k < gridCount; k += 1) {
+      const value = priceOfGrid(k);
+      lines.push({
+        id: "tut-grid-" + k,
+        kind: k <= markGrid ? "support" : "resistance",
+        label: "第 " + (k + 1) + " 格 " + fmt(value),
+        value,
+        reason: "區間 " + fmt(lo) + "–" + fmt(hi) + " 均分 " + gridCount + " 格後的價位",
+      });
+    }
+    return lines;
+  };
+
+  const evidence: DemoEvidence[] = [
+    { label: "網格區間", text: fmt(lo) + "–" + fmt(hi) },
+    { label: "格距", text: fmt(step) },
+    { label: "實際成交", text: "買 " + buys.length + " 次／賣 " + sells.length + " 次" },
+    { label: "最新收盤", text: fmt(nowClose) },
+    {
+      label: "最後在區間內",
+      text: lastValidDate + "（第 " + (lastValidGrid + 1) + " 格）",
+    },
+    { label: "網格狀態", text: exitIndex >= 0 ? "在 " + tsLabel(bars[exitIndex].ts) + " 失效" : "區間內運作中" },
+  ];
+
+  /* 標記清單：同一格的同向成交只留最近一次，避免清單被來回震盪灌滿 */
+  const seenKey = new Set<string>();
+  const staged = [...buys, ...sells]
+    .sort((x, y) => y.ts - x.ts)
+    .filter((mark) => {
+      const key = mark.side + "|" + mark.label;
+      if (seenKey.has(key)) return false;
+      seenKey.add(key);
+      return true;
+    })
+    .slice(0, 8)
+    .sort((x, y) => x.ts - y.ts);
+
+  const fills = buys.length + sells.length;
+  const matched = sceneOf(
+    fills > 0
+      ? "符合條件：網格 " +
+        fmt(lo) +
+        "–" +
+        fmt(hi) +
+        "（" +
+        gridCount +
+        " 格、格距 " +
+        fmt(step) +
+        "）在 " +
+        lastValidDate +
+        " 之前價格都在區間內，實際成交 買 " +
+        buys.length +
+        "／賣 " +
+        sells.length +
+        "，當時在第 " +
+        (lastValidGrid + 1) +
+        " 格"
+      : "這段資料裡價格沒有跨過任何一格，網格沒有成交",
+    gridLines(lastValidGrid),
+    staged,
+    null,
+    evidence,
+    lastValidIndex,
+  );
+
+  const exitLevel: DemoLevel[] =
+    exitIndex >= 0 && isNum(close[exitIndex])
+      ? [
+          {
+            id: "tut-grid-exit",
+            kind: exitAbove ? ("resistance" as const) : ("support" as const),
+            label: (exitAbove ? "上界 " : "下界 ") + fmt(exitAbove ? hi : lo),
+            value: exitAbove ? hi : lo,
+            reason: "價格跑到這裡之外，網格就失去作用",
+          },
+        ]
+      : [];
+
+  const unmatched =
+    exitIndex >= 0
+      ? sceneOf(
+          "不符合條件：" +
+            tsLabel(bars[exitIndex].ts) +
+            " 收盤 " +
+            fmt(close[exitIndex]) +
+            " 跑出網格" +
+            (exitAbove ? "上界 " + fmt(hi) : "下界 " + fmt(lo)) +
+            "，網格失效（要重新畫區間）",
+          exitLevel,
+          isNum(close[exitIndex])
+            ? [
+                {
+                  ts: bars[exitIndex].ts,
+                  price: close[exitIndex]!,
+                  side: "sell",
+                  label: "跑出網格 " + fmt(close[exitIndex]),
+                  reason: "收盤超出畫格子時的價格區間",
+                },
+              ]
+            : [],
+          null,
+          evidence,
+          exitIndex,
+        )
+      : sceneOf(
+          "不符合條件：這段資料裡價格沒有跑出網格區間 " +
+            fmt(lo) +
+            "–" +
+            fmt(hi) +
+            "，所以沒有失效的案例可示範",
+          gridLines(lastValidGrid),
+          [],
+          null,
+          evidence,
+          lastValidIndex,
+        );
+
+  return {
+    ...base,
+    matched,
+    unmatched,
+    current: exitIndex >= 0 ? "mismatch" : "match",
+    missing: null,
+  };
+}
+
+/**
+ * 這個策略需要的資料後端目前沒有 → 明確說出來，不拿別的策略的示範頂替。
+ */
+function demoUnavailable(strategyId: string, reason: string, needs: string[]): StrategyDemo {
+  return {
+    strategyId,
+    period: null,
+    extra: [],
+    matched: EMPTY_SCENE("資料不足，無法示範"),
+    unmatched: EMPTY_SCENE("資料不足，無法示範"),
+    current: "unknown",
+    missing: reason,
+    needs,
   };
 }
 
@@ -1035,13 +1309,29 @@ export function buildStrategyDemo(
       return demoVolatilityTarget(ctx, raw > 1 ? raw / 100 : raw);
     }
     case "dca":
-      return demoAllocation(ctx, "dca", "定期定額買入", "每 20 根投入一次", 20);
+      return demoDca(ctx, 20);
     case "grid_trading":
-      return demoAllocation(ctx, "grid_trading", "網格買入", "每 20 根一格", 20);
+      return demoGrid(ctx, 6);
     case "rebalance_allocation":
-      return demoAllocation(ctx, "rebalance_allocation", "再平衡買入", "每 40 根再平衡一次", 40);
+      return demoUnavailable(
+        "rebalance_allocation",
+        "缺少跨資產的權重與報酬資料，無法在圖上示範再平衡（不用平均成本頂替）",
+        [
+          "各資產的目前權重與目標權重（例：台股 50%／美股 30%／債券 20%）",
+          "各資產在同一段期間的實際價格或報酬序列",
+          "停泊現金與手續費（再平衡要算出實際交易金額）",
+        ],
+      );
     case "value_dividend":
-      return demoAllocation(ctx, "value_dividend", "價值買入", "每 60 根檢視一次", 60);
+      return demoUnavailable(
+        "value_dividend",
+        "後端目前沒有本益比與現金殖利率資料（來源標記為 not_available），算不出便宜／貴的判定，無法在圖上示範",
+        [
+          "本益比（PE）時間序列",
+          "每股盈餘（EPS）",
+          "現金股利與殖利率",
+        ],
+      );
     default:
       return {
         strategyId,
