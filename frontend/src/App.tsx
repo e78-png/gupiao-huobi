@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { TopBar } from "./components/layout/TopBar";
-import { CandleChart } from "./components/panels/CandleChart";
+import { MarketMenu } from "./components/layout/MarketMenu";
+import { TabBar, TABS, type AppTab } from "./components/layout/TabBar";
+import { CandleChart, type ChartExtraSeries } from "./components/panels/CandleChart";
 import { EventMapPanel } from "./components/panels/EventMapPanel";
 import { NewsPanel } from "./components/panels/NewsPanel";
 import { OverlayList } from "./components/panels/OverlayList";
@@ -10,6 +12,23 @@ import { SentimentPanel } from "./components/panels/SentimentPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
 import { StrategyTutorial } from "./components/panels/StrategyTutorial";
 import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
+import { AnalysisPanel } from "./components/panels/AnalysisPanel";
+import { BacktestPanel } from "./components/panels/BacktestPanel";
+import { ChartControls } from "./components/panels/ChartControls";
+import { IndicatorDetailTable } from "./components/panels/IndicatorDetailTable";
+import { MacroPanel } from "./components/panels/MacroPanel";
+import { SettingsPanel } from "./components/panels/SettingsPanel";
+import { WorldSummaryPanel } from "./components/panels/WorldSummaryPanel";
+import { ShortcutHelp } from "./components/layout/ShortcutHelp";
+import {
+  hasStoredSettings,
+  loadSettings,
+  mergeSettings,
+  pullSettingsFromBackend,
+  saveSettings,
+  syncSettingsToBackend,
+  type AppSettings,
+} from "./lib/settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
 import { API_BASE, api } from "./lib/api";
 import { buildOverlayView } from "./lib/annotations";
@@ -39,12 +58,14 @@ const MARKET_FALLBACK: Record<MarketKey, string> = {
   twse: "台股",
   us: "美股",
   crypto: "加密",
+  gold: "黃金",
 };
 
 const NEWS_MARKET: Record<MarketKey, NewsMarket | null> = {
   twse: "tw",
   us: "us",
   crypto: null,
+  gold: null,
 };
 
 const NEWS_TITLE: Record<NewsMarket, string> = {
@@ -54,22 +75,83 @@ const NEWS_TITLE: Record<NewsMarket, string> = {
 
 const MARKET_ORDER: MarketKey[] = ["twse", "us", "crypto"];
 
+/** 頁尾顯示的市場狀態順序（含黃金；不同於上方自動輪替用的 MARKET_ORDER） */
+const FOOTER_MARKETS: MarketKey[] = ["twse", "us", "crypto", "gold"];
+
+/** 教學頁的免責聲明（與策略面板、逐步教學一致） */
+const TUTORIAL_DISCLAIMER = "輔助判讀・非投資建議；本專案不做自動下單。";
+
+/** 可收合的面板外框（桌機看盤工作站用）。 */
+function Panel({
+  title,
+  panelKey,
+  open,
+  onToggle,
+  children,
+  className,
+  bare,
+}: {
+  title: string;
+  panelKey: string;
+  open: boolean;
+  onToggle: (key: string) => void;
+  children: ReactNode;
+  className?: string;
+  /** true＝外層不加邊框（內部元件自己就是卡片） */
+  bare?: boolean;
+}) {
+  return (
+    <section
+      className={cn(
+        "min-w-0",
+        bare ? "" : "rounded-panel border border-line bg-ink-900",
+        className,
+      )}
+    >
+      <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+        <h2 className="text-[11px] font-bold tracking-wide text-fg-3">{title}</h2>
+        <button
+          type="button"
+          onClick={() => onToggle(panelKey)}
+          aria-expanded={open}
+          className="t-fast rounded-[6px] px-1.5 py-0.5 text-[11px] text-fg-3 hover:text-fg-2"
+        >
+          {open ? "收合" : "展開"}
+        </button>
+      </header>
+      {open ? <div className="min-w-0">{children}</div> : null}
+    </section>
+  );
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export function App() {
   const [market, setMarket] = useState<MarketKey>("twse");
+  /* 資料重抓計數：切換標的或週期後，分析／回測等面板重新計算 */
+  const [refreshKey, setRefreshKey] = useState(0);
+  /* 使用者自訂設定：localStorage ＋ 後端 SQLite，兩邊都會記住 */
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutOpen, setShortcutOpen] = useState(false);
+  /* 主要分頁：一次只顯示一頁，預設只看行情 */
+  const [tab, setTab] = useState<AppTab>("quote");
+  /* 手機：標的清單改由底部面板開啟（拇指可及） */
+  const [symbolSheetOpen, setSymbolSheetOpen] = useState(false);
   const [symbols, setSymbols] = useState<SymbolsPayload | null>(null);
   const [selected, setSelected] = useState<Record<MarketKey, string>>({
     twse: "",
     us: "",
     crypto: "",
+    gold: "",
   });
   const [intervals, setIntervals] = useState<Record<MarketKey, string>>({
     twse: "1d",
     us: "1d",
     crypto: "1d",
+    gold: "1d",
   });
   const [candles, setCandles] = useState<{
     bars: Bar[];
@@ -106,8 +188,6 @@ export function App() {
   const [strategiesLoading, setStrategiesLoading] = useState(true);
   const [strategiesUpdatedAt, setStrategiesUpdatedAt] = useState<number | null>(null);
   const [activeStrategies, setActiveStrategies] = useState<string[]>([]);
-  // 使用者自己調整過開關後，就不再自動套用預設（避免蓋掉使用者的選擇）
-  const strategiesTouched = useRef(false);
   const [overlays, setOverlays] = useState<OverlaysPayload | null>(null);
   const [overlaysError, setOverlaysError] = useState<string | null>(null);
   const [overlaysLoading, setOverlaysLoading] = useState(false);
@@ -317,7 +397,13 @@ export function App() {
     let alive = true;
     setCandlesError(null);
     api
-      .candles(symbol, intervals[market])
+      .candles(
+        symbol,
+        intervals[market],
+        300,
+        settings.indicators.maPeriods,
+        settings.indicators.rsiPeriod,
+      )
       .then((data) => {
         if (!alive) return;
         setCandles({
@@ -335,10 +421,18 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, [market, selected, intervals, applyQuote]);
+  }, [
+    market,
+    selected,
+    intervals,
+    applyQuote,
+    settings.indicators.maPeriods,
+    settings.indicators.rsiPeriod,
+  ]);
 
-  /* 新聞 */
+  /* 新聞（新聞分頁與行情分頁的新聞快訊需要時才抓） */
   useEffect(() => {
+    if (tab !== "news" && tab !== "quote") return;
     const target = NEWS_MARKET[market];
     if (!target) {
       setNews(null);
@@ -361,10 +455,11 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, [market]);
+  }, [market, tab]);
 
-  /* 社群情緒（美股） */
+  /* 社群情緒（美股；只在新聞分頁需要時才抓） */
   useEffect(() => {
+    if (tab !== "news") return;
     if (market !== "us") {
       setSentiment(null);
       setSentimentError(null);
@@ -388,10 +483,11 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, [market, selected]);
+  }, [market, selected, tab]);
 
   /* 策略清單（靜態規則＋出處；不含任何績效數字） */
   useEffect(() => {
+    if (tab !== "strategy" && tab !== "tutorial") return;
     let alive = true;
     setStrategiesLoading(true);
     api
@@ -402,14 +498,7 @@ export function App() {
         setStrategiesUpdatedAt(data.updatedAt);
         setStrategiesError(null);
         setStrategiesLoading(false);
-        // 預設就開啟可用的策略（尚未建置的那兩個不開），
-        // 讓使用者一進來就能在圖上看到判讀結果。
-        if (!strategiesTouched.current) {
-          const available = data.strategies
-            .filter((item) => item.signalAvailable)
-            .map((item) => item.id);
-          setActiveStrategies(available);
-        }
+        // 策略預設不套用：圖上先乾淨，使用者在「策略」分頁主動套用才會出現標註。
       })
       .catch((error) => {
         if (!alive) return;
@@ -420,12 +509,18 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [tab]);
 
-  /* 圖表疊加標註（依目前標的與週期） */
+  /* 圖表疊加標註（依目前標的與週期）；沒有套用策略時不需要抓 */
   useEffect(() => {
     const symbol = selected[market];
     if (!symbol) return;
+    if (activeStrategies.length === 0) {
+      setOverlays(null);
+      setOverlaysError(null);
+      setOverlaysLoading(false);
+      return;
+    }
     let alive = true;
     setOverlaysLoading(true);
     setOverlaysError(null);
@@ -445,7 +540,7 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, [market, selected, intervals]);
+  }, [market, selected, intervals, activeStrategies]);
 
   /* 教學內容：依實際 K 線算出最後一步的訊號與價位 */
   useEffect(() => {
@@ -485,8 +580,9 @@ export function App() {
     };
   }, [tutorial, tutorialStep]);
 
-  /* 全球事件地圖 */
+  /* 全球事件地圖（只在事件分頁需要時才抓） */
   useEffect(() => {
+    if (tab !== "events") return;
     let alive = true;
     api
       .events()
@@ -502,7 +598,7 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [tab]);
 
   /* 策略 id → 名稱（圖上標註要標出是哪一个策略產生的） */
   const strategyNames = useMemo(() => {
@@ -524,7 +620,6 @@ export function App() {
 
   const toggleStrategy = useCallback(
     (id: string) => {
-      strategiesTouched.current = true;
       const wasOn = activeStrategies.includes(id);
       if (!wasOn) {
         // 套用時讓圖上那組標註短暫發光，形成「套用到圖表」的轉場
@@ -540,16 +635,48 @@ export function App() {
 
   /* 開啟教學：順手把這個策略套到圖表（使用者明確點了教學），並捲到 K 線圖 */
   const openTutorial = useCallback((id: string) => {
-    strategiesTouched.current = true;
     setTutorialStrategyId(id);
     setTutorialStep(0);
     pulseToken.current += 1;
     setPulse({ strategyId: id, token: pulseToken.current });
     setActiveStrategies((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    // 教學最後一步要看圖上的標註，所以回到行情分頁
+    setTab("quote");
     window.setTimeout(() => {
       document.getElementById("kline-card")?.scrollIntoView({ block: "start" });
-    }, 60);
+    }, 120);
   }, []);
+
+  /* 選標的：桌機直接換；手機在底部面板裡選完就關閉面板 */
+  const selectSymbol = useCallback(
+    (symbol: string) => {
+      setSelected((prev) => ({ ...prev, [market]: symbol }));
+      setSymbolSheetOpen(false);
+    },
+    [market],
+  );
+
+  /* 快捷鍵：切換清單中的標的 */
+  const moveSymbol = useCallback(
+    (delta: number) => {
+      if (items.length === 0) return;
+      const index = items.findIndex((item) => itemSymbol(item) === currentSymbol);
+      const next = (index + delta + items.length) % items.length;
+      setSelected((prev) => ({ ...prev, [market]: itemSymbol(items[next]) }));
+    },
+    [items, currentSymbol, market],
+  );
+
+  /* 快捷鍵：切換 K 線週期 */
+  const moveInterval = useCallback(
+    (delta: number) => {
+      if (intervalOptions.length === 0) return;
+      const index = intervalOptions.indexOf(intervals[market]);
+      const next = (index + delta + intervalOptions.length) % intervalOptions.length;
+      setIntervals((prev) => ({ ...prev, [market]: intervalOptions[next] }));
+    },
+    [intervalOptions, intervals, market],
+  );
 
   const closeTutorial = useCallback(() => {
     setTutorialStrategyId(null);
@@ -572,7 +699,6 @@ export function App() {
 
   /* 全部開啟／全部關閉（只針對後端有提供訊號的策略） */
   const setAllStrategies = useCallback((enabled: boolean) => {
-    strategiesTouched.current = true;
     setActiveStrategies(
       enabled
         ? strategies.filter((item) => item.signalAvailable).map((item) => item.id)
@@ -580,18 +706,194 @@ export function App() {
     );
   }, [strategies]);
 
+  /* 面板收合狀態存在設定裡（面板 key：watchlist／chart／analysis／news／detail） */
+  const panels = settings.layout.panels;
+  const togglePanel = useCallback((key: string) => {
+    setSettings((prev) => ({
+      ...prev,
+      layout: {
+        ...prev.layout,
+        panels: {
+          ...prev.layout.panels,
+          [key]: !(prev.layout.panels[key] ?? true),
+        },
+      },
+    }));
+  }, []);
+
+  /* 圖上最多疊兩種指標（均線、布林通道）；其餘移到圖下方的明細表 */
+  const chartIndicatorIds = useMemo<("ma" | "boll")[]>(() => {
+    const enabled = settings.indicators.enabled;
+    return enabled.filter((id): id is "ma" | "boll" => id === "ma" || id === "boll").slice(0, 2);
+  }, [settings.indicators.enabled]);
+
+  const detailIndicatorIds = useMemo(() => {
+    const enabled = settings.indicators.enabled;
+    const onChart = enabled.filter((id): id is "ma" | "boll" => id === "ma" || id === "boll").slice(0, 2);
+    return enabled.filter((id) => !(onChart as string[]).includes(id));
+  }, [settings.indicators.enabled]);
+
+  /* 布林通道：由實際收盤價算出的中軌與上下軌（後端目前只提供 MA/MACD/KDJ/RSI） */
+  const extraSeries = useMemo<ChartExtraSeries[]>(() => {
+    const bars = candles?.bars ?? [];
+    if (!settings.indicators.enabled.includes("boll") || bars.length === 0) return [];
+    const period = Math.max(2, Math.round(settings.indicators.bollPeriod));
+    const dev = settings.indicators.bollDev;
+    const closes = bars.map((bar) => bar.close);
+    const upper: (number | null)[] = [];
+    const mid: (number | null)[] = [];
+    const lower: (number | null)[] = [];
+    for (let i = 0; i < closes.length; i += 1) {
+      if (i < period - 1) {
+        upper.push(null);
+        mid.push(null);
+        lower.push(null);
+        continue;
+      }
+      const window = closes
+        .slice(i - period + 1, i + 1)
+        .filter((value): value is number => typeof value === "number");
+      if (window.length < period) {
+        upper.push(null);
+        mid.push(null);
+        lower.push(null);
+        continue;
+      }
+      const mean = window.reduce((acc, value) => acc + value, 0) / window.length;
+      const variance =
+        window.reduce((acc, value) => acc + (value - mean) ** 2, 0) / window.length;
+      const sd = Math.sqrt(variance);
+      upper.push(mean + dev * sd);
+      mid.push(mean);
+      lower.push(mean - dev * sd);
+    }
+    return [
+      { id: "boll-upper", label: "布林上軌", color: "#6f7a90", values: upper },
+      { id: "boll-mid", label: "布林中軌", color: "#d9a441", values: mid },
+      { id: "boll-lower", label: "布林下軌", color: "#6f7a90", values: lower },
+    ];
+  }, [candles, settings.indicators.enabled, settings.indicators.bollPeriod, settings.indicators.bollDev]);
+
   /* 市場可用性與延遲說明一律取自 /api/health */
   const marketStatus = health?.markets?.[market];
   const marketLabel = marketStatus?.label ?? MARKET_FALLBACK[market];
   const marketDelayed = Boolean(marketStatus?.delayed);
   const marketNote = marketStatus?.note ?? null;
 
+  /* 各市場檔數：由 /api/health 帶出，不寫死 */
+  const marketCounts = useMemo(() => {
+    const byMarket = health?.counts?.quotes_by_market ?? {};
+    return {
+      twse: byMarket.twse ?? health?.twse_symbols,
+      us: byMarket.us ?? health?.us_symbols,
+      crypto: byMarket.crypto ?? health?.crypto_symbols,
+    };
+  }, [health]);
+
+  useEffect(() => {
+    setRefreshKey((value) => value + 1);
+  }, [currentSymbol, market, intervals]);
+
+  /* 設定：啟動時從後端合併一份（CLI／MCP 也共用這份），變動時寫回本機與後端 */
+  useEffect(() => {
+    let alive = true;
+    // 本機 localStorage 優先：後端只是鏡像，只補本機沒有的欄位。
+    // 否則後端存的舊值會蓋掉使用者在介面上剛做的切換。
+    const localWins = hasStoredSettings();
+    pullSettingsFromBackend()
+      .then((remote) => {
+        if (!alive || !remote) return;
+        setSettings((prev) => (localWins ? mergeSettings(remote, prev) : remote));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    saveSettings(settings);
+    const timer = window.setTimeout(() => {
+      syncSettingsToBackend(settings).catch(() => undefined);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [settings]);
+
+  /* 鍵盤快捷鍵（桌機）：分頁、切標的、切週期、收合面板、開設定 */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+      if (event.key === "?") {
+        setShortcutOpen((prev) => !prev);
+        return;
+      }
+      const digit = "12345".indexOf(event.key);
+      if (digit >= 0) {
+        setTab(TABS[digit].key);
+        event.preventDefault();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "j" || event.key === "ArrowDown") {
+        moveSymbol(1);
+        return;
+      }
+      if (key === "k" || event.key === "ArrowUp") {
+        moveSymbol(-1);
+        return;
+      }
+      if (event.key === "[") {
+        moveInterval(-1);
+        return;
+      }
+      if (event.key === "]") {
+        moveInterval(1);
+        return;
+      }
+      if (key === "i") {
+        togglePanel("controls");
+        return;
+      }
+      if (key === "a") {
+        togglePanel("analysis");
+        return;
+      }
+      if (key === "n") {
+        togglePanel("news");
+        return;
+      }
+      if (key === "s") {
+        setSettingsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [moveSymbol, moveInterval, togglePanel]);
+
   return (
     <div
       className={cn("min-h-screen", tutorialStrategyId && "lg:pr-[420px]")}
       data-motion={motionEnabled ? "on" : "off"}
+      data-theme={settings.layout.theme}
+      data-density={settings.layout.density}
     >
-      <TopBar market={market} onMarketChange={setMarket} conn={conn} health={health} />
+      <TopBar
+        conn={conn}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShortcuts={() => setShortcutOpen(true)}
+      />
 
       {STATIC_MODE ? (
         <div className="border-b border-line bg-ink-900 px-3 py-2 sm:px-6">
@@ -629,7 +931,9 @@ export function App() {
         </div>
       ) : null}
 
-      <main className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5">
+      <TabBar value={tab} onChange={setTab} />
+
+      <main className="mx-auto w-full max-w-[1600px] px-3 pb-24 pt-4 sm:px-6 md:pb-10">
         {fatal ? (
           <Card className="mb-4">
             <CardHeader>
@@ -644,40 +948,84 @@ export function App() {
           </Card>
         ) : null}
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-5">
-          <Watchlist
-            items={items}
-            selected={currentSymbol}
-            marketLabel={marketLabel}
-            delayed={marketDelayed}
-            note={marketNote}
-            onSelect={(symbol) =>
-              setSelected((prev) => ({ ...prev, [market]: symbol }))
-            }
-          />
-
-          <div className="flex min-w-0 flex-col gap-4">
-            <QuoteCard
-              item={currentItem}
-              quote={quote}
-              marketLabel={marketLabel}
-              symbol={currentSymbol}
-              delayed={marketDelayed}
-              note={marketNote}
-            />
-
-            <Card className="rise" id="kline-card">
-              <CardHeader className="flex-wrap gap-3">
-                <div className="flex min-w-0 flex-col">
-                  <CardTitle>K 線</CardTitle>
-                  <CardDescription className="mono">
-                    {candlesError
-                      ? "載入失敗"
-                      : (candles?.bars.length ?? 0) + " 根 " + intervals[market] + " K 線"}
-                  </CardDescription>
+        {tab === "quote" ? (
+          <div
+            className="grid grid-cols-1 gap-4 xl:grid-cols-[248px_minmax(0,1fr)_320px]"
+            style={{ gap: settings.layout.density === "compact" ? 10 : 16 }}
+          >
+            {/* 左欄：目前市場的標的清單（桌機看盤工作站） */}
+            <aside className="hidden xl:block">
+              <Panel
+                title="標的清單"
+                panelKey="watchlist"
+                open={panels.watchlist !== false}
+                onToggle={togglePanel}
+              >
+                <div className="p-2">
+                  <MarketMenu
+                    market={market}
+                    onChange={setMarket}
+                    counts={marketCounts}
+                  />
                 </div>
+                <div className="max-h-[calc(100vh-330px)] overflow-y-auto">
+                  <Watchlist
+                    items={items}
+                    selected={currentSymbol}
+                    onSelect={selectSymbol}
+                  />
+                </div>
+              </Panel>
+            </aside>
 
-                <div className="flex flex-wrap items-center gap-2">
+            {/* 中欄：報價與主圖 */}
+            <div className="flex min-w-0 flex-col gap-4">
+              {/* 手機：市場＋標的（拇指可及） */}
+              <div className="flex items-center gap-2 xl:hidden">
+                <MarketMenu
+                  market={market}
+                  onChange={setMarket}
+                  counts={marketCounts}
+                  className="w-[132px] shrink-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSymbolSheetOpen(true)}
+                  className="t-fast flex h-[38px] min-w-0 flex-1 items-center justify-between gap-2 rounded-key border border-line px-3 text-sm text-fg"
+                >
+                  <span className="truncate">{currentItem?.name ?? "選擇標的"}</span>
+                  <span aria-hidden className="text-[10px] text-fg-3">
+                    ▼
+                  </span>
+                </button>
+              </div>
+
+              <QuoteCard
+                item={currentItem}
+                quote={quote}
+                marketLabel={marketLabel}
+                symbol={currentSymbol}
+                delayed={marketDelayed}
+                note={marketNote}
+                detailOpen={panels.detail !== false}
+                onDetailChange={(open) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    layout: {
+                      ...prev.layout,
+                      panels: { ...prev.layout.panels, detail: open },
+                    },
+                  }))
+                }
+              />
+
+              <Panel
+                title="走勢圖"
+                panelKey="chart"
+                open={panels.chart !== false}
+                onToggle={togglePanel}
+              >
+                <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
                   {intervalOptions.map((interval) => (
                     <button
                       key={interval}
@@ -696,42 +1044,175 @@ export function App() {
                       {interval}
                     </button>
                   ))}
+                  <span className="mono ml-auto text-[11px] text-fg-3">
+                    {candlesError
+                      ? "載入失敗"
+                      : (candles?.bars.length ?? 0) + " 根 " + intervals[market] + " K 線"}
+                  </span>
                 </div>
-              </CardHeader>
 
-              <CardContent>
-                {candlesError ? (
-                  <p className="py-6 text-xs text-fg-3">{candlesError}</p>
-                ) : candles && candles.bars.length > 0 ? (
-                  <CandleChart
-                    bars={candles.bars}
-                    indicators={candles.indicators}
+                {panels.controls !== false ? (
+                  <div className="border-b border-line px-3 py-2">
+                    <ChartControls
+                      chartType={settings.chart.type}
+                      onChartType={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          chart: { ...prev.chart, type: value },
+                        }))
+                      }
+                      showGrid={settings.chart.grid}
+                      onShowGrid={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          chart: { ...prev.chart, grid: value },
+                        }))
+                      }
+                      showVolume={settings.chart.volume}
+                      onShowVolume={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          chart: { ...prev.chart, volume: value },
+                        }))
+                      }
+                      maPeriods={settings.indicators.maPeriods}
+                      onMaPeriods={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, maPeriods: value },
+                        }))
+                      }
+                      activeIndicators={settings.indicators.enabled}
+                      onActiveIndicators={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, enabled: value },
+                        }))
+                      }
+                      chartIndicatorIds={chartIndicatorIds}
+                      rsiPeriod={settings.indicators.rsiPeriod}
+                      onRsiPeriod={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, rsiPeriod: value },
+                        }))
+                      }
+                      rsiOversold={settings.indicators.rsiOversold}
+                      onRsiOversold={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, rsiOversold: value },
+                        }))
+                      }
+                      rsiOverbought={settings.indicators.rsiOverbought}
+                      onRsiOverbought={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, rsiOverbought: value },
+                        }))
+                      }
+                      bollPeriod={settings.indicators.bollPeriod}
+                      onBollPeriod={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, bollPeriod: value },
+                        }))
+                      }
+                      bollDev={settings.indicators.bollDev}
+                      onBollDev={(value) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          indicators: { ...prev.indicators, bollDev: value },
+                        }))
+                      }
+                    />
+                  </div>
+                ) : null}
+
+                <div className="px-2 sm:px-3">
+                  {candlesError ? (
+                    <p className="py-6 text-xs text-fg-3">{candlesError}</p>
+                  ) : candles && candles.bars.length > 0 ? (
+                    <CandleChart
+                      bars={candles.bars}
+                      indicators={candles.indicators}
+                      interval={intervals[market]}
+                      overlays={overlays}
+                      activeStrategies={activeStrategies}
+                      strategyNames={strategyNames}
+                      hoveredAnnotationId={hoveredAnnotationId}
+                      highlight={chartHighlight}
+                      pulse={pulse}
+                      motionEnabled={motionEnabled}
+                      chartType={settings.chart.type}
+                      showGrid={settings.chart.grid}
+                      showVolume={settings.chart.volume}
+                      showCrosshairLegend={settings.chart.crosshairLegend}
+                      maPeriods={settings.indicators.maPeriods}
+                      extraSeries={extraSeries}
+                      theme={settings.layout.theme}
+                    />
+                  ) : (
+                    <p className="py-6 text-xs text-fg-3">尚未提供</p>
+                  )}
+                </div>
+
+                {detailIndicatorIds.length > 0 ? (
+                  <div className="px-3 pb-3">
+                    <IndicatorDetailTable
+                      indicators={candles?.indicators ?? null}
+                      detailIndicatorIds={detailIndicatorIds}
+                      bars={candles?.bars ?? []}
+                    />
+                  </div>
+                ) : null}
+
+                {activeStrategies.length > 0 ? (
+                  <p className="mono border-t border-line px-3 py-2 text-[11px] text-fg-3">
+                    圖上已套用 {activeStrategies.length} 個策略的標註（於「策略」分頁管理）
+                  </p>
+                ) : null}
+              </Panel>
+            </div>
+
+            {/* 右欄：分析與新聞快訊 */}
+            <aside className="flex min-w-0 flex-col gap-4">
+              <Panel
+                title="分析"
+                panelKey="analysis"
+                bare
+                open={panels.analysis !== false}
+                onToggle={togglePanel}
+              >
+                <div className="max-h-[72vh] overflow-y-auto xl:max-h-none xl:overflow-visible">
+                  <AnalysisPanel
+                    symbol={currentSymbol}
                     interval={intervals[market]}
-                    overlays={overlays}
-                    activeStrategies={activeStrategies}
-                    strategyNames={strategyNames}
-                    hoveredAnnotationId={hoveredAnnotationId}
-                    highlight={chartHighlight}
-                    pulse={pulse}
-                    motionEnabled={motionEnabled}
+                    showCollapse={false}
                   />
-                ) : (
-                  <p className="py-6 text-xs text-fg-3">尚未提供</p>
-                )}
-              </CardContent>
-            </Card>
+                </div>
+              </Panel>
 
-            <OverlayList
-              annotations={annotations}
-              overlays={overlays}
-              error={overlaysError}
-              loading={overlaysLoading}
-              activeCount={activeStrategies.length}
-              hoveredId={hoveredAnnotationId}
-              onHover={setHoveredAnnotationId}
-              focusId={chartHighlight?.annotationId ?? null}
-            />
+              <Panel
+                title="新聞快訊"
+                panelKey="news"
+                bare
+                open={panels.news !== false}
+                onToggle={togglePanel}
+              >
+                <NewsPanel
+                  payload={news}
+                  error={newsError}
+                  loading={news === null && newsError === null}
+                  title={newsMarket ? NEWS_TITLE[newsMarket] : "新聞"}
+                />
+              </Panel>
+            </aside>
+          </div>
+        ) : null}
 
+        {tab === "strategy" ? (
+          <div className="flex flex-col gap-4">
             <StrategyPanel
               strategies={strategies}
               strategiesError={strategiesError}
@@ -747,38 +1228,128 @@ export function App() {
               onToggleMotion={toggleMotion}
             />
 
-            <div
-              className={cn(
-                "grid grid-cols-1 gap-4",
-                market === "us" ? "xl:grid-cols-2" : "xl:grid-cols-1",
-              )}
-            >
-              {newsMarket ? (
-                <NewsPanel
-                  payload={news}
-                  error={newsError}
-                  loading={news === null && newsError === null}
-                  title={NEWS_TITLE[newsMarket]}
-                />
-              ) : null}
+            <BacktestPanel
+              symbol={currentSymbol}
+              interval={intervals[market]}
+              strategies={strategies}
+              refreshKey={refreshKey}
+            />
 
-              {market === "us" ? (
-                <SentimentPanel
-                  payload={sentiment}
-                  error={sentimentError}
-                  loading={sentiment === null && sentimentError === null}
-                  symbol={currentSymbol}
-                />
-              ) : null}
-            </div>
+            {activeStrategies.length > 0 ? (
+              <OverlayList
+                annotations={annotations}
+                overlays={overlays}
+                error={overlaysError}
+                loading={overlaysLoading}
+                activeCount={activeStrategies.length}
+                hoveredId={hoveredAnnotationId}
+                onHover={setHoveredAnnotationId}
+                focusId={chartHighlight?.annotationId ?? null}
+              />
+            ) : null}
+          </div>
+        ) : null}
 
+        {tab === "news" ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {newsMarket ? (
+              <NewsPanel
+                payload={news}
+                error={newsError}
+                loading={news === null && newsError === null}
+                title={NEWS_TITLE[newsMarket]}
+              />
+            ) : (
+              <Card>
+                <CardContent>
+                  <p className="text-xs text-fg-3">
+                    這個市場目前沒有提供新聞資料（新聞來源涵蓋台股與美股）。
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+
+            {market === "us" ? (
+              <SentimentPanel
+                payload={sentiment}
+                error={sentimentError}
+                loading={sentiment === null && sentimentError === null}
+                symbol={currentSymbol}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        {tab === "events" ? (
+          <div className="flex flex-col gap-4">
+            <WorldSummaryPanel refreshKey={refreshKey} />
+            <MacroPanel refreshKey={refreshKey} />
             <EventMapPanel
               payload={events}
               error={eventsError}
               loading={events === null && eventsError === null}
             />
           </div>
-        </div>
+        ) : null}
+
+        {tab === "tutorial" ? (
+          <Card className="rise">
+            <CardHeader className="flex-wrap gap-3">
+              <div className="flex min-w-0 flex-col">
+                <CardTitle>逐步教學</CardTitle>
+                <CardDescription className="mono">
+                  {strategiesError
+                    ? "載入失敗"
+                    : strategiesLoading && strategies.length === 0
+                      ? "載入中"
+                      : strategies.length + " 個策略 · 選一個開始"}
+                </CardDescription>
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
+                {TUTORIAL_DISCLAIMER}
+              </p>
+
+              {strategiesError ? (
+                <p className="py-4 text-xs text-fg-3">
+                  {strategiesError}（策略清單 尚未提供）
+                </p>
+              ) : strategies.length === 0 ? (
+                <p className="py-4 text-xs text-fg-3">
+                  {strategiesLoading ? "載入中" : "尚未提供"}
+                </p>
+              ) : (
+                <ul className="flex flex-col">
+                  {strategies.map((strategy) => (
+                    <li
+                      key={strategy.id}
+                      className="flex flex-wrap items-start justify-between gap-3 border-b border-line py-3 last:border-b-0"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-bold text-fg">{strategy.name}</p>
+                        <p className="mono text-[11px] text-fg-3">{strategy.id}</p>
+                        {strategy.plain ? (
+                          <p className="mt-1 text-xs leading-relaxed text-fg-2">
+                            {strategy.plain}
+                          </p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openTutorial(strategy.id)}
+                        className="t-fast shrink-0 rounded-key border border-accent/50 bg-accent-soft px-3 py-1.5 text-xs font-bold text-accent"
+                      >
+                        開始教學
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
       </main>
 
       <footer className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-2 sm:px-6">
@@ -798,7 +1369,7 @@ export function App() {
         {health ? (
           <p className="mono mt-1 text-[11px] text-fg-3">
             後端：{health.status} ·{" "}
-            {MARKET_ORDER.map((key) => {
+            {FOOTER_MARKETS.map((key) => {
               const status = health.markets?.[key];
               return (
                 <span key={key} className="mr-3">
@@ -850,6 +1421,42 @@ export function App() {
           </button>
         </p>
       </footer>
+
+      {/* 手機：標的清單（底部面板，拇指可及） */}
+      {symbolSheetOpen ? (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="關閉標的清單"
+            onClick={() => setSymbolSheetOpen(false)}
+            className="absolute inset-0 bg-black/55"
+          />
+          <div className="absolute inset-x-0 bottom-0 flex max-h-[72vh] flex-col rounded-t-panel border-t border-line-strong bg-ink-900">
+            <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+              <h2 className="text-sm font-bold text-fg">{marketLabel} 標的</h2>
+              <button
+                type="button"
+                onClick={() => setSymbolSheetOpen(false)}
+                className="t-fast rounded-[6px] px-2 py-1 text-xs text-fg-3 hover:text-fg-2"
+              >
+                關閉
+              </button>
+            </header>
+            <div className="overflow-y-auto">
+              <Watchlist items={items} selected={currentSymbol} onSelect={selectSymbol} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <SettingsPanel
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        onChange={setSettings}
+      />
+
+      <ShortcutHelp open={shortcutOpen} onClose={() => setShortcutOpen(false)} />
 
       {tutorialStrategyId ? (
         <StrategyTutorial

@@ -1,4 +1,4 @@
-export type MarketKey = "twse" | "us" | "crypto";
+export type MarketKey = "twse" | "us" | "crypto" | "gold";
 export type NewsMarket = "tw" | "us";
 
 export interface Quote {
@@ -33,6 +33,8 @@ export interface SymbolsPayload {
   twse: ListItem[];
   us: ListItem[];
   crypto: ListItem[];
+  /** 黃金：PAXG 即時代理＋COMEX 期貨 */
+  gold: ListItem[];
   intervals: Record<MarketKey, string[]>;
 }
 
@@ -49,7 +51,8 @@ export interface Indicators {
   ma: Record<string, (number | null)[]>;
   macd: { dif: (number | null)[]; dea: (number | null)[]; hist: (number | null)[] };
   kdj: { k: (number | null)[]; d: (number | null)[]; j: (number | null)[] };
-  rsi: { rsi14: (number | null)[] };
+  /** key 為 rsi{期間}（例如 rsi14），期間由使用者設定決定 */
+  rsi: Record<string, (number | null)[]>;
 }
 
 export interface CandlesPayload {
@@ -387,3 +390,143 @@ export interface BacktestPayload {
   method: string | null;
 }
 
+
+
+/* ------------------------------------------------------------------ *
+ * 2026-12-13 擴充：分析結論、參數測試、黃金、總體、世界局勢摘要
+ * ------------------------------------------------------------------ */
+
+/** 分析結論：白話結論＋依據＋失效條件（不只講好話） */
+export interface AnalysisConclusion {
+  /** 面向的主題：趨勢／動能／波動／支撐壓力／量價 */
+  topic: string;
+  /** 偏向：偏多／偏空／中性／震盪 */
+  stance: string;
+  /** 白話結論 */
+  text: string;
+  /** 依據：每條都含具體數值與區間 */
+  evidence: string[];
+  /** 反面條件：什麼情況下這個判斷會失效 */
+  invalidation: string;
+  /** 計算依據說明（用哪個指標、哪幾根 K 線） */
+  basis: string;
+}
+
+export interface AnalysisPayload {
+  symbol: string;
+  name: string | null;
+  market: string;
+  interval: string;
+  bars_used: number;
+  data_from: number | null;
+  data_to: number | null;
+  computed_at: number;
+  /** 一句話總結 */
+  summary: string;
+  conclusions: AnalysisConclusion[];
+  /** 原始數值（前端明細表用） */
+  metrics: Record<string, number | string | null>;
+  disclaimer: string;
+}
+
+/** 參數測試的一列：一組參數跑出來的實際結果 */
+export interface ParamTestRow {
+  params: Record<string, number>;
+  status: string;
+  total_return: number | null;
+  cagr: number | null;
+  sharpe: number | null;
+  max_drawdown: number | null;
+  win_rate: number | null;
+  trade_count: number | null;
+  reason: string | null;
+}
+
+export interface ParamTestPayload {
+  symbol: string;
+  strategy: string;
+  param: string;
+  interval: string;
+  rows: ParamTestRow[];
+  computed_at: number;
+  disclaimer: string;
+}
+
+/** 黃金報價來源與其實際延遲 */
+export interface GoldSource {
+  symbol: string;
+  name: string;
+  source: string;
+  delayed: boolean;
+  /** 實際落後幾分鐘（由資料時間算出） */
+  delay_minutes: number | null;
+  as_of: string | null;
+  note: string;
+}
+
+export interface GoldPayload {
+  label: string;
+  quotes: Quote[];
+  sources: GoldSource[];
+  updated_at: number;
+  note: string;
+}
+
+/** 總體經濟指標序列 */
+export interface MacroSeries {
+  id: string;
+  name: string;
+  unit: string;
+  frequency: string;
+  latest: number | null;
+  latest_period: string | null;
+  previous: number | null;
+  change: number | null;
+  as_of: string | null;
+  source: string;
+  /** 實際落後幾天（資料期與發布期的落差） */
+  delay_days: number | null;
+  note: string;
+  history: { period: string; value: number }[];
+}
+
+export interface MacroPayload {
+  series: MacroSeries[];
+  updated_at: number;
+  note: string;
+  sources: { id: string; label: string; url: string; key_required: boolean }[];
+}
+
+/** 世界局勢摘要（GDELT 事件地圖的摘要層） */
+export interface WorldSummaryPayload {
+  query: string;
+  count: number;
+  countries: number;
+  updated_at: number | null;
+  top_countries: {
+    country: string;
+    country_name: string;
+    count: number;
+    share: number;
+  }[];
+  timeline: { period: string; count: number }[];
+  keywords: { word: string; count: number }[];
+  headlines: {
+    title: string;
+    country: string;
+    country_name: string;
+    published_at: number;
+    link: string;
+  }[];
+  note: string;
+}
+
+/** 回測的一筆進出明細 */
+export interface BacktestTrade {
+  entry_ts: number;
+  entry_price: number;
+  exit_ts: number;
+  exit_price: number;
+  return_pct: number;
+  bars_held: number;
+}

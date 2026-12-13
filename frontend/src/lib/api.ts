@@ -1,11 +1,16 @@
 import type {
+  AnalysisPayload,
   CandlesPayload,
   EventsPayload,
+  GoldPayload,
   Health,
+  MacroPayload,
   NewsMarket,
   NewsPayload,
+  ParamTestPayload,
   SentimentPayload,
   SymbolsPayload,
+  WorldSummaryPayload,
 } from "../types";
 import {
   normalizeBacktest,
@@ -46,18 +51,46 @@ async function getJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function putJson<T>(path: string, body: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + path, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError("無法連線到後端：" + String(error), 0);
+  }
+  if (!response.ok) {
+    throw new ApiError("後端回應 " + response.status, response.status);
+  }
+  return (await response.json()) as T;
+}
+
 /** 本機版：直接打後端 API。 */
 const liveApi = {
   health: () => getJson<Health>("/api/health"),
   symbols: () => getJson<SymbolsPayload>("/api/symbols"),
-  candles: (symbol: string, interval: string, limit = 300) =>
+  candles: (
+    symbol: string,
+    interval: string,
+    limit = 300,
+    maPeriods: number[] = [],
+    rsiPeriod = 14,
+  ) =>
     getJson<CandlesPayload>(
       "/api/candles?symbol=" +
         encodeURIComponent(symbol) +
         "&interval=" +
         encodeURIComponent(interval) +
         "&limit=" +
-        limit,
+        limit +
+        "&ma_periods=" +
+        encodeURIComponent(maPeriods.join(",")) +
+        "&rsi_period=" +
+        encodeURIComponent(String(rsiPeriod)),
     ),
   news: (market: NewsMarket, limit = 50) =>
     getJson<NewsPayload>(
@@ -71,6 +104,53 @@ const liveApi = {
     getJson<EventsPayload>(
       "/api/events?query=" + encodeURIComponent(query) + "&limit=" + limit,
     ),
+
+  /* 2026-12-13 擴充：黃金、總體、分析、參數測試、世界局勢摘要、設定 */
+
+  gold: () => getJson<GoldPayload>("/api/gold"),
+  macro: () => getJson<MacroPayload>("/api/macro"),
+  analysis: (symbol: string, interval = "1d", limit = 300) =>
+    getJson<AnalysisPayload>(
+      "/api/analysis?symbol=" +
+        encodeURIComponent(symbol) +
+        "&interval=" +
+        encodeURIComponent(interval) +
+        "&limit=" +
+        limit,
+    ),
+  paramTest: (
+    symbol: string,
+    strategy: string,
+    param: string,
+    values: number[],
+    interval = "1d",
+    limit = 400,
+    baseParams: Record<string, number> = {},
+  ) =>
+    getJson<ParamTestPayload>(
+      "/api/param-test?symbol=" +
+        encodeURIComponent(symbol) +
+        "&strategy=" +
+        encodeURIComponent(strategy) +
+        "&param=" +
+        encodeURIComponent(param) +
+        "&values=" +
+        encodeURIComponent(values.join(",")) +
+        "&interval=" +
+        encodeURIComponent(interval) +
+        "&limit=" +
+        limit +
+        "&base_params=" +
+        encodeURIComponent(JSON.stringify(baseParams)),
+    ),
+  worldSummary: (query = "economy", limit = 100) =>
+    getJson<WorldSummaryPayload>(
+      "/api/world-summary?query=" + encodeURIComponent(query) + "&limit=" + limit,
+    ),
+  getSettings: () =>
+    getJson<{ settings: Record<string, unknown>; updated_at: number }>("/api/settings"),
+  saveSettings: (settings: Record<string, unknown>) =>
+    putJson<{ ok: boolean; updated_at: number }>("/api/settings", { settings }),
 
   /* 投資策略與圖表疊加（2026-12-13 規格） */
   strategies: async () =>
@@ -163,7 +243,13 @@ const staticApi = {
       twse: pick("twse") as never,
       us: pick("us") as never,
       crypto: pick("crypto") as never,
-      intervals: (meta.intervals ?? { twse: ["1d"], us: ["1d"], crypto: ["1d"] }) as never,
+      gold: pick("gold") as never,
+      intervals: (meta.intervals ?? {
+        twse: ["1d"],
+        us: ["1d"],
+        crypto: ["1d"],
+        gold: ["1d"],
+      }) as never,
     };
   },
   candles: async (symbol: string, interval: string) => {
@@ -217,6 +303,24 @@ const staticApi = {
       items: ((data.items ?? []) as unknown[]).slice(0, limit),
     } as unknown as EventsPayload;
   },
+  gold: async () => {
+    throw new ApiError("靜態版沒有黃金即時報價（需本機後端）。", 404);
+  },
+  macro: async () => {
+    throw new ApiError("靜態版沒有總體經濟指標（需本機後端）。", 404);
+  },
+  analysis: async () => {
+    throw new ApiError("靜態版沒有分析結論（需本機後端）。", 404);
+  },
+  paramTest: async () => {
+    throw new ApiError("靜態版沒有參數測試（需本機後端）。", 404);
+  },
+  worldSummary: async () => {
+    throw new ApiError("靜態版沒有世界局勢摘要（需本機後端）。", 404);
+  },
+  getSettings: async () => ({ settings: {}, updated_at: 0 }),
+  saveSettings: async () => ({ ok: false, updated_at: 0 }),
+
   strategies: async () => normalizeStrategies(await loadMeta()),
   signals: async (symbol: string) =>
     normalizeSignals((await loadSymbolFile(symbol)).signals),

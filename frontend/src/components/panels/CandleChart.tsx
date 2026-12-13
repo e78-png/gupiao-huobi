@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CandlestickSeries,
   ColorType,
@@ -13,6 +13,7 @@ import {
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type LineWidth,
+  type MouseEventParams,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -27,11 +28,63 @@ const DOWN = "#4cc38a";
 const ACCENT = "#d9a441";
 const HAIRLINE = "rgba(238, 240, 245, 0.08)";
 const GRID = "rgba(238, 240, 245, 0.05)";
+const CROSSHAIR_LINE = "rgba(238, 240, 245, 0.16)";
 
 const MA_COLORS: Record<string, string> = {
   "5": ACCENT,
   "20": "#8a93a5",
   "60": "#5f6879",
+};
+
+/** 預設值用常數參考，避免每次 render 都產生新陣列而重跑資料 effect */
+const EMPTY_PERIODS: number[] = [];
+const EMPTY_SERIES: ChartExtraSeries[] = [];
+
+export type ChartTheme = "dark" | "contrast" | "light";
+
+type ThemeSpec = {
+  background: string;
+  text: string;
+  grid: string;
+  crosshair: string;
+  axis: string;
+  labelBackground: string;
+};
+
+const THEMES: Record<ChartTheme, ThemeSpec> = {
+  dark: {
+    background: "transparent",
+    text: "#7a8296",
+    grid: GRID,
+    crosshair: CROSSHAIR_LINE,
+    axis: HAIRLINE,
+    labelBackground: "#1a1e28",
+  },
+  contrast: {
+    background: "transparent",
+    text: "#c3c9d6",
+    grid: "rgba(238, 240, 245, 0.14)",
+    crosshair: "rgba(238, 240, 245, 0.28)",
+    axis: "rgba(238, 240, 245, 0.16)",
+    labelBackground: "#0b0d14",
+  },
+  light: {
+    background: "#ffffff",
+    text: "#4a5162",
+    grid: "rgba(10, 12, 18, 0.08)",
+    crosshair: "rgba(10, 12, 18, 0.25)",
+    axis: "rgba(10, 12, 18, 0.12)",
+    labelBackground: "#eef0f5",
+  },
+};
+
+/** 額外疊在主價格刻度上的線（布林通道上下軌之類） */
+export type ChartExtraSeries = {
+  id: string;
+  label: string;
+  color: string;
+  /** 長度與 bars 對齊；null 表示該點沒有值 */
+  values: (number | null)[];
 };
 
 function toTime(ts: number): UTCTimestamp {
@@ -65,6 +118,22 @@ type Props = {
   pulse?: { strategyId: string; token: number } | null;
   /** 使用者關掉動效時不做轉場 */
   motionEnabled?: boolean;
+  /** K 線或收盤折線 */
+  chartType?: "candle" | "line";
+  /** 格線 */
+  showGrid?: boolean;
+  /** 成交量（預設關閉：關閉時不建立 volume series） */
+  showVolume?: boolean;
+  /** 十字游標讀數框 */
+  showCrosshairLegend?: boolean;
+  /** 要畫的均線週期；空陣列＝不畫任何均線 */
+  maPeriods?: number[];
+  /** 額外線 */
+  extraSeries?: ChartExtraSeries[];
+  /** 配色 */
+  theme?: ChartTheme;
+  /** 額外疊在容器上的 class */
+  className?: string;
 };
 
 type RuntimeMarker = SeriesMarker<Time> & { strategyId: string | null };
@@ -74,6 +143,22 @@ type OverlayRuntime = {
   lines: Map<string, IPriceLine>;
   series: Map<string, ISeriesApi<"Line">>;
   markers: RuntimeMarker[];
+};
+
+/** 主圖 series（蠟燭或折線）都要能掛水平價位線 */
+type PriceLineHost = {
+  createPriceLine: (options: Parameters<ISeriesApi<"Candlestick">["createPriceLine"]>[0]) => IPriceLine;
+  removePriceLine: (line: IPriceLine) => void;
+};
+
+/** 十字游標讀數 */
+type HoverReadout = {
+  ts: number;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+  volume: number | null;
 };
 
 export function CandleChart({
@@ -87,15 +172,44 @@ export function CandleChart({
   highlight = null,
   pulse = null,
   motionEnabled = true,
+  chartType = "candle",
+  showGrid = true,
+  showVolume = false,
+  showCrosshairLegend = true,
+  maPeriods = EMPTY_PERIODS,
+  extraSeries = EMPTY_SERIES,
+  theme = "dark",
+  className = "",
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const lineRef = useRef<ISeriesApi<"Line"> | null>(null);
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const maRef = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
+  const extraRef = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const runtimeRef = useRef<OverlayRuntime | null>(null);
+  const [hover, setHover] = useState<HoverReadout | null>(null);
 
+  /* 十字游標：最新 bars 與秒級時間軸（給二分搜尋用） */
+  const barsRef = useRef(bars);
+  const barSecondsRef = useRef<number[]>([]);
+  const legendEnabledRef = useRef(showCrosshairLegend);
+  const hoverIndexRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    barsRef.current = bars;
+    barSecondsRef.current = bars.map((bar) => toTime(bar.ts));
+    hoverIndexRef.current = null;
+    setHover(null);
+  }, [bars]);
+
+  useEffect(() => {
+    legendEnabledRef.current = showCrosshairLegend;
+  }, [showCrosshairLegend]);
+
+  /* 建立圖表：只做一次；配色與格線另外用 applyOptions 即時套用 */
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -124,96 +238,218 @@ export function CandleChart({
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "rgba(238, 240, 245, 0.16)", width: 1, labelBackgroundColor: "#1a1e28" },
-        horzLine: { color: "rgba(238, 240, 245, 0.16)", width: 1, labelBackgroundColor: "#1a1e28" },
+        vertLine: { color: CROSSHAIR_LINE, width: 1, labelBackgroundColor: "#1a1e28" },
+        horzLine: { color: CROSSHAIR_LINE, width: 1, labelBackgroundColor: "#1a1e28" },
       },
       localization: { locale: "zh-TW" },
     });
 
-    const candle = chart.addSeries(CandlestickSeries, {
-      upColor: UP,
-      downColor: DOWN,
-      borderUpColor: UP,
-      borderDownColor: DOWN,
-      wickUpColor: UP,
-      wickDownColor: DOWN,
-      priceLineVisible: false,
-    });
-
-    const volume = chart.addSeries(HistogramSeries, {
-      priceFormat: { type: "volume" },
-      priceScaleId: "",
-      priceLineVisible: false,
-      lastValueVisible: false,
-    });
-
-    chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-
     chartRef.current = chart;
-    candleRef.current = candle;
-    volumeRef.current = volume;
-    markersRef.current = createSeriesMarkers(candle, []);
+
+    const handleCrosshair = (param: MouseEventParams<Time>) => {
+      if (!legendEnabledRef.current) {
+        if (hoverIndexRef.current !== null) {
+          hoverIndexRef.current = null;
+          setHover(null);
+        }
+        return;
+      }
+      const time = param.time;
+      if (time === undefined || param.point === undefined) {
+        if (hoverIndexRef.current !== null) {
+          hoverIndexRef.current = null;
+          setHover(null);
+        }
+        return;
+      }
+      const seconds = typeof time === "number" ? time : businessDayToSeconds(time);
+      if (seconds === null) {
+        if (hoverIndexRef.current !== null) {
+          hoverIndexRef.current = null;
+          setHover(null);
+        }
+        return;
+      }
+      const index = findBarIndex(barSecondsRef.current, seconds);
+      if (index === null) {
+        if (hoverIndexRef.current !== null) {
+          hoverIndexRef.current = null;
+          setHover(null);
+        }
+        return;
+      }
+      const bar = barsRef.current[index];
+      if (!bar) return;
+      if (hoverIndexRef.current === index) return;
+      hoverIndexRef.current = index;
+      setHover({
+        ts: bar.ts,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        volume: bar.volume,
+      });
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshair);
 
     return () => {
+      chart.unsubscribeCrosshairMove(handleCrosshair);
       chart.remove();
       chartRef.current = null;
       candleRef.current = null;
+      lineRef.current = null;
       volumeRef.current = null;
       markersRef.current = null;
       maRef.current.clear();
+      extraRef.current.clear();
       runtimeRef.current = null;
     };
   }, []);
+
+  /* 主圖 series：K 線 ↔ 收盤折線 */
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+
+    if (candleRef.current) {
+      chart.removeSeries(candleRef.current);
+      candleRef.current = null;
+    }
+    if (lineRef.current) {
+      chart.removeSeries(lineRef.current);
+      lineRef.current = null;
+    }
+    markersRef.current = null;
+
+    if (chartType === "line") {
+      const line = chart.addSeries(LineSeries, {
+        color: COLOR_NEUTRAL,
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        crosshairMarkerVisible: true,
+      });
+      lineRef.current = line;
+      markersRef.current = createSeriesMarkers(line, runtimeRef.current?.markers ?? []);
+    } else {
+      const candle = chart.addSeries(CandlestickSeries, {
+        upColor: UP,
+        downColor: DOWN,
+        borderUpColor: UP,
+        borderDownColor: DOWN,
+        wickUpColor: UP,
+        wickDownColor: DOWN,
+        priceLineVisible: false,
+      });
+      candleRef.current = candle;
+      markersRef.current = createSeriesMarkers(candle, runtimeRef.current?.markers ?? []);
+    }
+  }, [chartType]);
 
   useEffect(() => {
     chartRef.current?.timeScale().applyOptions({ timeVisible: interval !== "1d" });
   }, [interval]);
 
+  /* 配色／格線：theme 或 showGrid 改變時即時套用 */
   useEffect(() => {
     const chart = chartRef.current;
-    const candle = candleRef.current;
-    const volume = volumeRef.current;
-    if (!chart || !candle || !volume) return;
+    if (!chart) return;
+    const spec = THEMES[theme];
+    const gridColor = showGrid ? spec.grid : "transparent";
+    chart.applyOptions({
+      layout: {
+        background: { type: ColorType.Solid, color: spec.background },
+        textColor: spec.text,
+      },
+      grid: {
+        vertLines: { color: gridColor },
+        horzLines: { color: gridColor },
+      },
+      crosshair: {
+        vertLine: { color: spec.crosshair, width: 1, labelBackgroundColor: spec.labelBackground },
+        horzLine: { color: spec.crosshair, width: 1, labelBackgroundColor: spec.labelBackground },
+      },
+      rightPriceScale: { borderColor: spec.axis },
+      timeScale: { borderColor: spec.axis },
+    });
+  }, [theme, showGrid]);
+
+  /* 資料：K 線／折線、成交量、均線、額外線 */
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
 
     const usable = bars
       .map((bar, index) => ({ bar, index }))
       .filter((entry) => entry.bar.close !== null && entry.bar.close !== undefined);
 
-    candle.setData(
-      usable.map(({ bar }) => ({
-        time: toTime(bar.ts),
-        open: bar.open ?? bar.close ?? 0,
-        high: bar.high ?? bar.close ?? 0,
-        low: bar.low ?? bar.close ?? 0,
-        close: bar.close ?? 0,
-      })),
-    );
+    if (candleRef.current) {
+      candleRef.current.setData(
+        usable.map(({ bar }) => ({
+          time: toTime(bar.ts),
+          open: bar.open ?? bar.close ?? 0,
+          high: bar.high ?? bar.close ?? 0,
+          low: bar.low ?? bar.close ?? 0,
+          close: bar.close ?? 0,
+        })),
+      );
+    }
 
-    volume.setData(
-      usable.map(({ bar }) => ({
-        time: toTime(bar.ts),
-        value: bar.volume ?? 0,
-        color:
-          (bar.close ?? 0) >= (bar.open ?? 0)
-            ? "rgba(229, 72, 77, 0.45)"
-            : "rgba(76, 195, 138, 0.45)",
-      })),
-    );
+    if (lineRef.current) {
+      lineRef.current.setData(
+        usable.map(({ bar }) => ({
+          time: toTime(bar.ts),
+          value: bar.close ?? 0,
+        })),
+      );
+    }
 
+    /* 成交量：關閉時是真的移除 series，不是把高度縮到 0 */
+    if (showVolume) {
+      if (!volumeRef.current) {
+        const volume = chart.addSeries(HistogramSeries, {
+          priceFormat: { type: "volume" },
+          priceScaleId: "",
+          priceLineVisible: false,
+          lastValueVisible: false,
+        });
+        chart.priceScale("").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+        volumeRef.current = volume;
+      }
+      volumeRef.current.setData(
+        usable.map(({ bar }) => ({
+          time: toTime(bar.ts),
+          value: bar.volume ?? 0,
+          color:
+            (bar.close ?? 0) >= (bar.open ?? 0)
+              ? "rgba(229, 72, 77, 0.45)"
+              : "rgba(76, 195, 138, 0.45)",
+        })),
+      );
+    } else if (volumeRef.current) {
+      chart.removeSeries(volumeRef.current);
+      volumeRef.current = null;
+    }
+
+    /* 均線：只在 maPeriods 指定且後端有資料時才畫 */
     const ma = indicators?.ma ?? {};
-    const keys = Object.keys(ma).sort((a, b) => Number(a) - Number(b));
-    const series = maRef.current;
+    const wanted = maPeriods
+      .map((period) => String(period))
+      .filter((key) => Array.isArray(ma[key]));
+    const maSeries = maRef.current;
 
-    for (const key of Array.from(series.keys())) {
-      if (!keys.includes(key)) {
-        const stale = series.get(key);
+    for (const key of Array.from(maSeries.keys())) {
+      if (!wanted.includes(key)) {
+        const stale = maSeries.get(key);
         if (stale) chart.removeSeries(stale);
-        series.delete(key);
+        maSeries.delete(key);
       }
     }
 
-    for (const key of keys) {
-      let line = series.get(key);
+    for (const key of wanted) {
+      let line = maSeries.get(key);
       if (!line) {
         line = chart.addSeries(LineSeries, {
           color: MA_COLORS[key] ?? "#5f6879",
@@ -222,7 +458,7 @@ export function CandleChart({
           lastValueVisible: false,
           crosshairMarkerVisible: false,
         });
-        series.set(key, line);
+        maSeries.set(key, line);
       }
       // 均線在視窗不足時沒有值：這些點要「不畫」而不是畫成 0，
       // 否則會出現掉到 0 的折線並把價格軸拉開。
@@ -239,8 +475,46 @@ export function CandleChart({
       );
     }
 
-    chart.timeScale().fitContent();
-  }, [bars, indicators]);
+    /* 額外線：值與 bars 對齊，null 不畫 */
+    const extraSeriesMap = extraRef.current;
+    const wantedExtra = extraSeries.map((item) => item.id);
+    for (const id of Array.from(extraSeriesMap.keys())) {
+      if (!wantedExtra.includes(id)) {
+        const stale = extraSeriesMap.get(id);
+        if (stale) chart.removeSeries(stale);
+        extraSeriesMap.delete(id);
+      }
+    }
+    for (const item of extraSeries) {
+      let line = extraSeriesMap.get(item.id);
+      if (!line) {
+        line = chart.addSeries(LineSeries, {
+          color: item.color,
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        });
+        extraSeriesMap.set(item.id, line);
+      }
+      line.setData(
+        bars
+          .map((bar, index) => {
+            const value = item.values[index];
+            return {
+              time: toTime(bar.ts),
+              value: typeof value === "number" && Number.isFinite(value) ? value : null,
+            };
+          })
+          .filter((point): point is { time: UTCTimestamp; value: number } => point.value !== null),
+      );
+    }
+  }, [bars, indicators, maPeriods, extraSeries, showVolume, chartType]);
+
+  /* 換資料時重新貼合可視範圍 */
+  useEffect(() => {
+    chartRef.current?.timeScale().fitContent();
+  }, [bars]);
 
   /* 疊加標註：支撐／壓力水平線、回歸通道、進出場與停損停利、買賣與事件標記 */
   const barTimes = useMemo(() => bars.map((bar) => bar.ts), [bars]);
@@ -251,20 +525,28 @@ export function CandleChart({
 
   useEffect(() => {
     const chart = chartRef.current;
-    const candle = candleRef.current;
-    if (!chart || !candle) return;
+    const primary = candleRef.current ?? lineRef.current;
+    if (!chart || !primary) return;
 
     const previous = runtimeRef.current;
     if (previous) {
-      previous.lines.forEach((line) => candle.removePriceLine(line));
+      // 換圖表型態時舊的 series 可能已被移除，移除水平線要防護
+      previous.lines.forEach((line) => {
+        try {
+          primary.removePriceLine(line);
+        } catch {
+          /* 舊 series 已不存在 */
+        }
+      });
       previous.series.forEach((line) => chart.removeSeries(line));
     }
 
     const view = buildOverlayView(overlays, activeStrategies, strategyLookup);
+    const host = primary as unknown as PriceLineHost;
 
     const lines = new Map<string, IPriceLine>();
     view.priceLines.forEach((line) => {
-      const created = candle.createPriceLine({
+      const created = host.createPriceLine({
         price: line.price,
         color: line.color,
         lineWidth: 1,
@@ -318,7 +600,7 @@ export function CandleChart({
       series: seriesMap,
       markers: markerList,
     };
-  }, [overlays, activeStrategies, strategyLookup, barTimes]);
+  }, [overlays, activeStrategies, strategyLookup, barTimes, chartType]);
 
   /* 強調狀態：hover／教學高亮／套用轉場共用同一套上色邏輯 */
   const emphasisRef = useRef({
@@ -461,7 +743,139 @@ export function CandleChart({
     return () => cancelAnimationFrame(frame);
   }, [pulse?.strategyId, pulse?.token, motionEnabled, paintEmphasis]);
 
-  return <div ref={containerRef} className="h-[320px] w-full sm:h-[420px]" />;
+  return (
+    <div
+      className={`relative h-[320px] w-full sm:h-[440px] lg:h-[560px] ${className}`}
+    >
+      <div ref={containerRef} className="h-full w-full" />
+      {showCrosshairLegend && hover ? (
+        <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-[6px] border border-line bg-ink-900/95 px-2.5 py-2 text-[11px] leading-[1.4] text-fg-2 shadow-[0_8px_20px_rgba(0,0,0,0.35)]">
+          <div className="mono tnum text-fg">{formatBarTime(hover.ts, interval)}</div>
+          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+            <ReadoutCell label="開" value={formatPrice(hover.open)} />
+            <ReadoutCell label="高" value={formatPrice(hover.high)} />
+            <ReadoutCell label="低" value={formatPrice(hover.low)} />
+            <ReadoutCell label="收" value={formatPrice(hover.close)} />
+            <ReadoutCell label="量" value={formatVolume(hover.volume)} />
+            <ReadoutCell
+              label="漲跌"
+              value={formatChange(hover.open, hover.close)}
+              color={changeColor(hover.open, hover.close)}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 讀數框裡的一格 */
+function ReadoutCell({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: string;
+  color?: string;
+}) {
+  return (
+    <span className="flex items-baseline gap-1">
+      <span className="text-fg-3">{label}</span>
+      <span className="mono tnum" style={color ? { color } : undefined}>
+        {value}
+      </span>
+    </span>
+  );
+}
+
+/** 二分搜尋：找出最接近游標時間的那一根 K 線 */
+function findBarIndex(seconds: number[], target: number): number | null {
+  if (seconds.length === 0) return null;
+  let low = 0;
+  let high = seconds.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (seconds[mid] === target) return mid;
+    if (seconds[mid] < target) low = mid + 1;
+    else high = mid - 1;
+  }
+  const candidates = [low - 1, low].filter(
+    (index) => index >= 0 && index < seconds.length,
+  );
+  if (candidates.length === 0) return null;
+  let best = candidates[0];
+  for (const index of candidates) {
+    if (Math.abs(seconds[index] - target) < Math.abs(seconds[best] - target)) {
+      best = index;
+    }
+  }
+  return best;
+}
+
+/** BusinessDay 時間轉秒（我們的資料都是時間戳，這邊只是防呆） */
+function businessDayToSeconds(day: Time): number | null {
+  if (typeof day !== "object" || day === null) return null;
+  const value = Math.floor(
+    Date.UTC(day.year, day.month - 1, day.day) / 1000,
+  );
+  return Number.isFinite(value) ? value : null;
+}
+
+/** 時間顯示：依 interval 決定要不要帶時分（用 UTC 與圖表座標軸一致） */
+function formatBarTime(ts: number, interval: string): string {
+  const ms = ts > 1e11 ? ts : ts * 1000;
+  const date = new Date(ms);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  const dateText = `${y}/${m}/${d}`;
+  if (interval === "1d") return dateText;
+  const hh = String(date.getUTCHours()).padStart(2, "0");
+  const mm = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${dateText} ${hh}:${mm}`;
+}
+
+function formatPrice(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return value.toLocaleString("zh-TW", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatVolume(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return Math.round(value).toLocaleString("zh-TW");
+}
+
+function formatChange(open: number | null, close: number | null): string {
+  const pct = changePercent(open, close);
+  if (pct === null) return "—";
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(2)}%`;
+}
+
+function changePercent(open: number | null, close: number | null): number | null {
+  if (
+    open === null ||
+    close === null ||
+    !Number.isFinite(open) ||
+    !Number.isFinite(close) ||
+    open === 0
+  ) {
+    return null;
+  }
+  return ((close - open) / open) * 100;
+}
+
+/** 漲跌色：漲紅、跌綠（與圖上 K 線同一組常數） */
+function changeColor(open: number | null, close: number | null): string | undefined {
+  const pct = changePercent(open, close);
+  if (pct === null) return undefined;
+  if (pct > 0) return UP;
+  if (pct < 0) return DOWN;
+  return COLOR_NEUTRAL;
 }
 
 /** 十六進位色轉 rgba，alpha 0–1（用來淡化非強調的標註） */

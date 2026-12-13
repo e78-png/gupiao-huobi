@@ -36,6 +36,35 @@
   --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* 主題：高對比深色／淺色（覆寫 Tailwind v4 的色彩 token，元件不需要改） */
+[data-theme="contrast"] {
+  --color-ink-950: #05070c;
+  --color-ink-900: #0b0f17;
+  --color-ink-800: #141a25;
+  --color-ink-700: #1d2532;
+  --color-fg: #ffffff;
+  --color-fg-2: #c9d0dd;
+  --color-fg-3: #9aa3b5;
+  --color-line: rgba(238, 240, 245, 0.14);
+  --color-line-strong: rgba(238, 240, 245, 0.26);
+}
+
+[data-theme="light"] {
+  --color-ink-950: #f4f5f8;
+  --color-ink-900: #ffffff;
+  --color-ink-800: #eceef3;
+  --color-ink-700: #dfe3ea;
+  --color-fg: #10141c;
+  --color-fg-2: #414a5b;
+  --color-fg-3: #6a7386;
+  --color-accent: #8a6410;
+  --color-accent-soft: rgba(138, 100, 16, 0.12);
+  --color-up: #cf2f36;
+  --color-down: #17805a;
+  --color-line: rgba(16, 20, 28, 0.12);
+  --color-line-strong: rgba(16, 20, 28, 0.22);
+}
+
 @layer base {
   /*
    * ECharts 容器：echarts-for-react 會在內層 div 寫死像素寬度，視窗改大小時
