@@ -35,7 +35,8 @@ GitHub Actions（每 15 分鐘）
   └─ 前端靜態建置（VITE_STATIC_DATA=1）→ deploy-pages
 ```
 
-workflow：`.github/workflows/pages.yml`（排程 `*/15 * * * *` ＋ push 觸發 ＋ 手動觸發）。
+workflow：`.github/workflows/pages.yml`（排程 `7,22,37,52 * * * *` ＝ 每 15 分鐘一次、
+避開整點分鐘的排程尖峰 ＋ push 觸發 ＋ 手動觸發）。
 
 ### 快照 JSON
 
@@ -59,6 +60,40 @@ Pages 版只是把 `fetch("/api/…")` 換成 `fetch("./data/…")`。
 **GDELT 回 429**（速率限制：每 5 秒 1 次）→ 事件地圖在快照中為空並標示原因。
 Actions 環境的 IP 可能被部分來源擋掉，實際結果以每次 workflow 的
 「來源狀態」輸出為準。
+
+---
+
+## 2.1 排程觸發：GitHub cron ＋ 本機排程器（橋接）
+
+**GitHub 內建 cron 目前沒有真的被派發**，這是實測結果，不是設定寫錯：
+
+| 觀察 | 結果 |
+|---|---|
+| `pages.yml` 的 `schedule`（`*/15 * * * *`，後改 `7,22,37,52 * * * *`） | workflow 狀態 `active`、`schedule` 區塊語法正確，但 **2.5 小時內 0 筆 `event: schedule` 執行** |
+| 對照實驗：另建一個全新公開倉庫，只放 `cron: "*/5 * * * *"` 的最小 workflow | 同樣 **0 筆 `event: schedule` 執行**（推播、手動觸發都正常） |
+| `gh api repos/.../actions/runs?event=schedule` | `total_count = 0` |
+| GitHub 狀態頁 | 無進行中的 Actions 事故 |
+| push 與 `workflow_dispatch` 觸發 | **都正常**（每次執行都成功部署） |
+
+結論：GitHub 的排程器尚未對本帳號的這些倉庫註冊 cron（GitHub 對新倉庫／新帳號有已知的註冊延遲）。
+workflow 內建的 `schedule` 會留在那裡，一旦排程器接管就會自動生效。
+
+**在那之前的過渡做法**：Windows 排程器每 15 分鐘執行 `scripts\refresh-pages.ps1`，
+由本機 `gh workflow run pages.yml` 觸發**同一個** GitHub Actions workflow——
+抓快照、建置、部署仍然全部在 GitHub 的 runner 上執行，本機只負責「敲一下門」。
+
+```powershell
+# 手動跑一次
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\refresh-pages.ps1
+
+# 排程器工作（本機）
+schtasks /Query /TN gupiao-huobi-pages-refresh /FO LIST /V
+
+# GitHub cron 生效後，刪掉本機排程器工作
+schtasks /Delete /TN gupiao-huobi-pages-refresh /F
+```
+
+排程器工作每 15 分鐘跑一次，日誌寫在 `.local\pages-refresh.log`（`.local/` 不進版控）。
 
 ---
 
