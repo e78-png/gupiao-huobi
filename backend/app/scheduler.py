@@ -36,7 +36,7 @@ from .config import (
     load_symbols,
 )
 from .net import make_client
-from .providers import binance, crypto, gdelt
+from .providers import binance, crypto, crypto_news, gdelt
 from .providers import fundamentals as fundamentals_provider
 from .providers import gold as gold_provider
 from .providers import macro as macro_provider
@@ -318,7 +318,20 @@ class MarketScheduler:
                     missing = [k for k in keys if k not in buckets]
                     if missing:
                         key = missing[self._events_cursor % len(missing)]
-                        targets = {key: EVENT_QUERIES[key]}
+                        if key == "crypto":
+                            # GDELT 沒有加密貨幣事件、doc API 又硬節流，改走 RSS。
+                            try:
+                                rows = await crypto_news.fetch_crypto_events()
+                            except Exception as exc:  # noqa: BLE001
+                                db.log_fetch("events:crypto", False, repr(exc))
+                                rows = []
+                            if rows:
+                                db.upsert_events(rows)
+                                db.log_fetch("events:crypto", True, f"rss {len(rows)} events")
+                            else:
+                                db.log_fetch("events:crypto", False, "empty rss")
+                        else:
+                            targets = {key: EVENT_QUERIES[key]}
                     self._events_cursor += 1
                 else:
                     db.log_fetch("events:raw", False, "empty raw feed, falling back to doc API")
@@ -333,6 +346,19 @@ class MarketScheduler:
                 # 无论成败都推进，否则一个坏分类会把指针卡死，其余 6 类永远轮不到
                 self._events_cursor += 1
             for key, expression in targets.items():
+                if key == "crypto":
+                    try:
+                        rows = await crypto_news.fetch_crypto_events()
+                    except Exception as exc:  # noqa: BLE001
+                        db.log_fetch("events:crypto", False, repr(exc))
+                        continue
+                    if rows:
+                        db.upsert_events(rows)
+                        db.log_fetch("events:crypto", True, f"rss {len(rows)} events")
+                        await broadcaster.publish("events", {"query": key, "count": len(rows)})
+                    else:
+                        db.log_fetch("events:crypto", False, "empty rss")
+                    continue
                 try:
                     rows = await gdelt.fetch_events(expression, 75, store_as=key)
                 except gdelt.GdeltThrottled as exc:
