@@ -296,6 +296,7 @@ class MarketScheduler:
         if self._events_lock.locked():
             return
         keys = list(EVENT_QUERIES)
+        targets: dict[str, str] | None = None
         async with self._events_lock:
             # 優先走原始資料流：一次拿齊 7 分類、無節流。
             # doc API 對單 IP 節流極兇（實測靜置 100 秒仍 429），只能當備援。
@@ -312,15 +313,22 @@ class MarketScheduler:
                     await broadcaster.publish(
                         "events", {"query": None, "count": sum(len(v) for v in buckets.values())}
                     )
+                    # 原始流是 GKG 事件表，完全沒有加密貨幣事件（實測整個切片
+                    # 0 筆含 crypto/bitcoin 字樣），所以 crypto 一定缺，補走 doc API。
+                    missing = [k for k in keys if k not in buckets]
+                    if missing:
+                        key = missing[self._events_cursor % len(missing)]
+                        targets = {key: EVENT_QUERIES[key]}
                     self._events_cursor += 1
-                    return
-                db.log_fetch("events:raw", False, "empty raw feed, falling back to doc API")
+                else:
+                    db.log_fetch("events:raw", False, "empty raw feed, falling back to doc API")
 
-            targets = (
-                {query: EVENT_QUERIES.get(query, query)}
-                if query
-                else {keys[self._events_cursor % len(keys)]: EVENT_QUERIES[keys[self._events_cursor % len(keys)]]}
-            )
+            if targets is None:
+                targets = (
+                    {query: EVENT_QUERIES.get(query, query)}
+                    if query
+                    else {keys[self._events_cursor % len(keys)]: EVENT_QUERIES[keys[self._events_cursor % len(keys)]]}
+                )
             if not query:
                 # 无论成败都推进，否则一个坏分类会把指针卡死，其余 6 类永远轮不到
                 self._events_cursor += 1
