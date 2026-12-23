@@ -154,6 +154,9 @@ class MarketScheduler:
                     True,
                     f"{len(bars)} bars（{source}）",
                 )
+                await broadcaster.publish(
+                    "candles", {"symbol": symbol, "interval": interval}
+                )
 
         tasks = []
         for symbol in self.crypto_symbols:

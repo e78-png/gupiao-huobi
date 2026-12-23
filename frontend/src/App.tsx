@@ -33,6 +33,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
 import { API_BASE, api } from "./lib/api";
 import { buildOverlayView } from "./lib/annotations";
+import { applyLiveQuote } from "./lib/realtime";
 import { STATIC_MODE, loadMeta, type StaticMeta } from "./lib/static";
 import { CURRENT_VERSION, checkLatestRelease, type VersionResult } from "./lib/version";
 import { cn } from "./lib/utils";
@@ -156,11 +157,16 @@ export function App() {
     gold: "1d",
   });
   const [candles, setCandles] = useState<{
+    symbol: string;
     bars: Bar[];
     indicators: Indicators | null;
     quote: Quote | null;
   } | null>(null);
   const [candlesError, setCandlesError] = useState<string | null>(null);
+  /** 目前選取標的的最新報價，用来即時推著最後一根 K 線走 */
+  const [liveQuote, setLiveQuote] = useState<Quote | null>(null);
+  /** K 線重抓計數：SSE 的 candles 事件與定時器都會推到它 */
+  const [candlesTick, setCandlesTick] = useState(0);
   const [health, setHealth] = useState<Health | null>(null);
   const [conn, setConn] = useState<ConnState>("connecting");
   const [news, setNews] = useState<NewsPayload | null>(null);
@@ -231,7 +237,17 @@ export function App() {
   const items = symbols?.[market] ?? [];
   const currentSymbol = selected[market];
   const currentItem = items.find((item) => itemSymbol(item) === currentSymbol) ?? null;
-  const quote = candles?.quote ?? currentItem?.quote ?? null;
+  const quote = liveQuote ?? candles?.quote ?? currentItem?.quote ?? null;
+  // 報價一路走，最後一根 K 線也要跟著走，不然圖表看起來像卡住。
+  // 換股時新報價會先到、K 線後到，所以代號對不上就先不要疊，
+  // 否則新標的的價會蓋到舊標的的最後一根上。
+  const liveBars = useMemo(
+    () =>
+      candles && quote && candles.symbol === quote.symbol
+        ? applyLiveQuote(candles.bars, quote) ?? []
+        : candles?.bars ?? [],
+    [candles, quote],
+  );
   const intervalOptions = symbols?.intervals?.[market] ?? ["1d"];
   const newsMarket = NEWS_MARKET[market];
 
@@ -257,6 +273,8 @@ export function App() {
       });
       return changed ? next : prev;
     });
+    const selectedSymbol = symbolRef.current[marketRef.current];
+    if (selectedSymbol === quote.symbol) setLiveQuote(quote);
   }, []);
 
   /* 初始載入：標的清單 */
@@ -411,6 +429,10 @@ export function App() {
         .then((data) => setEvents(data))
         .catch(() => undefined);
     });
+    // 後端排程把新的 K 線寫進資料庫時會廣播，圖表立刻跟著重算。
+    source.addEventListener("candles", () => {
+      setCandlesTick((tick) => tick + 1);
+    });
     source.onerror = () => setConn("offline");
 
     return () => {
@@ -435,11 +457,13 @@ export function App() {
       .then((data) => {
         if (!alive) return;
         setCandles({
+          symbol,
           bars: data.bars ?? [],
           indicators: data.indicators ?? null,
           quote: data.quote ?? null,
         });
         if (data.quote) applyQuote(data.quote);
+        if (data.quote && symbol === data.quote.symbol) setLiveQuote(data.quote);
       })
       .catch((error) => {
         if (!alive) return;
@@ -456,7 +480,17 @@ export function App() {
     applyQuote,
     settings.indicators.maPeriods,
     settings.indicators.rsiPeriod,
+    candlesTick,
   ]);
+
+  /* K 線保底重抓：SSE 斷線或後端排程還沒跑到時，15 秒也夠新 */
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setCandlesTick((tick) => tick + 1),
+      15000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
 
   /* 新聞（新聞分頁與行情分頁的新聞快訊需要時才抓） */
   useEffect(() => {
@@ -1283,7 +1317,7 @@ export function App() {
                     <p className="py-6 text-label text-fg-3">{candlesError}</p>
                   ) : candles && candles.bars.length > 0 ? (
                     <CandleChart
-                      bars={candles.bars}
+                      bars={liveBars}
                       indicators={candles.indicators}
                       interval={intervals[market]}
                       overlays={overlays}
