@@ -161,6 +161,8 @@ export interface EventsPayload {
   countries?: number;
   updated_at?: number;
   items: EventItem[];
+  /** 逐篇事件。地图按国家聚合，没有国家的事件（例如 crypto）只能靠这个列出来 */
+  articles?: EventItem[];
 }
 
 /** 各市場可用性由 /api/health 帶出 */

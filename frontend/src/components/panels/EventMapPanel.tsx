@@ -67,6 +67,7 @@ export function EventMapPanel({
 
   const items: EventItem[] = payload?.items ?? [];
   const categories = payload?.categories ?? [];
+  const articles = (payload?.articles ?? []).slice(0, 20);
 
   const option = useMemo(
     () => ({
@@ -214,6 +215,23 @@ export function EventMapPanel({
           圓點大小＝該國新聞筆數，點擊可開啟原文 · 更新時間{" "}
           <span className="mono">{updated === "—" ? MISSING : updated}</span>
         </p>
+
+        {articles.length > 0 && (
+          <ul className="mt-3 flex flex-col gap-1.5">
+            {articles.map((article) => (
+              <li key={article.link || article.title}>
+                <a
+                  href={article.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block rounded-key bg-accent-soft px-3 py-2 text-label text-accent hover:underline"
+                >
+                  {article.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </CardContent>
     </Card>
   );

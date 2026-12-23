@@ -324,6 +324,7 @@ const staticApi = {
       countries: Number(data.countries ?? 0),
       updated_at: Number(data.updated_at ?? 0),
       items: ((data.items ?? []) as unknown[]).slice(0, limit),
+      articles: ((data.articles ?? []) as unknown[]).slice(0, limit),
     } as unknown as EventsPayload;
   },
   gold: async () => {
