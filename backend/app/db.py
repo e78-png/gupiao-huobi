@@ -106,6 +106,34 @@ CREATE TABLE IF NOT EXISTS fundamentals (
     fetched_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_fundamentals_market ON fundamentals(market);
+CREATE TABLE IF NOT EXISTS tw_flow (
+    trade_date TEXT NOT NULL,
+    code       TEXT NOT NULL,
+    name       TEXT,
+    foreign_net REAL,
+    trust_net   REAL,
+    dealer_net  REAL,
+    total_net   REAL,
+    margin_balance REAL,
+    short_balance   REAL,
+    margin_buy      REAL,
+    short_buy       REAL,
+    pe          REAL,
+    pb          REAL,
+    dividend_yield REAL,
+    updated_at  INTEGER,
+    PRIMARY KEY (trade_date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_tw_flow_code ON tw_flow(code, trade_date DESC);
+CREATE TABLE IF NOT EXISTS global_flow (
+    series TEXT NOT NULL,
+    point  TEXT NOT NULL,
+    value  REAL,
+    label  TEXT,
+    updated_at INTEGER,
+    PRIMARY KEY (series, point)
+);
+CREATE INDEX IF NOT EXISTS idx_global_flow_series ON global_flow(series, point DESC);
 CREATE TABLE IF NOT EXISTS fetch_log (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     ts     INTEGER,
@@ -171,6 +199,16 @@ def _migrate_quotes_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE quotes ADD COLUMN order_book TEXT")
 
 
+def _migrate_tw_flow_columns(conn: sqlite3.Connection) -> None:
+    """tw_flow 是後來加的表，CREATE TABLE IF NOT EXISTS 不會補既有欄位。"""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(tw_flow)").fetchall()}
+    if not cols:
+        return
+    for column in ("margin_buy", "short_buy"):
+        if column not in cols:
+            conn.execute(f"ALTER TABLE tw_flow ADD COLUMN {column} REAL")
+
+
 def init_db() -> None:
     conn = get_conn()
     with _lock:
@@ -181,6 +219,7 @@ def init_db() -> None:
             _migrate_volume_to_lots(conn)
         if version < 4:
             _migrate_quotes_columns(conn)
+        _migrate_tw_flow_columns(conn)
         _meta_set(conn, "schema_version", str(SCHEMA_VERSION))
         conn.commit()
 
@@ -372,6 +411,15 @@ def sentiment_counts(symbol: str) -> dict[str, int]:
     return counts
 
 
+def sentiment_symbols() -> list[str]:
+    """已有情緒資料的代號。情緒只抓固定美股清單，前端要據此說明為何某檔是空的。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT symbol, COUNT(*) AS c FROM sentiment GROUP BY symbol ORDER BY c DESC"
+    ).fetchall()
+    return [str(row["symbol"]) for row in rows]
+
+
 def sentiment_total() -> int:
     conn = get_conn()
     row = conn.execute("SELECT COUNT(*) AS c FROM sentiment").fetchone()
@@ -428,6 +476,16 @@ def event_total() -> int:
     conn = get_conn()
     row = conn.execute("SELECT COUNT(*) AS c FROM events").fetchone()
     return int(row["c"])
+
+
+def event_categories() -> list[dict]:
+    """已有資料的事件分類（events.query 的相異值）與各自最後抓取時間。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT query, COUNT(*) AS count, MAX(fetched_at) AS updated_at FROM events "
+        "GROUP BY query ORDER BY updated_at DESC"
+    ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def log_fetch(task: str, ok: bool, detail: str = "") -> None:
@@ -494,6 +552,147 @@ def macro_series_ids() -> list[str]:
 def macro_total() -> int:
     conn = get_conn()
     row = conn.execute("SELECT COUNT(*) AS c FROM macro_series").fetchone()
+    return int(row["c"])
+
+
+# ---------- 台股三大法人／融資融券／估值 ----------
+
+def upsert_tw_flow(rows: Iterable[dict]) -> int:
+    """寫入台股個股資金流（trade_date + code 為主鍵）。
+
+    外資／投信／自營商淨額來自證交所 T81，融資融券與本益比来自公開 API，
+    三個來源的日期未必一致，所以只覆寫有提供的欄位（其余保留舊值）。
+    """
+    conn = get_conn()
+    now = int(time.time() * 1000)
+    columns = (
+        "name", "foreign_net", "trust_net", "dealer_net", "total_net",
+        "margin_balance", "short_balance", "margin_buy", "short_buy",
+        "pe", "pb", "dividend_yield",
+    )
+    count = 0
+    with _lock:
+        for row in rows:
+            values = [row.get(column) for column in columns]
+            assignments = ", ".join(f"{column} = COALESCE(excluded.{column}, {column})" for column in columns)
+            conn.execute(
+                "INSERT INTO tw_flow (trade_date, code, " + ", ".join(columns) + ", updated_at) "
+                "VALUES (?, ?, " + ", ".join("?" for _ in columns) + ", ?) "
+                f"ON CONFLICT(trade_date, code) DO UPDATE SET {assignments}, updated_at = excluded.updated_at",
+                (row["trade_date"], row["code"], *values, now),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def tw_flow_for_code(code: str, limit: int = 60) -> list[dict]:
+    """個股資金流歷史（新到舊）。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM tw_flow WHERE code = ? ORDER BY trade_date DESC LIMIT ?",
+        (code, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def tw_flow_latest(date: str | None = None) -> list[dict]:
+    """某日（預設最新交易日）的全市個股資金流，外資淨額由大到小。"""
+    conn = get_conn()
+    if date is None:
+        row = conn.execute("SELECT MAX(trade_date) AS d FROM tw_flow").fetchone()
+        date = row["d"] if row else None
+    if date is None:
+        return []
+    rows = conn.execute(
+        "SELECT * FROM tw_flow WHERE trade_date = ? "
+        "ORDER BY COALESCE(foreign_net, 0) DESC LIMIT 200",
+        (date,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+_FLOW_FILL_FIELDS = ("pe", "pb", "dividend_yield", "margin_balance", "short_balance")
+
+
+def tw_flow_valuation_latest(codes: list[str]) -> dict[str, dict]:
+    """各股「最近一筆有值的」估值／融資欄位，供快照回填。
+
+    估值來源常落後一拍，快照只取最新營業日時 pe／pb 會全空。
+    每欄位各自取最新一筆非空值——不同欄位的最新日期可能不同。
+    """
+    if not codes:
+        return {}
+    conn = get_conn()
+    placeholders = ",".join("?" for _ in codes)
+    params = [*codes]
+    out: dict[str, dict] = {}
+    for field in _FLOW_FILL_FIELDS:
+        rows = conn.execute(
+            "SELECT code, " + field + " AS value FROM tw_flow t "
+            "WHERE code IN (" + placeholders + ") AND " + field + " IS NOT NULL "
+            "AND trade_date = (SELECT MAX(trade_date) FROM tw_flow x "
+            "                  WHERE x.code = t.code AND x." + field + " IS NOT NULL)",
+            params,
+        ).fetchall()
+        for row in rows:
+            out.setdefault(row["code"], {})[field] = row["value"]
+    return out
+
+
+def tw_flow_total() -> int:
+    conn = get_conn()
+    row = conn.execute("SELECT COUNT(*) AS c FROM tw_flow").fetchone()
+    return int(row["c"])
+
+
+# ---------- 全球總經／加密資金流 ----------
+
+def upsert_global_flow(rows: Iterable[dict]) -> int:
+    """寫入全球序列（series + point 為主鍵）。`label` 為中文名稱，可為空。"""
+    conn = get_conn()
+    now = int(time.time() * 1000)
+    count = 0
+    with _lock:
+        for row in rows:
+            conn.execute(
+                "INSERT INTO global_flow (series, point, value, label, updated_at) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(series, point) DO UPDATE SET "
+                "value = excluded.value, "
+                "label = COALESCE(excluded.label, label), "
+                "updated_at = excluded.updated_at",
+                (row["series"], row["point"], row.get("value"), row.get("label"), now),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def list_global_flow(series: str, limit: int = 60) -> list[dict]:
+    """某個全球序列的歷史（新到舊）。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM global_flow WHERE series = ? ORDER BY point DESC LIMIT ?",
+        (series, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def global_flow_series() -> list[dict]:
+    """所有序列各取最新一筆，附中文標籤。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT series, point, value, label FROM global_flow g "
+        "WHERE point = (SELECT MAX(point) FROM global_flow WHERE series = g.series) "
+        "ORDER BY series"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def global_flow_total() -> int:
+    conn = get_conn()
+    row = conn.execute("SELECT COUNT(*) AS c FROM global_flow").fetchone()
     return int(row["c"])
 
 

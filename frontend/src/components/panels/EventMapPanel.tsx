@@ -31,9 +31,17 @@ type Props = {
   payload: EventsPayload | null;
   error: string | null;
   loading: boolean;
+  category: string;
+  onCategoryChange: (value: string) => void;
 };
 
-export function EventMapPanel({ payload, error, loading }: Props) {
+export function EventMapPanel({
+  payload,
+  error,
+  loading,
+  category,
+  onCategoryChange,
+}: Props) {
   const [ready, setReady] = useState(mapReady);
 
   useEffect(() => {
@@ -58,6 +66,7 @@ export function EventMapPanel({ payload, error, loading }: Props) {
   }, []);
 
   const items: EventItem[] = payload?.items ?? [];
+  const categories = payload?.categories ?? [];
 
   const option = useMemo(
     () => ({
@@ -132,7 +141,12 @@ export function EventMapPanel({ payload, error, loading }: Props) {
   return (
     <Card className="rise">
       <CardHeader>
-        <CardTitle>全球新聞事件地圖</CardTitle>
+        <CardTitle>
+          全球新聞事件地圖
+          {payload?.label && payload.label !== payload.query
+            ? " · " + payload.label
+            : ""}
+        </CardTitle>
         <CardDescription className="mono">
           {error
             ? "載入失敗"
@@ -145,13 +159,35 @@ export function EventMapPanel({ payload, error, loading }: Props) {
       </CardHeader>
 
       <CardContent>
+        {categories.length > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {categories.map((item) => (
+              <button
+                key={item.query}
+                type="button"
+                onClick={() => onCategoryChange(item.query)}
+                aria-pressed={item.query === category}
+                className={
+                  "t-fast rounded-[6px] border px-2 py-0.5 text-label " +
+                  (item.query === category
+                    ? "border-[rgba(217,164,65,0.55)] bg-accent-soft text-accent"
+                    : "border-line text-fg-3 hover:text-fg-2")
+                }
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {error ? (
           <p className="py-6 text-label text-fg-3">{error}</p>
         ) : !ready ? (
           <p className="py-6 text-label text-fg-3">底圖載入中</p>
         ) : items.length === 0 ? (
           <p className="py-6 text-label text-fg-3">
-            {loading ? "載入中" : MISSING}
+            {loading
+              ? "載入中"
+              : "「" + (payload?.label ?? category) + "」尚無資料 · 排程每 10 分鐘抓一輪"}
           </p>
         ) : (
           <div className="h-[280px] w-full sm:h-[360px]">

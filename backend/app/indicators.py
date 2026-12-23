@@ -125,5 +125,6 @@ def compute(bars: list[dict], ma_periods=(5, 20, 60), rsi_period: int = 14) -> d
     result["macd"] = {"dif": dif, "dea": dea, "hist": hist}
     k, d, j = kdj(highs, lows, closes)
     result["kdj"] = {"k": k, "d": d, "j": j}
-    result["rsi"] = {"rsi14": rsi(closes, 14)}
+    period = max(2, int(rsi_period))
+    result["rsi"] = {f"rsi{period}": rsi(closes, period)}
     return result

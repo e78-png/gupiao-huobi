@@ -7,13 +7,14 @@ import { cn } from "../../lib/utils";
  * - 桌機：頂部一列分頁（釘在頁首列下方）。
  * - 手機：底部固定分頁（拇指可及），內容區留出底部空間避免被蓋住。
  */
-export type AppTab = "quote" | "strategy" | "news" | "events" | "tutorial";
+export type AppTab = "quote" | "strategy" | "news" | "events" | "flow" | "tutorial";
 
 export const TABS: { key: AppTab; label: string }[] = [
   { key: "quote", label: "行情" },
   { key: "strategy", label: "策略" },
   { key: "news", label: "新聞" },
   { key: "events", label: "事件" },
+  { key: "flow", label: "資金流" },
   { key: "tutorial", label: "教學" },
 ];
 

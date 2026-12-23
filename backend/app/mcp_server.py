@@ -64,7 +64,7 @@ FIELD_NOTES_INDICATOR = {
     "ma": "移動平均線：ma['5']/ma['20']/ma['60']，與 bars 等長",
     "macd": "MACD(12,26,9)：dif 快線、dea 慢線、hist 柱狀體（= (dif-dea)×2）",
     "kdj": "KDJ(9,3,3)：k、d、j",
-    "rsi": "RSI(14)：rsi14",
+    "rsi": "RSI：key 為 rsi{期間}（例如 rsi14、rsi24），期間由請求參數決定",
 }
 
 

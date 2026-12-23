@@ -127,6 +127,8 @@ export interface SentimentPayload {
   /** 後端實際使用的社群來源，例如 stocktwits */
   source?: string;
   counts: { bullish: number; bearish: number; neutral: number };
+  /** 本機已收錄情緒資料的代號（情緒只抓固定美股清單） */
+  symbols?: string[];
   items: SentimentItem[];
 }
 
@@ -141,10 +143,21 @@ export interface EventItem {
   count: number;
 }
 
+export interface EventCategory {
+  query: string;
+  label: string;
+  count: number;
+  updated_at?: number | null;
+}
+
 export interface EventsPayload {
   query: string;
+  /** 分类的中文标签，后端未提供时退回 query 本身 */
+  label?: string;
+  /** 已有资料的所有分类，供前端选单使用 */
+  categories?: EventCategory[];
   count: number;
-  /** 有事件的國家數 */
+  /** 有事件的国家数 */
   countries?: number;
   updated_at?: number;
   items: EventItem[];
@@ -664,4 +677,69 @@ export interface BacktestTrade {
   exit_price: number;
   return_pct: number;
   bars_held: number;
+}
+
+/** 全球資金流：FRED 序列最新值＋歷史 */
+export interface GlobalFlowSeries {
+  id: string;
+  name: string;
+  unit: string;
+  note: string;
+  latest: number | null;
+  previous: number | null;
+  change: number | null;
+  as_of: string | null;
+  history: { point: string; value: number }[];
+}
+
+export interface GlobalFlowPayload {
+  fred: GlobalFlowSeries[];
+  fear_greed: {
+    series: string;
+    point: string;
+    value: number;
+    label: string;
+    updated_at: number;
+  } | null;
+  funding: {
+    series: string;
+    point: string;
+    value: number;
+    label: string;
+    updated_at: number;
+  } | null;
+  errors: string[];
+  updated_at: number;
+  note: string;
+  sources: { id: string; label: string; key_required: boolean }[];
+}
+
+/** 台股资金流一列：三大法人＋融资融券＋估值 */
+export interface TwFlowRow {
+  trade_date: string;
+  code: string;
+  name: string | null;
+  foreign_net: number | null;
+  trust_net: number | null;
+  dealer_net: number | null;
+  total_net: number | null;
+  margin_balance: number | null;
+  short_balance: number | null;
+  margin_buy: number | null;
+  short_buy: number | null;
+  pe: number | null;
+  pb: number | null;
+  dividend_yield: number | null;
+  updated_at: number;
+}
+
+export interface TwFlowPayload {
+  code: string | null;
+  trade_date: string | null;
+  name?: string | null;
+  rows?: TwFlowRow[];
+  history?: TwFlowRow[];
+  updated_at: number;
+  note: string;
+  sources: { id: string; label: string; key_required: boolean }[];
 }

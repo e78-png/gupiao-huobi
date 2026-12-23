@@ -18,6 +18,7 @@ import { BacktestPanel } from "./components/panels/BacktestPanel";
 import { ChartControls } from "./components/panels/ChartControls";
 import { IndicatorDetailTable } from "./components/panels/IndicatorDetailTable";
 import { MacroPanel } from "./components/panels/MacroPanel";
+import { GlobalFlowCard, TwFlowCard } from "./components/panels/FlowPanel";
 import { SettingsPanel } from "./components/panels/SettingsPanel";
 import { WorldSummaryPanel } from "./components/panels/WorldSummaryPanel";
 import { ShortcutHelp } from "./components/layout/ShortcutHelp";
@@ -175,6 +176,9 @@ export function App() {
   const [sentimentError, setSentimentError] = useState<string | null>(null);
   const [events, setEvents] = useState<EventsPayload | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const [eventCategory, setEventCategory] = useState("economy");
+  /** SSE 回呼綁定時只建立一次，靠 ref 拿目前選到的事件分類 */
+  const eventCategoryRef = useRef("economy");
   const [fatal, setFatal] = useState<string | null>(null);
 
   /* Pages 靜態版：快照的 meta（資料時間、更新頻率、來源狀態）與離線狀態 */
@@ -425,7 +429,7 @@ export function App() {
     });
     source.addEventListener("events", () => {
       api
-        .events()
+        .events(eventCategoryRef.current)
         .then((data) => setEvents(data))
         .catch(() => undefined);
     });
@@ -609,7 +613,7 @@ export function App() {
     if (tab !== "events") return;
     let alive = true;
     api
-      .events()
+      .events(eventCategory)
       .then((data) => {
         if (alive) setEvents(data);
       })
@@ -622,7 +626,7 @@ export function App() {
     return () => {
       alive = false;
     };
-  }, [tab]);
+  }, [tab, eventCategory]);
 
   /* 策略 id → 名稱（圖上標註要標出是哪一个策略產生的） */
   const strategyNames = useMemo(() => {
@@ -1490,6 +1494,24 @@ export function App() {
               payload={events}
               error={eventsError}
               loading={events === null && eventsError === null}
+              category={eventCategory}
+              onCategoryChange={(value) => {
+                eventCategoryRef.current = value;
+                setEventCategory(value);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {tab === "flow" ? (
+          <div className="flex flex-col gap-4">
+            <GlobalFlowCard refreshKey={refreshKey} />
+            <TwFlowCard
+              refreshKey={refreshKey}
+              symbol={selected.twse}
+              onPick={(code) =>
+                setSelected((prev) => ({ ...prev, twse: code }))
+              }
             />
           </div>
         ) : null}

@@ -4,6 +4,7 @@ import type {
   EventsPayload,
   FundamentalsPayload,
   GoldPayload,
+  GlobalFlowPayload,
   Health,
   PortfolioPayload,
   MacroPayload,
@@ -12,6 +13,7 @@ import type {
   ParamTestPayload,
   SentimentPayload,
   SymbolsPayload,
+  TwFlowPayload,
   WorldSummaryPayload,
 } from "../types";
 import {
@@ -111,6 +113,14 @@ const liveApi = {
 
   gold: () => getJson<GoldPayload>("/api/gold"),
   macro: () => getJson<MacroPayload>("/api/macro"),
+
+  /* 全球資金流（FRED／CNN 恐懼貪婪／Binance 資金費率）與台股三大法人 */
+
+  globalFlow: () => getJson<GlobalFlowPayload>("/api/global-flow"),
+  twFlow: (code?: string | null) =>
+    getJson<TwFlowPayload>(
+      "/api/tw-flow" + (code ? "?code=" + encodeURIComponent(code) : ""),
+    ),
   analysis: (symbol: string, interval = "1d", limit = 300) =>
     getJson<AnalysisPayload>(
       "/api/analysis?symbol=" +

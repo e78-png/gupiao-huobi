@@ -348,11 +348,12 @@ def get_sentiment(symbol: str, limit: int = 30) -> dict:
     key = canonical_symbol(symbol)
     rows = db.list_sentiment(key, max(1, min(limit, 100)))
     if not rows:
+        available = "、".join(db.sentiment_symbols()) or "（暫無）"
         raise QueryError(
             "data_not_available",
-            f"本機快取沒有 {key} 的 Stocktwits 貼文。請先啟動後端服務，"
-            f"排程器會定期抓取。",
-            {"symbol": key},
+            f"本機快取沒有 {key} 的 Stocktwits 貼文。情緒只收錄這幾支美股："
+            f"{available}。",
+            {"symbol": key, "available": db.sentiment_symbols()},
         )
     counts = db.sentiment_counts(key)
     for row in rows:
@@ -899,6 +900,119 @@ def get_macro() -> dict:
                 "url": "https://fred.stlouisfed.org/graph/fredgraph.csv",
                 "key_required": False,
             },
+        ],
+    }
+
+
+def get_global_flow() -> dict:
+    """全球資金流：FRED 總經序列＋CNN 恐慌貪婪＋幣圈資金費率。
+
+    全部讀既有 DB 快取；抓資料由排程負責，這裡不做 IO。
+    """
+    from .providers import global_flow as provider
+
+    series = []
+    missing: list[str] = []
+    for series_id, meta in provider.SERIES.items():
+        rows = db.list_global_flow(series_id, 60)
+        if not rows:
+            missing.append(series_id)
+            continue
+        latest = rows[0]
+        previous = rows[1] if len(rows) > 1 else None
+        name, unit, note = meta
+        change = (
+            latest["value"] - previous["value"]
+            if previous is not None
+            and latest["value"] is not None
+            and previous["value"] is not None
+            else None
+        )
+        series.append(
+            {
+                "id": series_id,
+                "name": name,
+                "unit": unit,
+                "note": note,
+                "latest": latest["value"],
+                "as_of": latest["point"],
+                "previous": previous["value"] if previous else None,
+                "change": change,
+                "history": [
+                    {"point": row["point"], "value": row["value"]} for row in rows
+                ],
+            }
+        )
+
+    fear = db.list_global_flow("FNG", 30)
+    funding = db.list_global_flow("FUNDING", 1)
+    if not fear:
+        missing.append("FNG")
+    if not funding:
+        missing.append("FUNDING")
+    return {
+        "fred": series,
+        "fear_greed": fear[0] if fear else None,
+        "funding": funding[0] if funding else None,
+        "errors": [
+            series_id + " 尚無資料，排程尚未成功抓取" for series_id in missing
+        ],
+        "updated_at": int(time.time() * 1000),
+        "note": "FRED 為日頻、恐慌貪婪為日頻、資金費率為 8 小時結算；三者更新節奏不同。",
+        "sources": [
+            {"id": "fred", "label": "FRED 公開 CSV（免金鑰）", "key_required": False},
+            {"id": "cnn_fng", "label": "CNN Fear & Greed API（非官方）", "key_required": False},
+            {"id": "binance", "label": "Binance Futures 資金費率（公開）", "key_required": False},
+        ],
+    }
+
+
+_FLOW_FILL_FIELDS = ("pe", "pb", "dividend_yield", "margin_balance", "short_balance")
+
+
+def _backfill_flow(rows: list[dict]) -> list[dict]:
+    """把各股最新一筆有值的估值／融資欄位補到缺值的那一筆。
+
+    法人是 T 日盤後、估值常落後一拍，照日期分列會讓最新一筆的 pe／pb 全空。
+    只補空值，不覆蓋既有資料。
+    """
+    codes = list({row["code"] for row in rows})
+    latest = db.tw_flow_valuation_latest(codes)
+    for row in rows:
+        filler = latest.get(row["code"], {})
+        for field in _FLOW_FILL_FIELDS:
+            if row.get(field) is None:
+                row[field] = filler.get(field)
+    return rows
+
+
+def get_tw_flow(code: str | None = None, date: str | None = None, limit: int = 60) -> dict:
+    """台股資金流：三大法人淨額＋融資融券＋估值。
+
+    給定 `code` 回該股歷史；否則回 `date`（預設最新交易日）的全市排名。
+    """
+    if code:
+        rows = _backfill_flow(db.tw_flow_for_code(code, limit))
+        payload = {
+            "code": code,
+            "name": rows[0]["name"] if rows else None,
+            "trade_date": rows[0]["trade_date"] if rows else None,
+            "history": rows,
+        }
+    else:
+        rows = _backfill_flow(db.tw_flow_latest(date))
+        payload = {
+            "code": None,
+            "trade_date": date or (rows[0]["trade_date"] if rows else None),
+            "rows": rows,
+        }
+    return {
+        **payload,
+        "updated_at": int(time.time() * 1000),
+        "note": "法人與融資融券為 T 日盤後資料；估值落後一拍時回填到最新一列。",
+        "sources": [
+            {"id": "twse", "label": "證交所 T86 三大法人買賣差（免金鑰）", "key_required": False},
+            {"id": "twse_openapi", "label": "證交所 MI_MARGN／BWIBBU_ALL（免金鑰）", "key_required": False},
         ],
     }
 

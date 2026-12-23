@@ -25,7 +25,7 @@ from .config import (
     US_REFRESH_MINUTES,
     load_symbols,
 )
-from .scheduler import EVENT_QUERY, MarketScheduler
+from .scheduler import EVENT_LABELS, EVENT_QUERY, MarketScheduler
 from .sse import broadcaster, sse_message
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -353,6 +353,7 @@ async def sentiment(
         "market": "us",
         "source": "stocktwits",
         "counts": counts,
+        "symbols": db.sentiment_symbols(),
         "items": rows,
     }
 
@@ -381,11 +382,17 @@ async def events(
         )
         entry["count"] += 1
     items = sorted(grouped.values(), key=lambda x: (-x["count"], x["country"]))
+    key = query.strip() or "economy"
     return {
-        "query": query.strip() or "economy",
+        "query": key,
+        "label": EVENT_LABELS.get(key, key),
         "count": len(rows),
         "countries": len(items),
-        "updated_at": db.events_updated_at(query.strip() or "economy"),
+        "updated_at": db.events_updated_at(key),
+        "categories": [
+            {**row, "label": EVENT_LABELS.get(row["query"], row["query"])}
+            for row in db.event_categories()
+        ],
         "items": items,
         "articles": rows,
     }
@@ -524,6 +531,26 @@ async def macro() -> dict:
     from . import query
 
     return query.get_macro()
+
+
+@app.get("/api/global-flow")
+async def global_flow() -> dict:
+    """全球資金流：FRED 總經序列、CNN 恐慌貪婪、幣圈資金費率。"""
+    from . import query
+
+    return query.get_global_flow()
+
+
+@app.get("/api/tw-flow")
+async def tw_flow(
+    code: str | None = Query(None, description="股號；給定時回該股歷史"),
+    date: str | None = Query(None, description="YYYY-MM-DD；預設最新交易日"),
+    limit: int = Query(60, ge=5, le=500),
+) -> dict:
+    """台股資金流：三大法人淨額、融資融券與估值。"""
+    from . import query
+
+    return query.get_tw_flow(code, date, limit)
 
 
 @app.get("/api/analysis")

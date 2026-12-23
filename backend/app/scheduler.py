@@ -40,6 +40,8 @@ from .providers import binance, crypto, gdelt
 from .providers import fundamentals as fundamentals_provider
 from .providers import gold as gold_provider
 from .providers import macro as macro_provider
+from .providers import global_flow as global_flow_provider
+from .providers import tw_flow as tw_flow_provider
 from .providers import news as news_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse, us
@@ -47,6 +49,26 @@ from .sse import broadcaster
 
 log = logging.getLogger("market.scheduler")
 
+# GDELT 事件分類：鍵寫進 events.query（前端選單用），值是 DOC API 的搜尋運算式。
+# 每輪逐一抓取，受 gdelt.MIN_INTERVAL_SECONDS（30s）節流，7 類約 3.5 分鐘。
+EVENT_QUERIES: dict[str, str] = {
+    "economy": "economy OR inflation OR interest rates OR recession OR central bank",
+    "geopolitics": "war OR missile OR strike OR ceasefire OR sanctions OR military",
+    "politics": "election OR president OR prime minister OR parliament OR protest OR cabinet",
+    "tech": "AI OR artificial intelligence OR semiconductor OR chip OR data center",
+    "markets": "stock market OR bond yields OR earnings OR IPO OR merger",
+    "crypto": "bitcoin OR ethereum OR stablecoin OR crypto exchange",
+    "taiwan": "Taiwan OR TSMC OR 台積電 OR 兩岸",
+}
+EVENT_LABELS: dict[str, str] = {
+    "economy": "總經與央行",
+    "geopolitics": "地緣衝突",
+    "politics": "政治與抗爭",
+    "tech": "科技與AI",
+    "markets": "市場與企業",
+    "crypto": "加密貨幣",
+    "taiwan": "台股與兩岸",
+}
 EVENT_QUERY = "economy"
 
 
@@ -69,8 +91,11 @@ class MarketScheduler:
         self._news_lock = asyncio.Lock()
         self._sentiment_lock = asyncio.Lock()
         self._events_lock = asyncio.Lock()
+        self._events_cursor = 0
         self._gold_lock = asyncio.Lock()
         self._macro_lock = asyncio.Lock()
+        self._global_flow_lock = asyncio.Lock()
+        self._tw_flow_lock = asyncio.Lock()
         self._fundamentals_lock = asyncio.Lock()
         self._last_publish = 0.0
         # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
@@ -175,6 +200,9 @@ class MarketScheduler:
                 except Exception as exc:
                     db.log_fetch(f"daily:{code}", False, repr(exc))
                     return
+                if not bars:
+                    db.log_fetch(f"daily:{code}", False, "0 bars（上游回空，代號可能已下市或代碼錯誤）")
+                    return
                 db.upsert_candles(code, "1d", bars)
                 db.log_fetch(f"daily:{code}", True, f"{len(bars)} bars")
 
@@ -258,21 +286,41 @@ class MarketScheduler:
             await broadcaster.publish("sentiment", {"symbol": "us", "count": len(rows)})
 
     # ---------- 全球事件（GDELT） ----------
-    async def refresh_events(self, query: str = EVENT_QUERY) -> None:
+    async def refresh_events(self, query: str | None = None) -> None:
+        """抓 GDELT 事件。
+
+        query=None 時本輪只抓「一個」分類，指針輪流推进：GDELT 對同一 IP
+        的節流很兇（實測連 20 秒間隔都回 429），一轮打 7 發反而全掛。
+        7 類約 70 分鐘輪完一輪，比每輪全滅實際得多。
+        """
         if self._events_lock.locked():
             return
+        keys = list(EVENT_QUERIES)
+        if query:
+            targets = {query: EVENT_QUERIES.get(query, query)}
+        else:
+            key = keys[self._events_cursor % len(keys)]
+            targets = {key: EVENT_QUERIES[key]}
+        if not query:
+            # 无论成败都推进，否则一个坏分类会把指针卡死，其余 6 类永远轮不到
+            self._events_cursor += 1
         async with self._events_lock:
-            try:
-                rows = await gdelt.fetch_events(query, 75)
-            except Exception as exc:
-                db.log_fetch("events", False, repr(exc))
-                return
-            if not rows:
-                db.log_fetch("events", False, "empty payload")
-                return
-            db.upsert_events(rows)
-            db.log_fetch("events", True, f"{len(rows)} articles")
-            await broadcaster.publish("events", {"query": query, "count": len(rows)})
+            for key, expression in targets.items():
+                try:
+                    rows = await gdelt.fetch_events(expression, 75, store_as=key)
+                except gdelt.GdeltThrottled as exc:
+                    db.log_fetch(f"events:{key}", False, repr(exc))
+                    log.warning("GDELT 節流，下輪改抓其他分類")
+                    continue
+                except Exception as exc:
+                    db.log_fetch(f"events:{key}", False, repr(exc))
+                    continue
+                if not rows:
+                    db.log_fetch(f"events:{key}", False, "empty payload")
+                    continue
+                db.upsert_events(rows)
+                db.log_fetch(f"events:{key}", True, f"{len(rows)} articles")
+                await broadcaster.publish("events", {"query": key, "count": len(rows)})
 
     # ---------- 黃金（PAXG 即時代理＋COMEX 期貨） ----------
     async def refresh_gold(self) -> None:
@@ -354,6 +402,53 @@ class MarketScheduler:
             if ok:
                 await broadcaster.publish("fundamentals", {"count": count})
 
+    # ---------- 全球資金流（FRED／恐慌貪婪／資金費率） ----------
+    async def refresh_global_flow(self) -> None:
+        if self._global_flow_lock.locked():
+            return
+        async with self._global_flow_lock:
+            payload = await global_flow_provider.fetch_all(self.client)
+            rows = []
+            for row in payload.get("fred") or []:
+                rows.append(
+                    {"series": row["series"], "point": row["date"], "value": row["value"]}
+                )
+            for item in payload.get("fear_greed") or []:
+                rows.append(
+                    {"series": "FNG", "point": item["date"], "value": item["value"],
+                     "label": item["label"]}
+                )
+            # 資金費率是即時快照、Binance 不附時間戳，所以用抓取當下時刻當 point。
+            stamp = datetime.now(TAIPEI).strftime("%Y-%m-%d %H:%M")
+            for item in payload.get("funding") or []:
+                rows.append(
+                    {"series": "FUNDING", "point": stamp, "value": item["funding_rate"],
+                     "label": item["symbol"]}
+                )
+            count = db.upsert_global_flow(rows)
+            ok = bool(rows)
+            detail = f"{count} points"
+            if payload["errors"]:
+                detail += "；" + "；".join(payload["errors"][:4])
+            db.log_fetch("global_flow", ok, detail)
+            if ok:
+                await broadcaster.publish("global_flow", {"count": count})
+
+    # ---------- 台股資金流（三大法人／融資融券） ----------
+    async def refresh_tw_flow(self) -> None:
+        if self._tw_flow_lock.locked():
+            return
+        async with self._tw_flow_lock:
+            payload = await tw_flow_provider.fetch_all(self.client)
+            count = db.upsert_tw_flow(payload["rows"])
+            ok = bool(payload["rows"])
+            detail = f"{count} rows"
+            if payload["errors"]:
+                detail += "；" + "；".join(payload["errors"][:4])
+            db.log_fetch("tw_flow", ok, detail)
+            if ok:
+                await broadcaster.publish("tw_flow", {"count": count})
+
     # ---------- 生命週期 ----------
     async def start(self) -> None:
         self.scheduler.add_job(
@@ -428,6 +523,25 @@ class MarketScheduler:
             "interval",
             minutes=FUNDAMENTALS_REFRESH_MINUTES,
             id="fundamentals",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
+        )
+        # 資金費率 8 小時結算、恐慌貪婪與 FRED 皆為日頻，所以半小時抓一次就夠。
+        self.scheduler.add_job(
+            self.refresh_global_flow,
+            "interval",
+            minutes=30,
+            id="global_flow",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
+        )
+        self.scheduler.add_job(
+            self.refresh_tw_flow,
+            "interval",
+            minutes=120,
+            id="tw_flow",
             max_instances=1,
             coalesce=True,
             next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),

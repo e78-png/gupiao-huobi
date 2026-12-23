@@ -266,8 +266,10 @@ def human_candles(payload: dict, indicators: dict | None = None) -> str:
         )
         if macd.get("hist"):
             text += f"  MACD={fnum(macd['hist'][-1], 3)}"
-        if indicators.get("rsi", {}).get("rsi14"):
-            text += f"  RSI14={fnum(indicators['rsi']['rsi14'][-1], 2)}"
+        rsi_map = indicators.get("rsi", {})
+        for rsi_key, rsi_values in rsi_map.items():
+            if rsi_values:
+                text += f"  {rsi_key.upper()}={fnum(rsi_values[-1], 2)}"
     return text
 
 

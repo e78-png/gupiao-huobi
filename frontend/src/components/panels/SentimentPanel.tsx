@@ -47,7 +47,9 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
             ? "載入失敗"
             : loading && items.length === 0
               ? "載入中"
-              : [payload?.source, symbol].filter(Boolean).join(" · ") || MISSING}
+              : [payload?.source, symbol, total > 0 ? total + " 則" : ""]
+                  .filter(Boolean)
+                  .join(" · ") || MISSING}
         </CardDescription>
       </CardHeader>
 
@@ -81,7 +83,13 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
             </div>
 
             {items.length === 0 ? (
-              <p className="py-4 text-label text-fg-3">{loading ? "載入中" : MISSING}</p>
+              <p className="py-4 text-label text-fg-3">
+                {loading
+                  ? "載入中"
+                  : (payload?.symbols?.length ?? 0) > 0
+                    ? "情緒只收錄這些美股：" + payload!.symbols!.join("、")
+                    : MISSING}
+              </p>
             ) : (
               <ul className="mt-3 flex flex-col">
                 {items.map((item) => {

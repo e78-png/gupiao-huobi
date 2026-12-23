@@ -25,6 +25,10 @@ TAIPEI = timezone(timedelta(hours=8))
 DOC_API = "https://api.gdeltproject.org/api/v2/doc/doc"
 MIN_INTERVAL_SECONDS = 30.0
 
+
+class GdeltThrottled(RuntimeError):
+    """GDELT 回 429：同一 IP 被節流，本輪不必再試其他分類。"""
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 COUNTRIES_PATH = DATA_DIR / "countries.json"
 COUNTRY_NAMES_PATH = DATA_DIR / "country_names.json"
@@ -183,8 +187,14 @@ def parse_articles(payload: dict, query: str) -> list[dict]:
     return rows
 
 
-async def fetch_events(query: str = "economy", maxrecords: int = 75) -> list[dict]:
-    """抓 GDELT 事件；內建間隔與 429 退避。"""
+async def fetch_events(
+    query: str = "economy", maxrecords: int = 75, store_as: str | None = None
+) -> list[dict]:
+    """抓 GDELT 事件；內建間隔與 429 退避。
+
+    query 是 GDELT 搜尋運算式；store_as 是寫進 events.query 的分類鍵
+    （預設與 query 同值），讓分類鍵可以是短字串而搜尋式可以是複雜運算式。
+    """
     global _last_call
     async with _lock:
         wait = MIN_INTERVAL_SECONDS - (time.monotonic() - _last_call)
@@ -201,20 +211,30 @@ async def fetch_events(query: str = "economy", maxrecords: int = 75) -> list[dic
         headers = {"User-Agent": "guba-market/1.0", "Accept": "*/*"}
         last_error = ""
         payload: dict = {}
-        for attempt in range(3):
+        throttled = ""
+        for attempt in range(2):
+            status = 0
             try:
                 async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
                     resp = await client.get(DOC_API, params=params, headers=headers)
-                if resp.status_code == 200:
+                status = resp.status_code
+                if status == 200:
                     payload = resp.json()
                     break
-                last_error = f"GDELT 回 {resp.status_code}：{resp.text[:120]}"
+                last_error = f"GDELT 回 {status}：{resp.text[:120]}"
             except Exception as exc:  # noqa: BLE001
                 last_error = f"{type(exc).__name__}: {exc}"
-            if attempt < 2:
-                # 429＝超過「每 5 秒 1 次」限制（實測需要更寬的間隔），退避再試
-                await asyncio.sleep(MIN_INTERVAL_SECONDS * (attempt + 2))
-        else:
+            if status == 429:
+                throttled = last_error
+                break
+            if attempt < 1:
+                await asyncio.sleep(MIN_INTERVAL_SECONDS * 2)
+        if throttled:
+            # GDELT 對同一 IP 的節流比「每 5 秒 1 次」更兇，重試於事無補；
+            # 直接拋出讓排程器跳過本輪剩餘分類，別把 7 類拖成 20 分鐘。
+            _last_call = time.monotonic()
+            raise GdeltThrottled(throttled)
+        if not payload:
             raise RuntimeError(last_error or "GDELT 取用失敗")
         _last_call = time.monotonic()
-    return parse_articles(payload, query)
+    return parse_articles(payload, store_as or query)
