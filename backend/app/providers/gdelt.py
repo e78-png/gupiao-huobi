@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import time
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -238,3 +240,121 @@ async def fetch_events(
             raise RuntimeError(last_error or "GDELT 取用失敗")
         _last_call = time.monotonic()
     return parse_articles(payload, store_as or query)
+
+
+# ---------------------------------------------------------------------------
+# GDELT 原始資料流（data.gdeltproject.org）
+#
+# doc API 對單 IP 節流極兇——實測後端完全停掉、靜置 100 秒仍回 429。
+# 原始 15 分鐘資料流是無節流的純檔案下載，正好當 fallback（甚至可當主力）。
+# 代價：原始流沒有新聞標題，只有 CAMEO 代碼，標題得自己組。
+# ---------------------------------------------------------------------------
+
+LASTUPDATE_URL = "https://data.gdeltproject.org/gdeltv2/lastupdate.txt"
+
+# GKG export.CSV 欄位（61 欄，TAB 分隔）
+_F_ID, _F_DAY, _F_ROOT, _F_BASE = 0, 1, 5, 6
+_F_GOLDSTEIN, _F_MENTIONS, _F_ARTICLES, _F_TONE = 30, 31, 32, 34
+_F_ACTION_PLACE, _F_ACTION_CC = 36, 37
+_F_DATEADDED, _F_URL = 59, 60
+
+# CAMEO 根代碼 → 我們的分類鍵。比對時看根代碼與 base code 文字。
+_ROOT_BUCKETS: list[tuple[str, tuple[str, ...]]] = [
+    ("economy", ("ECO", "MACRO", "FISCAL", "MONETARY", "TRADE", "TARIFF", "DEBT")),
+    ("markets", ("FIN", "CORP", "BUS", "STOCK", "BOND", "MERGER", "IPO")),
+    ("crypto", ("CRYPTO", "BITCOIN", "VIRTUALCURR")),
+    ("tech", ("TEC", "SCI", "EDU", "HEA", "CYBER", "SEMI", "DATA")),
+    ("taiwan", ("TAW", "TWN", "TAIWAN")),
+    ("politics", ("ELC", "LEG", "GOV", "CAB", "PROT", "MIN", "PARTY", "DIP", "BGD", "REF")),
+    ("geopolitics", ("MIL", "FHT", "ASS", "EXP", "MAS", "COER", "ART", "AIR", "NAVAL", "SANCT")),
+]
+
+_ROOT_LABELS: dict[str, str] = {
+    "economy": "總經與央行",
+    "markets": "市場與企業",
+    "crypto": "加密貨幣",
+    "tech": "科技與AI",
+    "taiwan": "台海",
+    "politics": "政治與外交",
+    "geopolitics": "地緣衝突",
+}
+
+
+def _bucket_for(root: str, base: str) -> str | None:
+    """把一筆 GDELT 事件歸到 7 個分類之一；認不出來就回傳 None。"""
+    hay = f"{root} {base}".upper()
+    for key, prefixes in _ROOT_BUCKETS:
+        if any(p in hay for p in prefixes):
+            return key
+    return None
+
+
+def parse_raw_events(payload: str) -> dict[str, list[dict]]:
+    """解析 export.CSV 內文，依分類分組回傳。"""
+    buckets: dict[str, list[dict]] = {}
+    for line in payload.split("\n"):
+        if not line.strip():
+            continue
+        f = line.split("\t")
+        if len(f) <= _F_URL:
+            continue
+        root, base = f[_F_ROOT].strip(), f[_F_BASE].strip()
+        key = _bucket_for(root, base)
+        if not key:
+            continue
+        link = f[_F_URL].strip()
+        if not link:
+            continue
+        cc = f[_F_ACTION_CC].strip()
+        geo = resolve_country(cc) if cc else {"code": "", "name": "", "lat": None, "lon": None}
+        place = f[_F_ACTION_PLACE].strip()
+        label = _ROOT_LABELS.get(key, key)
+        title = f"{geo['name'] or place or '未知地點'}｜{label}（CAMEO {root or '????'}）"
+        day = f[_F_DAY].strip()
+        published_at = None
+        if len(day) == 8 and day.isdigit():
+            published_at = int(
+                datetime.strptime(day, "%Y%m%d")
+                .replace(tzinfo=timezone.utc)
+                .timestamp()
+                * 1000
+            )
+        buckets.setdefault(key, []).append(
+            {
+                "id": hashlib.sha1(f"{f[_F_ID]}{link}".encode("utf-8")).hexdigest()[:16],
+                "query": key,
+                "country": geo["code"],
+                "country_name": geo["name"],
+                "lat": geo["lat"],
+                "lon": geo["lon"],
+                "title": title[:300],
+                "link": link,
+                "published_at": published_at,
+            }
+        )
+    return buckets
+
+
+async def fetch_events_raw(limit_per_bucket: int = 60) -> dict[str, list[dict]]:
+    """從 GDELT 原始 15 分鐘資料流抓事件，回傳 {分類鍵: rows}。"""
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        resp = await client.get(LASTUPDATE_URL)
+        resp.raise_for_status()
+        target = ""
+        for line in resp.text.splitlines():
+            if ".export.CSV.zip" in line:
+                target = line.split()[-1]
+                break
+        if not target:
+            raise RuntimeError("lastupdate.txt 找不到 export.CSV.zip")
+        if target.startswith("http://"):
+            target = target.replace("http://", "https://", 1)
+        blob = await client.get(target)
+        blob.raise_for_status()
+
+    def _read() -> dict[str, list[dict]]:
+        with zipfile.ZipFile(io.BytesIO(blob.content)) as zf:
+            return parse_raw_events(zf.read(zf.namelist()[0]).decode("utf-8", "replace"))
+
+    buckets = await asyncio.to_thread(_read)
+    return {k: v[:limit_per_bucket] for k, v in buckets.items()}

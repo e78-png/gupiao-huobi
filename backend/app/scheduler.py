@@ -289,22 +289,41 @@ class MarketScheduler:
     async def refresh_events(self, query: str | None = None) -> None:
         """抓 GDELT 事件。
 
-        query=None 時本輪只抓「一個」分類，指針輪流推进：GDELT 對同一 IP
-        的節流很兇（實測連 20 秒間隔都回 429），一轮打 7 發反而全掛。
-        7 類約 70 分鐘輪完一輪，比每輪全滅實際得多。
+        query=None（排程路徑）走原始 15 分鐘資料流，一次補齊 7 分類且無節流。
+        原始流掛掉才退回 doc API；doc API 對單 IP 節流極兇（實測靜置 100 秒
+        仍回 429），所以退回時每輪只打一個分類、指針輪流推進。
         """
         if self._events_lock.locked():
             return
         keys = list(EVENT_QUERIES)
-        if query:
-            targets = {query: EVENT_QUERIES.get(query, query)}
-        else:
-            key = keys[self._events_cursor % len(keys)]
-            targets = {key: EVENT_QUERIES[key]}
-        if not query:
-            # 无论成败都推进，否则一个坏分类会把指针卡死，其余 6 类永远轮不到
-            self._events_cursor += 1
         async with self._events_lock:
+            # 優先走原始資料流：一次拿齊 7 分類、無節流。
+            # doc API 對單 IP 節流極兇（實測靜置 100 秒仍 429），只能當備援。
+            if not query:
+                try:
+                    buckets = await gdelt.fetch_events_raw()
+                except Exception as exc:
+                    db.log_fetch("events:raw", False, repr(exc))
+                    buckets = {}
+                if buckets:
+                    for key, rows in buckets.items():
+                        db.upsert_events(rows)
+                        db.log_fetch(f"events:{key}", True, f"raw feed {len(rows)} events")
+                    await broadcaster.publish(
+                        "events", {"query": None, "count": sum(len(v) for v in buckets.values())}
+                    )
+                    self._events_cursor += 1
+                    return
+                db.log_fetch("events:raw", False, "empty raw feed, falling back to doc API")
+
+            targets = (
+                {query: EVENT_QUERIES.get(query, query)}
+                if query
+                else {keys[self._events_cursor % len(keys)]: EVENT_QUERIES[keys[self._events_cursor % len(keys)]]}
+            )
+            if not query:
+                # 无论成败都推进，否则一个坏分类会把指针卡死，其余 6 类永远轮不到
+                self._events_cursor += 1
             for key, expression in targets.items():
                 try:
                     rows = await gdelt.fetch_events(expression, 75, store_as=key)
@@ -569,6 +588,8 @@ class MarketScheduler:
             id="events",
             max_instances=1,
             coalesce=True,
+            # 開機立刻補一次，否則要空等 10 分鐘才有事件資料
+            next_run_time=datetime.now(),
         )
         self.scheduler.start()
         self._ws_task = asyncio.create_task(self.crypto_ws())
