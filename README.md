@@ -18,6 +18,13 @@ Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
 
 或 `docker compose up -d`。環境變數：`GUP_HOST`／`GUP_PORT`（平台注入 `PORT` 也認得）、
 `GUP_DATA_DIR`、`GUP_DB_PATH`、`GUP_FRONTEND_DIST`、`GUP_CORS_ORIGINS`、`TZ`。
+
+情緒來源：美股社群情緒預設只用 Stocktwits（免 key）。要再併 Reddit
+（r/wallstreetbets、r/stocks、r/investing）得先去
+<https://www.reddit.com/prefs/apps> 開一個 script 類型的 app，然后设：
+`REDDIT_CLIENT_ID`、`REDDIT_CLIENT_SECRET`、`REDDIT_USER_AGENT`。
+沒设這三个變數時 Reddit 來源自動跳過、不報錯，情緒只剩 Stocktwits——
+這是因為 Reddit 對未認證的 anonymous 請求直接回 403，沒有繞過去的路。
 各平台（Render／Railway／Fly.io／Cloud Run／ECS／ACA／App Platform／自架 VPS）的
 逐步部署與「需要你本人準備什麼」寫在
 [docs/2026-12-13-外部平台部署指南.md](docs/2026-12-13-外部平台部署指南.md)。

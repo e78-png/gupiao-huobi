@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import html
+import os
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -18,6 +19,7 @@ TAIPEI = timezone(timedelta(hours=8))
 STREAMS = "https://api.stocktwits.com/api/2/streams/symbol/{symbol}.json"
 
 _BASIC = {"bullish": "bullish", "bearish": "bearish"}
+UA = "guba-market/1.0"
 
 
 def _sentiment_of(entity: dict | None) -> str:
@@ -52,6 +54,8 @@ def parse_messages(payload: dict, symbol: str) -> list[dict]:
                 "body": body[:500],
                 "likes": int(likes) if likes is not None else 0,
                 "created_at": ts,
+                "source": "stocktwits",
+                "link": f"https://stocktwits.com/{user.get('username')}/message/{msg_id}",
             }
         )
     return rows
@@ -75,4 +79,131 @@ async def fetch_all(symbols: list[str]) -> list[dict]:
             rows.extend(await fetch_symbol(symbol))
         except Exception:  # noqa: BLE001
             continue
+        try:
+            rows.extend(await fetch_reddit(symbol))
+        except Exception:  # noqa: BLE001
+            continue
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Reddit（需要 OAuth -app 認證）
+#
+# 實測這個 IP 對 reddit.com 的 .json 端點直接回 403、rss 回 429，
+# 匿名路線全死。所以走標準的 client-credentials OAuth：
+#   REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET / REDDIT_USER_AGENT
+# 沒設这三個環境變數就自動跳過，情緒只剩 Stocktwits——不報錯、不中斷排程。
+# ---------------------------------------------------------------------------
+
+REDDIT_TOKEN_URL = "https://www.reddit.com/api/v1/access_token"
+REDDIT_SEARCH_URL = "https://oauth.reddit.com/r/{sub}/search"
+REDDIT_SUBREDDITS = ("wallstreetbets", "stocks", "investing")
+
+_BULLISH = (
+    "bull", "calls", "moon", "buy", "long", "rip", "breakout", "beat",
+    "surge", "rally", "gains", "accumulate", "buy the dip",
+)
+_BEARISH = (
+    "bear", "puts", "dump", "sell", "short", "crash", "miss", "plunge",
+    "baghold", "sell the news", "overvalued", "halt",
+)
+
+
+def _reddit_config() -> tuple[str, str, str] | None:
+    """讀 Reddit OAuth 設定；沒設齊就回傳 None（代表這個來源不啟用）。"""
+    client_id = os.environ.get("REDDIT_CLIENT_ID", "").strip()
+    secret = os.environ.get("REDDIT_CLIENT_SECRET", "").strip()
+    agent = os.environ.get("REDDIT_USER_AGENT", "").strip() or "guba-market/1.0"
+    if not client_id or not secret:
+        return None
+    return client_id, secret, agent
+
+
+def reddit_sentiment(text: str, score: int) -> str:
+    """Reddit 沒有原生情緒標記，用關鍵詞 lexicon ＋ 推文分數粗估。
+
+    分數只在兩邊都沒命中時當 tiebreaker：高分偏多、負分偏空。
+    """
+    lowered = f" {text.lower()} "
+    bull = sum(1 for k in _BULLISH if k in lowered)
+    bear = sum(1 for k in _BEARISH if k in lowered)
+    if bull > bear:
+        return "bullish"
+    if bear > bull:
+        return "bearish"
+    if score >= 5:
+        return "bullish"
+    if score <= -5:
+        return "bearish"
+    return "neutral"
+
+
+async def _reddit_token(client: httpx.AsyncClient, client_id: str, secret: str) -> str:
+    resp = await client.post(
+        REDDIT_TOKEN_URL,
+        auth=(client_id, secret),
+        data={"grant_type": "client_credentials"},
+        headers={"User-Agent": UA},
+    )
+    resp.raise_for_status()
+    token = resp.json().get("access_token")
+    if not token:
+        raise RuntimeError("Reddit 没給 access_token")
+    return token
+
+
+def parse_reddit(payload: dict, symbol: str) -> list[dict]:
+    rows: list[dict] = []
+    for child in (payload.get("data") or {}).get("children") or []:
+        post = child.get("data") or {}
+        title = (post.get("title") or "").strip()
+        if not title:
+            continue
+        permalink = post.get("permalink") or ""
+        link = f"https://www.reddit.com{permalink}" if permalink else ""
+        created = post.get("created_utc") or 0
+        rows.append(
+            {
+                "id": str(post.get("id") or hashlib.sha1(f"{symbol}{title}".encode()).hexdigest()[:12]),
+                "symbol": symbol.upper(),
+                "market": "us",
+                "author": post.get("author") or "",
+                "sentiment": reddit_sentiment(title, int(post.get("score") or 0)),
+                "body": title[:500],
+                "likes": int(post.get("score") or 0),
+                "created_at": int(created * 1000),
+                "link": link,
+                "source": "reddit",
+            }
+        )
+    return rows
+
+
+async def fetch_reddit(symbol: str) -> list[dict]:
+    """抓 Reddit 上提到该股票的最新贴文；没设 OAuth 就回空清单。"""
+    config = _reddit_config()
+    if not config:
+        return []
+    client_id, secret, agent = config
+    global UA
+    UA = agent
+    rows: list[dict] = []
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+        try:
+            token = await _reddit_token(client, client_id, secret)
+        except Exception:  # noqa: BLE001
+            return []
+        headers = {"User-Agent": agent, "Authorization": f"Bearer {token}"}
+        for sub in REDDIT_SUBREDDITS:
+            try:
+                resp = await client.get(
+                    REDDIT_SEARCH_URL.format(sub=sub),
+                    params={"q": symbol, "restrict_sr": 1, "sort": "new", "limit": 25},
+                    headers=headers,
+                )
+                if resp.status_code != 200:
+                    continue
+                rows.extend(parse_reddit(resp.json(), symbol))
+            except Exception:  # noqa: BLE001
+                continue
     return rows

@@ -64,7 +64,9 @@ CREATE TABLE IF NOT EXISTS sentiment (
     body       TEXT,
     likes      INTEGER,
     created_at INTEGER,
-    fetched_at INTEGER
+    fetched_at INTEGER,
+    source     TEXT,
+    link       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sentiment_symbol ON sentiment(symbol, created_at DESC);
 CREATE TABLE IF NOT EXISTS events (
@@ -209,6 +211,13 @@ def _migrate_tw_flow_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE tw_flow ADD COLUMN {column} REAL")
 
 
+def _migrate_sentiment_source(conn: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(sentiment)")}
+    for name in ("source", "link"):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE sentiment ADD COLUMN {name} TEXT")
+
+
 def init_db() -> None:
     conn = get_conn()
     with _lock:
@@ -220,6 +229,7 @@ def init_db() -> None:
         if version < 4:
             _migrate_quotes_columns(conn)
         _migrate_tw_flow_columns(conn)
+        _migrate_sentiment_source(conn)
         _meta_set(conn, "schema_version", str(SCHEMA_VERSION))
         conn.commit()
 
@@ -367,7 +377,8 @@ def upsert_sentiment(rows: Iterable[dict]) -> int:
     now = int(time.time() * 1000)
     payload = [
         (r["id"], r["symbol"], r["market"], r.get("author"), r.get("sentiment"),
-         r.get("body"), r.get("likes"), r.get("created_at"), now)
+         r.get("body"), r.get("likes"), r.get("created_at"), now,
+         r.get("source"), r.get("link"))
         for r in rows
     ]
     if not payload:
@@ -376,11 +387,12 @@ def upsert_sentiment(rows: Iterable[dict]) -> int:
     with _lock:
         conn.executemany(
             """
-            INSERT INTO sentiment (id, symbol, market, author, sentiment, body, likes, created_at, fetched_at)
-            VALUES (?,?,?,?,?,?,?,?,?)
+            INSERT INTO sentiment (id, symbol, market, author, sentiment, body, likes, created_at, fetched_at, source, link)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 sentiment=excluded.sentiment, body=excluded.body,
-                likes=excluded.likes, created_at=excluded.created_at, fetched_at=excluded.fetched_at
+                likes=excluded.likes, created_at=excluded.created_at, fetched_at=excluded.fetched_at,
+                source=excluded.source, link=excluded.link
             """,
             payload,
         )
@@ -391,7 +403,7 @@ def upsert_sentiment(rows: Iterable[dict]) -> int:
 def list_sentiment(symbol: str, limit: int = 30) -> list[dict]:
     conn = get_conn()
     rows = conn.execute(
-        "SELECT id, symbol, market, author, sentiment, body, likes, created_at FROM sentiment "
+        "SELECT id, symbol, market, author, sentiment, body, likes, created_at, source, link FROM sentiment "
         "WHERE symbol = ? ORDER BY COALESCE(created_at, 0) DESC LIMIT ?",
         (symbol.upper(), limit),
     ).fetchall()
