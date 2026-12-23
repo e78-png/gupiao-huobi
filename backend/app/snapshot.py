@@ -35,7 +35,7 @@ from . import tutorial as tutorial_mod
 from .config import load_symbols
 from .knowledge import teaching_fields
 from .net import make_client
-from .providers import binance, crypto, gdelt
+from .providers import binance, crypto, crypto_news, gdelt
 from .providers import news as news_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse as twse_provider
@@ -315,10 +315,16 @@ async def run(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001
             sources["stocktwits"] = _fail(f"{type(exc).__name__}: {exc}")
 
-        # 全球事件（GDELT）
+        # 全球事件：GDELT 原始資料流一次拿齊分類（doc API 節流到連 CI 都打不動），
+        # 加密貨幣 GDELT 完全沒有，補兩家加密媒體 RSS。
         event_rows: list[dict] = []
         try:
-            event_rows = await gdelt.fetch_events("economy", 75)
+            buckets = await gdelt.fetch_events_raw()
+            event_rows = [row for rows in buckets.values() for row in rows]
+            try:
+                event_rows += await crypto_news.fetch_crypto_events()
+            except Exception:  # noqa: BLE001
+                pass
             sources["gdelt"] = _ok(f"{len(event_rows)} 則")
         except Exception as exc:  # noqa: BLE001
             sources["gdelt"] = _fail(f"{type(exc).__name__}: {exc}")
