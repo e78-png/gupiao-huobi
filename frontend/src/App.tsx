@@ -149,7 +149,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutOpen, setShortcutOpen] = useState(false);
-  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(true);
   /* 主要分頁：一次只顯示一頁，預設先看四個市場的總覽 */
   const [tab, setTab] = useState<AppTab>("overview");
   /* 手機：標的清單改由底部面板開啟（拇指可及） */
@@ -964,7 +964,7 @@ export function App() {
         conn={conn}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShortcuts={() => setShortcutOpen(true)}
-        onOpenAgent={() => setAgentOpen(true)}
+        onOpenAgent={() => setAgentOpen((prev) => !prev)}
       />
 
       {STATIC_MODE ? (
@@ -1770,6 +1770,7 @@ export function App() {
 
       <AgentPanel
         open={agentOpen}
+        onOpen={() => setAgentOpen(true)}
         onClose={() => setAgentOpen(false)}
         context={{ symbol: currentSymbol, market, tab }}
       />

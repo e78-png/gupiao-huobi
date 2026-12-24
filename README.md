@@ -210,8 +210,9 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
 ```
 ## AI 諮詢代理（內建 Agent，零設定可用）
 
-右上角「諮詢」（或按 `C`）會打開諮詢面板：依專案內的策略教學、FAQ 與唯讀查詢，
-回答行情、訊號、回測、基本面、新聞、事件、資產配置與專案操作問題。
+打開網頁後右下角會顯示 AI 諮詢浮動視窗（可用右上角「諮詢」或按 `C` 開合；收合後
+右下角保留「AI 諮詢」浮動按鈕）。它依專案內的策略教學、FAQ 與唯讀查詢，回答行情、
+訊號、回測、基本面、新聞、事件、資產配置與專案操作問題。
 
 - **預設自動模式，不需任何 API Key**：會探測本機免費節點（`~/.qoder/settings.json`
   內的 loopback `openai-compatible` 節點、OmniRoute `127.0.0.1:20129/v1` `free-coding`、

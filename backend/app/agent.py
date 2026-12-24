@@ -2274,7 +2274,7 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
         "answer": answer,
         "tool_calls": [],
         "sources": sources,
-        "notice": "目前使用內建知識模式（未設定模型或本機節點未啟動）。到右上角「諮詢 → 模型設定」可選免費本機節點或填入自己的 API Key，就能用自然語言追問。",
+        "notice": "目前使用內建知識模式（未設定模型或本機節點未啟動）。在右下角 AI 諮詢視窗點「模型」可選免費本機節點或填入自己的 API Key，就能用自然語言追問。",
     }
 
 

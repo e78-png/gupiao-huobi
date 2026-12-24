@@ -7,10 +7,11 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ChatBubbleIcon,
   CheckCircledIcon,
-  Cross2Icon,
   ExclamationTriangleIcon,
   GearIcon,
+  MinusIcon,
   PaperPlaneIcon,
   ReloadIcon,
 } from "@radix-ui/react-icons";
@@ -30,6 +31,7 @@ import { Badge } from "../ui/badge";
 
 type Props = {
   open: boolean;
+  onOpen: () => void;
   onClose: () => void;
   context?: { symbol?: string; market?: string; tab?: string };
 };
@@ -211,7 +213,7 @@ function ToolTrace({ calls }: { calls: AgentToolTrace[] }) {
   );
 }
 
-export function AgentPanel({ open, onClose, context }: Props) {
+export function AgentPanel({ open, onOpen, onClose, context }: Props) {
   const [config, setConfig] = useState<AgentConfigView | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -238,6 +240,7 @@ export function AgentPanel({ open, onClose, context }: Props) {
   const [modelsNotice, setModelsNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const skipInitialFocusRef = useRef(open);
 
   const applyConfig = useCallback((cfg: AgentConfigView) => {
     setConfig(cfg);
@@ -265,7 +268,7 @@ export function AgentPanel({ open, onClose, context }: Props) {
     }
   }, [applyConfig]);
 
-  /* 每次打開抽屜都重新檢查本機免費節點狀態（設定會保留） */
+  /* 每次展開視窗都重新檢查本機免費節點狀態（設定會保留） */
   useEffect(() => {
     if (!open) return;
     setView("chat");
@@ -275,7 +278,7 @@ export function AgentPanel({ open, onClose, context }: Props) {
     void loadConfig();
   }, [open, loadConfig]);
 
-  /* Esc：設定頁先返回對話，再按才關閉抽屜 */
+  /* Esc：設定頁先返回對話，再按才收合視窗 */
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -292,6 +295,11 @@ export function AgentPanel({ open, onClose, context }: Props) {
 
   useEffect(() => {
     if (!open || view !== "chat") return;
+    // 首次載入頁面時視窗已預設展開，不搶走鍵盤焦點；由使用者點擊或重新展開後才聚焦
+    if (skipInitialFocusRef.current) {
+      skipInitialFocusRef.current = false;
+      return;
+    }
     const timer = window.setTimeout(() => inputRef.current?.focus(), 60);
     return () => window.clearTimeout(timer);
   }, [open, view]);
@@ -445,7 +453,26 @@ export function AgentPanel({ open, onClose, context }: Props) {
     }
   };
 
-  if (!open) return null;
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="展開右下角 AI 諮詢視窗"
+        title="展開 AI 諮詢 (C)"
+        className="t-mid fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full border border-accent/45 bg-ink-900/95 py-2 pl-2 pr-3.5 text-fg shadow-[0_10px_30px_rgba(0,0,0,0.45)] backdrop-blur hover:border-accent sm:bottom-4 sm:right-4"
+      >
+        <span
+          aria-hidden
+          className="mono flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent-soft text-label font-bold text-accent"
+        >
+          股
+        </span>
+        <ChatBubbleIcon aria-hidden className="text-accent" />
+        <span className="text-label font-bold">AI 諮詢</span>
+      </button>
+    );
+  }
 
   const activePreset: AgentPreset | undefined = config?.presets.find(
     (item) => item.id === draft.provider,
@@ -458,16 +485,10 @@ export function AgentPanel({ open, onClose, context }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[rgba(0,0,0,0.62)]"
-      onClick={onClose}
+      role="dialog"
+      aria-label="股鰾 AI 諮詢"
+      className="t-mid fixed bottom-3 right-3 z-50 flex h-[clamp(420px,70dvh,620px)] max-h-[calc(100dvh-24px)] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-panel border border-line-strong bg-ink-900 shadow-[0_18px_50px_rgba(0,0,0,0.55)] sm:bottom-4 sm:right-4"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="股鰾 AI 諮詢"
-        onClick={(event) => event.stopPropagation()}
-        className="t-mid flex h-full w-full max-w-[500px] flex-col border-l border-line bg-ink-900"
-      >
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="flex min-w-0 items-start gap-2.5">
             <span
@@ -515,11 +536,11 @@ export function AgentPanel({ open, onClose, context }: Props) {
             <button
               type="button"
               onClick={onClose}
-              aria-label="關閉諮詢"
-              title="關閉 (Esc)"
+              aria-label="收合 AI 諮詢"
+              title="收合視窗 (Esc)"
               className="t-fast rounded-control p-1.5 text-fg-3 hover:bg-ink-800 hover:text-fg"
             >
-              <Cross2Icon aria-hidden />
+              <MinusIcon aria-hidden />
             </button>
           </div>
         </header>
@@ -1016,7 +1037,6 @@ export function AgentPanel({ open, onClose, context }: Props) {
             )}
           </>
         )}
-      </div>
     </div>
   );
 }
