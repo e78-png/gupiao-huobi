@@ -3,11 +3,13 @@
 兩種引擎：
 - builtin：不需要任何 API Key。關鍵詞檢索 knowledge.py／strategies.py／FAQ，
   並可直接查本機快取（報價、訊號、新聞、事件、配置），離線下載即可用。
-- llm：OpenAI 相容的 Chat Completions。可自動探測本機免費節點
-  （Qoder 自訂免費節點、OmniRoute free-coding、g4f openrouter/free、
-  LM Studio、Ollama），也可填入自己的 API Key 選 DeepSeek／OpenAI／
-  OpenRouter／Gemini／Groq 或自訂端點；支援 function calling，
-  工具全部是 query.py 的唯讀查詢，不修改資料庫、不下單。
+- llm：OpenAI 相容的 Chat Completions。預設先探測公開免金鑰免費端點
+  （Kilo Auto Free、LLM7.io、OVHcloud 匿名端點），任何裝置連網即可用；
+  再探測本機免費節點（Qoder 自訂免費節點、OmniRoute free-coding、
+  g4f openrouter/free、LM Studio、Ollama）。也可填入自己的 API Key
+  選 DeepSeek／OpenAI／OpenRouter／Gemini／Groq／NVIDIA NIM／ModelScope
+  等免費額度供應商或自訂端點；支援 function calling，工具全部是
+  query.py 的唯讀查詢，不修改資料庫、不下單。
 
 金鑰只存在本機 SQLite 的 user_settings(key='agent')，不進 settings 匯出、
 不寫日誌、不回傳給瀏覽器（GET 只回遮罩提示）。
@@ -37,14 +39,15 @@ MAX_MESSAGE_CHARS = 2000
 MAX_HISTORY_MESSAGES = 12
 MAX_TOOL_STEPS = 5
 PROBE_TIMEOUT = 0.8
+PROBE_TIMEOUT_REMOTE = 3.5
 DISCOVERY_TTL = 12.0
 
 # 只存本機，不隨前端設定匯出。preset 的 base_url/model 是「空白時採用的預設」。
 PRESETS: list[dict] = [
     {
         "id": "auto",
-        "label": "自動（免費本機節點優先）",
-        "description": "依序偵測 Qoder 免費節點、OmniRoute free-coding、g4f、本機模型；都沒有時改用內建知識模式，免設定可用。",
+        "label": "自動（免費雲端優先）",
+        "description": "免設定跨裝置可用：依序嘗試 Kilo Auto Free、LLM7.io、OVHcloud 匿名端點，再試本機 Qoder／OmniRoute／g4f／LM Studio／Ollama；全部失敗才退回內建知識模式。",
         "base_url": "",
         "model": "",
         "needs_key": False,
@@ -52,12 +55,45 @@ PRESETS: list[dict] = [
     },
     {
         "id": "free",
+        "label": "免費雲端 API（免金鑰）",
+        "description": "只使用免金鑰公開端點（Kilo Auto Free、LLM7.io、OVHcloud 匿名），任何裝置連網即可用；限流或失敗時退回內建知識模式。",
+        "base_url": "",
+        "model": "",
+        "needs_key": False,
+        "local": True,
+    },
+    {
+        "id": "local",
         "label": "免費本機節點",
         "description": "只使用本機免費節點（Qoder 自訂 free 節點／OmniRoute／g4f／LM Studio／Ollama），失敗時退回內建知識模式。",
         "base_url": "",
         "model": "",
         "needs_key": False,
         "local": True,
+    },
+    {
+        "id": "kilo",
+        "label": "Kilo Code（免費模型，可填 Key）",
+        "description": "Kilo Gateway 的 kilo-auto/free 免金鑰即可用，會自動輪替免費模型；填入 API Key 可使用更多模型。",
+        "base_url": "https://api.kilo.ai/api/gateway",
+        "model": "kilo-auto/free",
+        "needs_key": False,
+    },
+    {
+        "id": "llm7",
+        "label": "LLM7.io（免金鑰，可填 Key）",
+        "description": "LLM7.io 公開端點免金鑰即可用；免費額度依 IP 限流，填入 API Key 可提高額度。",
+        "base_url": "https://api.llm7.io/v1",
+        "model": "gpt-oss:20b",
+        "needs_key": False,
+    },
+    {
+        "id": "ovhcloud",
+        "label": "OVHcloud AI Endpoints（匿名）",
+        "description": "OVHcloud 公開 open-weight 模型端點，匿名免金鑰（約 2 RPM/IP/模型）；填入 API Key 可提高限額。",
+        "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+        "model": "gpt-oss-120b",
+        "needs_key": False,
     },
     {
         "id": "deepseek",
@@ -105,6 +141,69 @@ PRESETS: list[dict] = [
         "env_key": "GROQ_API_KEY",
     },
     {
+        "id": "nvidia",
+        "label": "NVIDIA NIM（免費額度）",
+        "description": "NVIDIA NIM OpenAI 相容端點，需自備 API Key；免費額度依 NVIDIA 公告。",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model": "",
+        "needs_key": True,
+        "auto_model": True,
+    },
+    {
+        "id": "modelscope",
+        "label": "ModelScope 魔搭（免費額度）",
+        "description": "ModelScope 推論 API，需自備 API Key；免費額度與可用模型依官方公告，模型可留空自動取得。",
+        "base_url": "https://api-inference.modelscope.cn/v1",
+        "model": "",
+        "needs_key": True,
+        "auto_model": True,
+    },
+    {
+        "id": "opencode",
+        "label": "OpenCode Zen（免費模型）",
+        "description": "OpenCode Zen OpenAI 相容端點，免費模型與額度依官方公告；模型可留空自動取得。",
+        "base_url": "https://opencode.ai/zen/v1",
+        "model": "",
+        "needs_key": True,
+        "auto_model": True,
+    },
+    {
+        "id": "siliconflow",
+        "label": "SiliconFlow 矽基流動（免費額度）",
+        "description": "SiliconFlow OpenAI 相容端點，需自備 API Key；免費額度依官方公告，模型可留空自動取得。",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "model": "",
+        "needs_key": True,
+        "auto_model": True,
+    },
+    {
+        "id": "chutes",
+        "label": "Chutes（免費額度）",
+        "description": "Chutes OpenAI 相容端點，需自備 API Key；免費額度依官方公告，模型可留空自動取得。",
+        "base_url": "https://llm.chutes.ai/v1",
+        "model": "",
+        "needs_key": True,
+        "auto_model": True,
+    },
+    {
+        "id": "mistral",
+        "label": "Mistral（免費額度）",
+        "description": "Mistral 官方 API，需自備 API Key；可設環境變數 MISTRAL_API_KEY，免費額度依官方公告。",
+        "base_url": "https://api.mistral.ai/v1",
+        "model": "mistral-small-latest",
+        "needs_key": True,
+        "env_key": "MISTRAL_API_KEY",
+    },
+    {
+        "id": "zai",
+        "label": "Z AI（免費額度）",
+        "description": "Z AI OpenAI 相容端點，需自備 API Key；免費額度依官方公告，模型可留空自動取得。",
+        "base_url": "https://api.z.ai/api/paas/v4",
+        "model": "",
+        "needs_key": True,
+        "auto_model": True,
+    },
+    {
         "id": "lmstudio",
         "label": "LM Studio（本機）",
         "description": "本機 LM Studio 的 OpenAI 相容伺服器，不需 API Key；模型可留空自動取得。",
@@ -133,6 +232,11 @@ PRESETS: list[dict] = [
 ]
 PRESET_BY_ID = {p["id"]: p for p in PRESETS}
 
+_PUBLIC_FREE_KNOWN = [
+    {"provider": "kilo", "label": "Kilo Auto Free（免金鑰）", "base_url": "https://api.kilo.ai/api/gateway", "model": "kilo-auto/free"},
+    {"provider": "llm7", "label": "LLM7.io（免金鑰）", "base_url": "https://api.llm7.io/v1", "model": "gpt-oss:20b"},
+    {"provider": "ovhcloud", "label": "OVHcloud AI Endpoints（匿名）", "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "model": "gpt-oss-120b"},
+]
 _FREE_KNOWN = [
     {"provider": "omni-route", "label": "OmniRoute free-coding", "base_url": "http://127.0.0.1:20129/v1", "model": "free-coding"},
     {"provider": "g4f", "label": "g4f openrouter/free", "base_url": "http://127.0.0.1:8318/v1", "model": "openrouter/free"},
@@ -247,27 +351,38 @@ def _qoder_local_providers() -> list[dict]:
     return found
 
 
-def _free_candidate_pool() -> list[dict]:
-    """組出候選順序：環境變數 > Qoder 免費 node > 已知免費端點 > Qoder 本機 > LM Studio/Ollama。"""
+def _normalize_free_scope(provider: str) -> str:
+    return provider if provider in ("auto", "free", "local") else "auto"
+
+
+def _free_candidate_pool(scope: str = "auto") -> list[dict]:
+    """組出候選順序。
+
+    auto：環境變數 > 公開免金鑰雲端 > Qoder 免費 node > 已知本機免費端點 > Qoder 本機 > LM Studio/Ollama
+    free：環境變數 > 公開免金鑰雲端
+    local：Qoder 免費 node > 已知本機免費端點 > Qoder 本機 > LM Studio/Ollama
+    """
+    scope = _normalize_free_scope(scope)
     pool: list[dict] = []
     seen_bases: set[str] = set()
     qoder = _qoder_local_providers()
     qoder_by_base = {p["base_url"]: p for p in qoder}
 
-    env_base = _normalize_base_url(os.environ.get("GUP_AGENT_FREE_BASE_URL", ""))
-    if env_base:
-        env_key = os.environ.get("GUP_AGENT_FREE_API_KEY", "")
-        env_model = os.environ.get("GUP_AGENT_FREE_MODEL", "").strip()
-        pool.append(
-            {
-                "provider": "free-env",
-                "label": "環境變數指定的免費節點",
-                "base_url": env_base,
-                "model": env_model,
-                "api_key": env_key,
-            }
-        )
-        seen_bases.add(env_base)
+    if scope in ("auto", "free"):
+        env_base = _normalize_base_url(os.environ.get("GUP_AGENT_FREE_BASE_URL", ""))
+        if env_base:
+            env_key = os.environ.get("GUP_AGENT_FREE_API_KEY", "")
+            env_model = os.environ.get("GUP_AGENT_FREE_MODEL", "").strip()
+            pool.append(
+                {
+                    "provider": "free-env",
+                    "label": "環境變數指定的免費節點",
+                    "base_url": env_base,
+                    "model": env_model,
+                    "api_key": env_key,
+                }
+            )
+            seen_bases.add(env_base)
 
     def add(entry: dict, api_key: str = ""):
         base = entry["base_url"]
@@ -284,28 +399,33 @@ def _free_candidate_pool() -> list[dict]:
             }
         )
 
-    for p in qoder:
-        if p["is_free"]:
-            add(
-                {"provider": "qoder-free", "label": p["label"], "base_url": p["base_url"], "model": p["model"]},
-                p.get("api_key", ""),
-            )
+    if scope in ("auto", "free"):
+        for entry in _PUBLIC_FREE_KNOWN:
+            add(entry, "")
 
-    for entry in _FREE_KNOWN:
-        known = qoder_by_base.get(entry["base_url"])
-        key = (known or {}).get("api_key") or os.environ.get("GUP_AGENT_FREE_API_KEY", "")
-        add(entry, key)
+    if scope in ("auto", "local"):
+        for p in qoder:
+            if p["is_free"]:
+                add(
+                    {"provider": "qoder-free", "label": p["label"], "base_url": p["base_url"], "model": p["model"]},
+                    p.get("api_key", ""),
+                )
 
-    for p in qoder:
-        if not p["is_free"]:
-            label = p["label"] if "本機" in p["label"] else f"{p['label']}（本機）"
-            add(
-                {"provider": "qoder-local", "label": label, "base_url": p["base_url"], "model": p["model"]},
-                p.get("api_key", ""),
-            )
+        for entry in _FREE_KNOWN:
+            known = qoder_by_base.get(entry["base_url"])
+            key = (known or {}).get("api_key") or os.environ.get("GUP_AGENT_FREE_API_KEY", "")
+            add(entry, key)
 
-    for entry in _LOCAL_KNOWN:
-        add(entry, "")
+        for p in qoder:
+            if not p["is_free"]:
+                label = p["label"] if "本機" in p["label"] else f"{p['label']}（本機）"
+                add(
+                    {"provider": "qoder-local", "label": label, "base_url": p["base_url"], "model": p["model"]},
+                    p.get("api_key", ""),
+                )
+
+        for entry in _LOCAL_KNOWN:
+            add(entry, "")
 
     return pool
 
@@ -367,8 +487,9 @@ def _pick_model(ids: list[str], preferred: str = "") -> str:
 
 async def _probe_candidate(candidate: dict) -> dict | None:
     """探測 /models：活著就回傳補齊模型名稱的候選，否則 None。"""
+    timeout = PROBE_TIMEOUT if _loopback_origin(candidate.get("base_url", "")) else PROBE_TIMEOUT_REMOTE
     try:
-        ids = await _fetch_models(candidate["base_url"], candidate.get("api_key", ""), timeout=PROBE_TIMEOUT)
+        ids = await _fetch_models(candidate["base_url"], candidate.get("api_key", ""), timeout=timeout)
     except AgentError:
         return None
     out = dict(candidate)
@@ -383,13 +504,14 @@ async def _probe_candidate(candidate: dict) -> dict | None:
     return out
 
 
-_DISCOVERY_CACHE: dict = {"at": 0.0, "items": []}
-# 自動模式下，剛逾時／斷線的節點先冷卻一陣子，避免每次提問都卡在同一台
+_DISCOVERY_CACHE: dict[str, dict] = {}
+# 自動模式下，剛逾時／限流的端點先冷卻一陣子，避免每次提問都卡在同一台
 _FAILED_UNTIL: dict[str, float] = {}
 AUTO_LOCAL_TIMEOUT = 25.0
-AUTO_REMOTE_TIMEOUT = 45.0
-AUTO_MAX_ATTEMPTS = 2
+AUTO_REMOTE_TIMEOUT = 35.0
+AUTO_MAX_ATTEMPTS = 4
 FAILURE_COOLDOWN = 90.0
+RATE_LIMIT_COOLDOWN = 300.0
 
 
 def _candidate_key(candidate: dict) -> str:
@@ -408,25 +530,26 @@ def _auto_attempts(candidates: list[dict]) -> list[dict]:
     return ready[:AUTO_MAX_ATTEMPTS]
 
 
-def _mark_failure(candidate: dict):
-    _FAILED_UNTIL[_candidate_key(candidate)] = time.time() + FAILURE_COOLDOWN
+def _mark_failure(candidate: dict, error: AgentError | None = None):
+    cooldown = RATE_LIMIT_COOLDOWN if error and error.status in (401, 403, 429) else FAILURE_COOLDOWN
+    _FAILED_UNTIL[_candidate_key(candidate)] = time.time() + cooldown
 
 
 def _mark_success(candidate: dict):
     _FAILED_UNTIL.pop(_candidate_key(candidate), None)
 
 
-async def _discover_free(force: bool = False) -> list[dict]:
+async def _discover_free(scope: str = "auto", force: bool = False) -> list[dict]:
+    scope = _normalize_free_scope(scope)
     now = time.time()
-    cached = _DISCOVERY_CACHE
+    cached = _DISCOVERY_CACHE.get(scope) or {"at": 0.0, "items": []}
     ttl = DISCOVERY_TTL if cached["items"] else 4.0
     if not force and now - cached["at"] < ttl:
         return [dict(c) for c in cached["items"]]
-    pool = _free_candidate_pool()
+    pool = _free_candidate_pool(scope)
     results = await asyncio.gather(*[_probe_candidate(c) for c in pool])
     alive = [r for r in results if r]
-    _DISCOVERY_CACHE["at"] = time.time()
-    _DISCOVERY_CACHE["items"] = alive
+    _DISCOVERY_CACHE[scope] = {"at": time.time(), "items": alive}
     return [dict(c) for c in alive]
 
 
@@ -465,7 +588,7 @@ def _raw_store() -> dict:
         }
     if not profiles and (raw.get("base_url") or raw.get("model") or raw.get("api_key")):
         # 相容單一供應商時期的舊格式
-        if provider not in ("auto", "free"):
+        if provider not in ("auto", "free", "local"):
             profiles[provider] = {
                 "base_url": str(raw.get("base_url") or ""),
                 "model": str(raw.get("model") or ""),
@@ -596,17 +719,24 @@ async def describe_config() -> dict:
     effective = _effective_config()
     env = _env_overrides()
     resolved: dict
-    if effective["provider"] in ("auto", "free"):
-        alive = await _discover_free()
+    alive: list[dict] = []
+    if effective["provider"] in ("auto", "free", "local"):
+        scope = _normalize_free_scope(effective["provider"])
+        alive = await _discover_free(scope=scope)
         if alive:
             first = alive[0]
+            first_is_local = _is_local_candidate(first)
             resolved = {
                 "mode": "llm",
                 "provider": first["provider"],
                 "label": first["label"],
                 "base_url": first["base_url"],
                 "model": first["model"],
-                "note": "已偵測到本機節點，會自動使用；若呼叫失敗會依序試下一個節點，全部失敗才退回內建知識模式。",
+                "note": (
+                    "已偵測到免費模型端點，會自動使用；若呼叫失敗會依序試下一個候選，全部失敗才退回內建知識模式。"
+                    if not first_is_local
+                    else "已偵測到本機免費節點，會自動使用；若呼叫失敗會依序試下一個候選，全部失敗才退回內建知識模式。"
+                ),
             }
         else:
             resolved = {
@@ -615,11 +745,11 @@ async def describe_config() -> dict:
                 "provider": "",
                 "base_url": "",
                 "model": "",
-                "note": "目前沒有偵測到可用的本機免費節點（需先啟動 Qoder 免費節點、OmniRoute、g4f、LM Studio 或 Ollama）；仍可用內建知識回答，或到「模型設定」填自己的 API Key。",
+                "note": "目前沒有可用的免費模型端點（已嘗試 Kilo Auto Free、LLM7.io、OVHcloud 匿名端點；本機 Qoder／OmniRoute／g4f／LM Studio／Ollama 也未啟動）；仍可用內建知識回答，或到「模型設定」填入自己的 API Key。",
             }
     else:
         preset, provider, base_url, model, api_key, key_source = _explicit_parts(effective)
-        usable = bool(base_url and (model or preset.get("local")))
+        usable = bool(base_url and (model or preset.get("local") or preset.get("auto_model")))
         if usable and not model:
             try:
                 ids = await _fetch_models(base_url, api_key, timeout=3.0)
@@ -645,9 +775,20 @@ async def describe_config() -> dict:
         {"label": p["label"], "base_url": p["base_url"], "model": p["model"], "free": p["is_free"]}
         for p in _qoder_local_providers()
     ]
+    detected_free = [
+        {
+            "label": c["label"],
+            "provider": c["provider"],
+            "base_url": c["base_url"],
+            "model": c["model"],
+            "local": _is_local_candidate(c),
+        }
+        for c in alive
+    ]
     raw = _raw_store()
     keys_saved = sorted(pid for pid, prof in raw["profiles"].items() if prof.get("api_key"))
     return {
+        "runtime": "server",
         "provider": stored["provider"],
         "base_url": stored["base_url"],
         "model": stored["model"],
@@ -665,6 +806,7 @@ async def describe_config() -> dict:
             "has_api_key": env["has_api_key"],
         },
         "detected_local": detected,
+        "detected_free": detected_free,
         "disclaimer": DISCLAIMER,
     }
 
@@ -680,7 +822,7 @@ async def save_config(payload: dict) -> dict:
     preset = PRESET_BY_ID[provider]
     raw = _raw_store()
     profiles = {pid: dict(prof) for pid, prof in raw["profiles"].items()}
-    if provider not in ("auto", "free"):
+    if provider not in ("auto", "free", "local"):
         existing = profiles.get(provider) or {}
         api_key = str(existing.get("api_key") or "")
         incoming_key = str(payload.get("api_key") or "").strip()
@@ -694,7 +836,7 @@ async def save_config(payload: dict) -> dict:
         model = str(payload.get("model") or "").strip() or preset.get("model", "")
         if not base_url:
             raise AgentError("invalid_argument", "請填寫 API Base URL")
-        if not model and not preset.get("local"):
+        if not model and not (preset.get("local") or preset.get("auto_model")):
             raise AgentError("invalid_argument", "請填寫模型名稱")
         if len(model) > 200:
             raise AgentError("invalid_argument", "模型名稱過長")
@@ -743,7 +885,7 @@ def _status_error(status: int, text: str, secret: str = "") -> AgentError:
     if status in (401, 403):
         return AgentError(
             "provider_auth",
-            f"模型服務拒絕驗證（HTTP {status}）：請檢查 API Key，或確認該本機節點允許存取。{suffix}",
+            f"模型服務拒絕驗證（HTTP {status}）：請檢查 API Key（匿名免費端點可能已限流或要求登入）。{suffix}",
             status=status,
         )
     if status == 429:
@@ -815,7 +957,7 @@ async def _chat_completion(
     except httpx.HTTPError as exc:
         raise AgentError(
             "provider_unreachable",
-            f"無法連線到模型服務（{base}）：{type(exc).__name__}。免費本機節點需先在 Qoder／OmniRoute 等服務啟動。",
+            f"無法連線到模型服務（{base}）：{type(exc).__name__}。公開免費端點需可連網；本機節點需先在 Qoder／OmniRoute 等服務啟動。",
         ) from exc
     if resp.status_code != 200:
         raise _status_error(resp.status_code, resp.text, key)
@@ -842,7 +984,7 @@ async def _try_chat_once(candidate: dict, prompt: str, timeout: float = 50.0) ->
             {"role": "user", "content": prompt},
         ],
         timeout=timeout,
-        max_tokens=32,
+        max_tokens=200,
     )
     text = _content_text(msg.get("content")).strip() or "（模型回覆空白）"
     return {
@@ -859,13 +1001,13 @@ async def test_config(payload: dict) -> dict:
     cfg = _effective_config(payload if isinstance(payload, dict) else None)
     provider = cfg.get("provider")
     note = ""
-    if provider in ("auto", "free"):
-        candidates = await _discover_free(force=True)
+    if provider in ("auto", "free", "local"):
+        candidates = await _discover_free(scope=provider, force=True)
         if not candidates:
             return {
                 "ok": False,
                 "engine": "builtin",
-                "error": "目前沒有偵測到可用的本機免費節點；仍可使用內建知識模式，或設定自己的 API Key。",
+                "error": "目前沒有偵測到可用的免費模型端點；仍可使用內建知識模式，或設定自己的 API Key。",
                 "kind": "provider_unreachable",
             }
     else:
@@ -875,7 +1017,7 @@ async def test_config(payload: dict) -> dict:
             return {"ok": False, "kind": exc.kind, "error": exc.message}
     errors: list[str] = []
     last_kind = "provider_error"
-    auto = provider in ("auto", "free")
+    auto = provider in ("auto", "free", "local")
     attempts = candidates[:AUTO_MAX_ATTEMPTS] if auto else candidates[:1]
     for candidate in attempts:
         try:
@@ -886,7 +1028,7 @@ async def test_config(payload: dict) -> dict:
             return result
         except AgentError as exc:
             last_kind = exc.kind
-            _mark_failure(candidate)
+            _mark_failure(candidate, exc)
             errors.append(f"{candidate.get('label')}: {exc.message}")
     return {
         "ok": False,
@@ -898,8 +1040,8 @@ async def test_config(payload: dict) -> dict:
 async def list_models(payload: dict) -> dict:
     cfg = _effective_config(payload if isinstance(payload, dict) else None)
     provider = cfg.get("provider")
-    if provider in ("auto", "free"):
-        candidates = await _discover_free(force=False)
+    if provider in ("auto", "free", "local"):
+        candidates = await _discover_free(scope=provider, force=False)
         models: list[str] = []
         items: list[dict] = []
         for c in candidates:
@@ -911,7 +1053,7 @@ async def list_models(payload: dict) -> dict:
             "models": models,
             "current": candidates[0]["model"] if candidates else None,
             "candidates": items,
-            "notice": "本機免費節點自動探測結果；未偵測到節點時可改用內建知識模式。" if candidates else "未偵測到本機免費節點。",
+            "notice": "免費模型端點自動探測結果；未偵測到端點時可改用內建知識模式。" if candidates else "未偵測到可用的免費模型端點。",
         }
     _preset, _provider, base_url, model, api_key, _source = _explicit_parts(cfg)
     if not base_url:
@@ -959,8 +1101,8 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "本專案有兩種執行方式：\n"
-            "・常駐本機版：Python FastAPI 後端 + 排程抓資料 + SQLite，啟動 http://127.0.0.1:8000；AI 諮詢、即時輪詢與完整查詢都在這版。\n"
-            "・靜態版（STATIC_MODE，GitHub Pages）：由 GitHub Actions 每 15 分鐘抓一次公開來源寫成靜態 JSON；沒有後端，所以 AI 諮詢與需要後端計算的即時功能不在靜態版運作。\n"
+            "・常駐本機版：Python FastAPI 後端 + 排程抓資料 + SQLite，啟動 http://127.0.0.1:8000；AI 諮詢可用工具查詢完整資料，預設免費雲端 API 優先、本機免費節點次之。\n"
+            "・靜態版（STATIC_MODE，GitHub Pages）：由 GitHub Actions 每 15 分鐘抓一次公開來源寫成靜態 JSON；沒有後端，但右下角 AI 諮詢仍可在瀏覽器直接呼叫免金鑰免費雲端端點（Kilo Auto Free、LLM7.io、OVHcloud）或自填 API Key，行情以頁面快照為準。\n"
             "下載專案後執行一鍵啟動腳本即可使用完整本機版。"
         ),
         "keywords": ["靜態", "github pages", "static", "部署", "docker", "後端", "常駐", "離線", "一鍵", "啟動"],
@@ -1073,9 +1215,20 @@ FAQ: list[dict] = [
         "text": (
             "需求：Python 3.11+（專案以 3.14 開發）與 Node.js（只有重新建置前端才需要）。\n"
             "Windows 可用專案內的一鍵啟動腳本啟動後端與瀏覽器；後端預設 http://127.0.0.1:8000。Docker 部署與靜態 GitHub Pages 模式見 README。\n"
-            "第一次開機台股日線回填需要約 2–3 分鐘，期間部分標的 K 線會陸續出現。AI 諮詢免設定即可用內建知識模式；要用自然語言追問，可在「模型設定」選免費本機節點或填自己的 API Key。"
+            "第一次開機台股日線回填需要約 2–3 分鐘，期間部分標的 K 線會陸續出現。AI 諮詢預設會自動使用免金鑰的免費雲端端點（Kilo Auto Free、LLM7.io、OVHcloud）；全部失敗才退回內建知識模式。也可在「模型設定」選免費本機節點、免費額度供應商或填自己的 API Key。"
         ),
         "keywords": ["安裝", "啟動", "下載", "執行", "怎麼用", "設定", "docker", "python", "node", "port", "8000", "回填"],
+    },
+    {
+        "id": "faq_ai_free",
+        "title": "免費 AI 端點與金鑰安全",
+        "tab": "總覽",
+        "text": (
+            "按下載即用的免費 API 方向，自動模式順序為：Kilo Auto Free（免金鑰、支援工具呼叫）→ LLM7.io（免金鑰，額度依 IP 限流）→ OVHcloud AI Endpoints（匿名，約 2 RPM/IP/模型），之後才試本機 Qoder／OmniRoute／g4f／LM Studio／Ollama。\n"
+            "免費端點可能限流、排隊或臨時調整模型；失敗會自動換下一個，最後退回內建知識。常駐版自填金鑰只存本機 SQLite 的 user_settings(key='agent')，依供應商分開保存、不回傳瀏覽器；靜態 Pages 版由瀏覽器直連，金鑰只存該瀏覽器的 localStorage。\n"
+            "也可選 NVIDIA NIM、ModelScope、OpenCode Zen、SiliconFlow、Chutes、Mistral、Z AI 等免費額度供應商（需自備 Key）或自訂 OpenAI 相容端點。"
+        ),
+        "keywords": ["免費", "金鑰", "api key", "llm7", "kilo", "ovh", "ovhcloud", "限流", "cors", "模型", "供應商", "安全", "nvidia", "modelscope"],
     },
 ]
 
@@ -2274,15 +2427,15 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
         "answer": answer,
         "tool_calls": [],
         "sources": sources,
-        "notice": "目前使用內建知識模式（未設定模型或本機節點未啟動）。在右下角 AI 諮詢視窗點「模型」可選免費本機節點或填入自己的 API Key，就能用自然語言追問。",
+        "notice": "目前使用內建知識模式（未設定模型或免費模型端點暫時無法使用）。在右下角 AI 諮詢視窗點「模型」可選免費雲端 API 或填入自己的 API Key，就能用自然語言追問。",
     }
 
 
 async def _resolve_chat_candidates(cfg: dict) -> tuple[list[dict], str]:
-    """回傳 (候選清單, 模式)。auto/free 時只回活著的免費節點。"""
+    """回傳 (候選清單, 模式)。auto/free/local 時只回活著的免費端點。"""
     provider = cfg.get("provider") or "auto"
-    if provider in ("auto", "free"):
-        return await _discover_free(force=False), "auto"
+    if provider in ("auto", "free", "local"):
+        return await _discover_free(scope=provider, force=False), "auto"
     return await _explicit_candidates(cfg), "explicit"
 
 
@@ -2310,7 +2463,7 @@ async def chat(payload: dict) -> dict:
     try:
         candidates, mode = await _resolve_chat_candidates(cfg)
     except AgentError as exc:
-        if provider in ("auto", "free"):
+        if provider in ("auto", "free", "local"):
             candidates, mode = [], "auto"
             note = exc.message
         else:
@@ -2319,7 +2472,7 @@ async def chat(payload: dict) -> dict:
     if candidates:
         attempts = _auto_attempts(candidates) if mode == "auto" else candidates[:1]
         if not attempts:
-            note = "本機節點剛剛逾時，暫時改用內建知識模式（稍後會自動重試）。"
+            note = "免費模型端點剛剛限流或逾時，暫時改用內建知識模式（稍後會自動重試）。"
         errors: list[str] = []
         for index, candidate in enumerate(attempts):
             system_prompt = _system_prompt(knowledge, live_context, context, tools_enabled=True)
@@ -2351,14 +2504,14 @@ async def chat(payload: dict) -> dict:
                 }
             except AgentError as exc:
                 if mode == "auto":
-                    _mark_failure(candidate)
+                    _mark_failure(candidate, exc)
                 errors.append(f"{candidate.get('label')}：{exc.message}")
                 if mode != "auto":
                     raise
                 # 本機節點共用同一台機器，一台逾時就不再連續等第二台本機
                 if _is_local_candidate(candidate) and index + 1 < len(attempts) and _is_local_candidate(attempts[index + 1]):
                     break
-        note = "免費本機節點呼叫失敗（" + "；".join(errors)[:300] + "），已改用內建知識模式。"
+        note = "免費模型端點呼叫失敗（" + "；".join(errors)[:300] + "），已改用內建知識模式。"
 
     builtin = await _builtin_answer(message, symbols, strategy_ids, context)
     builtin_sources = list(builtin.get("sources") or [])

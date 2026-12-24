@@ -44,6 +44,8 @@ Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
   不會假裝已是最新。頁尾版本列另有「重新檢查」按鈕可隨時再查。
 - 本機版（本機後端 ＋ CLI ＋ MCP）功能完整保留，沒有被削弱；兩版的差異見
   [docs/2026-12-13-GitHub-Pages與PWA.md](docs/2026-12-13-GitHub-Pages與PWA.md)。
+- 靜態版右下角 AI 諮詢也可直接使用：瀏覽器會依序呼叫免金鑰公開端點（Kilo Auto Free、
+  LLM7.io、OVHcloud），全部失敗才退回前端內建知識；行情以快照為準，沒有後端查詢工具。
 
 ## 快速啟動
 
@@ -214,17 +216,25 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
 右下角保留「AI 諮詢」浮動按鈕）。它依專案內的策略教學、FAQ 與唯讀查詢，回答行情、
 訊號、回測、基本面、新聞、事件、資產配置與專案操作問題。
 
-- **預設自動模式，不需任何 API Key**：會探測本機免費節點（`~/.qoder/settings.json`
+- **預設自動模式，不需任何 API Key（任何裝置連網即可用）**：依「免費雲端 API 優先」
+  順序自動嘗試公開免金鑰端點：
+  [Kilo Auto Free](https://api.kilo.ai/api/gateway)（`kilo-auto/free`，支援工具呼叫）、
+  [LLM7.io](https://api.llm7.io/v1)（`gpt-oss:20b`，免金鑰但依 IP 限流）、
+  [OVHcloud AI Endpoints](https://oai.endpoints.kepler.ai.cloud.ovh.net/v1)（匿名
+  `gpt-oss-120b`，約 2 RPM/IP/模型）。之後才試本機免費節點（`~/.qoder/settings.json`
   內的 loopback `openai-compatible` 節點、OmniRoute `127.0.0.1:20129/v1` `free-coding`、
   g4f `127.0.0.1:8318/v1` `openrouter/free`、Qoder 本機節點、LM Studio `1234`、
-  Ollama `11434`）。節點沒開、逾時或失敗時，自動退回**內建知識模式**，用專案知識與
-  本機快取回答，下載即可用。
-- **自帶金鑰／自選廠商**：到「諮詢 → 模型設定」可選 DeepSeek、OpenAI、OpenRouter、
-  Gemini（OpenAI 相容端點）、Groq、LM Studio、Ollama 或自訂 OpenAI 相容端點；
-  可測試連線、載入 `/models` 可用模型、清除金鑰。
-- **金鑰保存**：只存在本機 SQLite 的 `user_settings(key='agent')`，依供應商分開存
-  profile，不會跨供應商重用；`GET /api/agent/config` 只回遮罩提示與已存金鑰的供應商
-  清單，不寫日誌、不隨前端設定匯出。Qoder 本機節點的 key 只讀取使用，不回傳。
+  Ollama `11434`）。全部失敗才退回**內建知識模式**，用專案知識與本機快取回答；
+  會限流或斷線的端點短暫冷卻，不會假裝已連上模型。
+- **自帶金鑰／自選免費額度廠商**：到「諮詢 → 模型」可選 Kilo Code、LLM7.io、
+  OVHcloud、DeepSeek、OpenAI、OpenRouter、Gemini（OpenAI 相容端點）、Groq、
+  NVIDIA NIM、ModelScope 魔搭、OpenCode Zen、SiliconFlow、Chutes、Mistral、Z AI、
+  LM Studio、Ollama 或自訂 OpenAI 相容端點；可測試連線、載入 `/models` 可用模型、
+  清除金鑰。免費額度與可用模型依各供應商公告，模型欄可留空自動取得。
+- **金鑰保存**：常駐版金鑰只存在本機 SQLite 的 `user_settings(key='agent')`，依供應商
+  分開存 profile，不會跨供應商重用；`GET /api/agent/config` 只回遮罩提示與已存金鑰的
+  供應商清單，不寫日誌、不隨前端設定匯出。Qoder 本機節點的 key 只讀取使用，不回傳。
+  靜態 Pages 版由瀏覽器直連端點，自填金鑰只存在該瀏覽器的 `localStorage`，不進版本庫。
 - **工具全部唯讀**：`get_quote`、`get_signals`、`get_strategy_tutorial`、`run_backtest`、
   `get_news`、`get_world_summary`、`get_portfolio`、`get_overview`、`get_fundamentals`、
   `get_analysis`，全部呼叫 `query.py` 的唯讀查詢；最多 5 輪工具呼叫，不寫資料庫、不下單，
@@ -235,8 +245,13 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
   `OPENROUTER_API_KEY`、`GEMINI_API_KEY`、`GROQ_API_KEY`。啟動時不改畫面設定即可用於容器。
 - **HTTP API**：`GET/PUT /api/agent/config`、`POST /api/agent/test`、
   `POST /api/agent/models`、`POST /api/agent/chat`。問題上限 2000 字，可帶
-  `context: {symbol, market, tab}` 讓「這檔」指向目前畫面標的。靜態 GitHub Pages 版
-  沒有後端，因此諮詢只在本機／容器版可用。
+  `context: {symbol, market, tab}` 讓「這檔」指向目前畫面標的。
+- **靜態 GitHub Pages 版也能諮詢**：沒有後端時，瀏覽器直接以 CORS 呼叫免金鑰端點
+  （Kilo → LLM7 → OVHcloud）或自填端點；專案 FAQ 與策略摘要內建在前端，行情／訊號／
+  新聞取自頁面快照 JSON（每 15 分鐘更新），因此沒有後端工具查詢與即時逐筆資料。
+  端點全失敗時退回前端內建知識模式。免費 API 來源彙整可參考
+  [awesome-freellm-apis](https://github.com/open-free-llm-api/awesome-freellm-apis)
+  與 [freellm.net](https://freellm.net/)。
 - **與 DeepSeek Harness 的關係**：專案有評估過 DeepSeek Harness（MIT、開發者預覽），
   但它需要額外啟動各平台約 90–100MB 的執行期子行程，對「下載打開就能用」的目標太重，
   因此諮詢代理用原生 Python 實作；模型呼叫走標準 OpenAI `/chat/completions`，
@@ -394,10 +409,15 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
 - **GDELT GEO 2.0 API 已 404**（實測 2026-12-13，官方文件網址也失效），事件地圖改用
   DOC 2.0 artlist 的 `sourcecountry` 對應 Natural Earth 國家中心點，因此座標是**國家級**而非事件點。
 - **不做 X（Twitter）貼文**（需認證），改以 Stocktwits API v2 提供美股社群情緒。
-- **AI 諮詢需要本機／容器後端**：靜態 GitHub Pages 版沒有後端，無法呼叫 `/api/agent/*`。
-- **免費本機節點需自行啟動**：Qoder 免費節點、OmniRoute、g4f、LM Studio、Ollama
-  沒開或回應太慢時，代理會退回內建知識模式（仍可回答專案知識與快取行情），
-  不會假裝已連上模型；連續失敗的節點會短暫冷卻避免每次卡住。
+- **靜態版 AI 沒有後端工具**：GitHub Pages 版沒有 `/api/agent/*`，由瀏覽器直連免費
+  雲端端點，行情／訊號／新聞只能讀每 15 分鐘的快照；需要即時查詢、回測、基本面與
+  事件工具時請用本機／容器版。
+- **免費 AI 端點有限流與變動風險**：Kilo Auto Free、LLM7.io、OVHcloud 匿名端點與
+  各供應商的免費額度可能限流、排隊、調整或關閉；LLM7 免金鑰額度依 IP 計算，超額會
+  回 429 並冷卻。代理會自動換下一個候選，全部失敗時退回內建知識模式（仍可回答
+  專案知識與快取行情），不會假裝已連上模型。本機 Qoder、OmniRoute、g4f、LM Studio、
+  Ollama 仍需自行啟動。靜態版自訂端點需允許瀏覽器 CORS；金鑰只存該瀏覽器
+  `localStorage`，不建議在共用裝置填寫自己的付費 Key。
 - 沒有外匯、財報、推播通知（本次範圍外）。
 
 ## 設定

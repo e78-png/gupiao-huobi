@@ -70,6 +70,10 @@ function newId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isAutoProviderId(provider: string | undefined): boolean {
+  return provider === "auto" || provider === "free" || provider === "local";
+}
+
 function InlineFormat({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return (
@@ -245,7 +249,7 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
   const applyConfig = useCallback((cfg: AgentConfigView) => {
     setConfig(cfg);
     const preset = cfg.presets.find((item) => item.id === cfg.provider);
-    const isAuto = cfg.provider === "auto" || cfg.provider === "free";
+    const isAuto = isAutoProviderId(cfg.provider);
     setDraft({
       provider: cfg.provider,
       base_url: isAuto ? "" : cfg.base_url || preset?.base_url || "",
@@ -268,7 +272,7 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
     }
   }, [applyConfig]);
 
-  /* 每次展開視窗都重新檢查本機免費節點狀態（設定會保留） */
+  /* 每次展開視窗都重新檢查免費模型端點狀態（設定會保留） */
   useEffect(() => {
     if (!open) return;
     setView("chat");
@@ -311,7 +315,7 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
 
   const draftPayload = useCallback((): AgentConfigUpdate => {
     const provider = draft.provider || "auto";
-    const isAuto = provider === "auto" || provider === "free";
+    const isAuto = isAutoProviderId(provider);
     const payload: AgentConfigUpdate = {
       provider,
       base_url: isAuto ? "" : (draft.base_url ?? "").trim(),
@@ -477,7 +481,8 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
   const activePreset: AgentPreset | undefined = config?.presets.find(
     (item) => item.id === draft.provider,
   );
-  const isAutoProvider = draft.provider === "auto" || draft.provider === "free";
+  const isAutoProvider = isAutoProviderId(draft.provider);
+  const isBrowserRuntime = config?.runtime === "browser";
   const hasSavedKeyForDraft = Boolean(config?.keys_saved?.includes(draft.provider));
   const resolved = config?.resolved;
   const engineIsLlm = resolved?.mode === "llm";
@@ -503,8 +508,10 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
               </h2>
               <p className="mt-0.5 text-label leading-snug text-fg-3">
                 {view === "settings"
-                  ? "預設自動使用免費本機節點；也可填入自己的 API Key"
-                  : "根據專案內策略知識與即時資料回答，不下單"}
+                  ? "預設自動使用免費雲端 API（免金鑰）；也可填入自己的 API Key"
+                  : isBrowserRuntime
+                    ? "根據專案知識與頁面快照回答，不下單"
+                    : "根據專案內策略知識與資料回答，不下單"}
               </p>
             </div>
           </div>
@@ -548,7 +555,7 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
         {/* 目前引擎狀態列 */}
         <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-ink-950/60 px-4 py-2">
           {loadingConfig && !config ? (
-            <span className="text-label text-fg-3">正在檢查本機免費節點與模型設定…</span>
+            <span className="text-label text-fg-3">正在檢查免費模型端點與設定…</span>
           ) : configError && !config ? (
             <span className="flex items-center gap-1.5 text-label text-up">
               <ExclamationTriangleIcon aria-hidden />
@@ -626,16 +633,19 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
 
                 {isAutoProvider ? (
                   <section className="flex flex-col gap-2">
-                    <h3 className="text-label font-bold text-fg">本機免費節點</h3>
+                    <h3 className="text-label font-bold text-fg">免費模型端點</h3>
                     <p className="text-label leading-relaxed text-fg-3">
-                      自動依序偵測 Qoder 自訂免費節點、OmniRoute（free-coding）、g4f（openrouter/free）、
-                      LM Studio、Ollama 與本機模型。全部失敗時改用內建知識模式，仍可回答專案知識與快取資料。
+                      {isBrowserRuntime
+                        ? "靜態版由瀏覽器依序嘗試免金鑰公開端點（Kilo Auto Free → LLM7.io → OVHcloud 匿名），不需要下載或啟動本機節點；全部失敗改用內建知識模式。"
+                        : draft.provider === "local"
+                          ? "只探測本機免費節點：Qoder 自訂免費節點、OmniRoute（free-coding）、g4f（openrouter/free）、LM Studio、Ollama 與本機模型。"
+                          : "先嘗試免金鑰公開端點（Kilo Auto Free → LLM7.io → OVHcloud 匿名），再嘗試本機 Qoder／OmniRoute／g4f／LM Studio／Ollama；任何裝置連網即可用，全部失敗改用內建知識模式。"}
                     </p>
-                    {config.detected_local?.length ? (
+                    {config.detected_free?.length ? (
                       <ul className="flex flex-col gap-1.5">
-                        {config.detected_local.map((node) => (
+                        {config.detected_free.map((node) => (
                           <li
-                            key={`${node.base_url}-${node.model}`}
+                            key={`${node.provider}-${node.base_url}-${node.model}`}
                             className="flex items-center justify-between gap-2 rounded-control border border-line bg-ink-800/70 px-2.5 py-2 text-label"
                           >
                             <span className="min-w-0">
@@ -644,15 +654,17 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                                 {node.base_url} · {node.model}
                               </span>
                             </span>
-                            <Badge variant={node.free ? "accent" : "outline"}>
-                              {node.free ? "免費" : "本機"}
+                            <Badge variant={node.local ? "outline" : "accent"}>
+                              {node.local ? "本機" : "免費雲端"}
                             </Badge>
                           </li>
                         ))}
                       </ul>
                     ) : (
                       <p className="rounded-control border border-line bg-ink-800/60 px-2.5 py-2 text-label text-fg-3">
-                        尚未在本機 Qoder 設定中找到 loopback 節點；可改選其他供應商並填入 API Key。
+                        {isBrowserRuntime
+                          ? "目前沒有可用的免費雲端端點；仍可用內建知識回答，或改選其他供應商並填入 API Key。"
+                          : "目前沒有偵測到可用的免費模型端點；仍可用內建知識回答，或改選其他供應商並填入 API Key。"}
                       </p>
                     )}
                     {resolved?.note ? (
@@ -701,7 +713,7 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                           setDraft((prev) => ({ ...prev, model: event.target.value }))
                         }
                         placeholder={
-                          activePreset?.model || "留空時自動取得（本機模型可留空）"
+                          activePreset?.model || "留空時自動取得（本機或自訂端點可留空）"
                         }
                         className={cn(INPUT_CLASS, "mono")}
                       />
@@ -735,14 +747,15 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                               ? "將清除已儲存金鑰"
                               : hasSavedKeyForDraft
                                 ? "已儲存（留空維持不變；輸入可覆蓋）"
-                                : "輸入 API Key（部分本機端點可留空）"
+                                : "輸入 API Key（免費端點可留空）"
                           }
                           className={cn(INPUT_CLASS, "mono")}
                         />
                       </label>
                       <p className="text-label leading-snug text-fg-3">
-                        金鑰只寫入本機 SQLite，不會回傳到瀏覽器、不包含在設定匯出，也不會出現在日誌。
-                        免費本機節點不需填寫。
+                        {isBrowserRuntime
+                          ? "靜態版金鑰只存在這個瀏覽器的 localStorage，僅送往所選端點，不會寫入專案檔或設定快照。免費端點不需填寫。"
+                          : "金鑰只寫入本機 SQLite，不會回傳到瀏覽器、不包含在設定匯出，也不會出現在日誌。免費雲端／本機端點不需填寫。"}
                       </p>
                       {hasSavedKeyForDraft ? (
                         <label className="flex items-center gap-2 text-label text-fg-2">
@@ -802,7 +815,7 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                   ) : null}
                   {testing ? (
                     <p className="text-label text-fg-3">
-                      正在連線模型（免費本機節點可能需排隊，最多約 15–50 秒）…
+                      正在連線模型（免費端點可能需排隊，最多約 15–50 秒）…
                     </p>
                   ) : null}
                   {testResult ? (
@@ -833,19 +846,31 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                 </section>
 
                 <section className="border-t border-line pt-3 text-label leading-relaxed text-fg-3">
-                  <p className="font-bold text-fg-2">免費節點的由來</p>
+                  <p className="font-bold text-fg-2">免費模型端點的由來</p>
                   <p className="mt-1">
-                    若這台電腦的 Qoder 設定裡有 loopback 的 free 節點（例如 OmniRoute free-coding、
-                    g4f openrouter/free），代理會自動沿用其端點與金鑰，不會把金鑰顯示在畫面上。
-                    其他使用者下載專案後，沒有這些節點也能用「內建知識模式」或輸入自己的 API Key。
+                    自動模式先呼叫公開免金鑰端點：Kilo Auto Free（kilo-auto/free）、LLM7.io（gpt-oss:20b）、
+                    OVHcloud AI Endpoints 匿名端點（gpt-oss-120b）。{isBrowserRuntime ? "靜態版由瀏覽器直接連線，受各端點限流與 CORS 政策影響。" : "後端會探測端點，限流或逾時時自動換下一個；本機版另外支援 Qoder／OmniRoute／g4f／LM Studio／Ollama 等本機節點。"}
+                    全部失敗才退回內建知識模式，不會假裝已連上模型。
                   </p>
                   <p className="mt-1.5">
-                    想改用環境變數設定，可設 <span className="mono">GUP_AGENT_PROVIDER</span>、
-                    <span className="mono"> GUP_AGENT_BASE_URL</span>、
-                    <span className="mono"> GUP_AGENT_MODEL</span>、
-                    <span className="mono"> GUP_AGENT_API_KEY</span>
-                    （或各供應商的 DEEPSEEK_API_KEY／OPENAI_API_KEY／OPENROUTER_API_KEY 等）。
+                    {isBrowserRuntime
+                      ? "靜態版金鑰只存在這個瀏覽器的 localStorage，不會寫入專案檔；可改選「自訂 OpenAI 相容端點」填入自己的端點與 Key（該端點需允許 CORS）。"
+                      : "若這台電腦的 Qoder 設定裡有 loopback 的 free 節點，代理會自動沿用其端點與金鑰，不會把金鑰顯示在畫面上。"}
+                    其他使用者下載專案後，沒有本機節點也能直接使用免費雲端 APIs，或填自己的 API Key／選免費額度供應商。
                   </p>
+                  {isBrowserRuntime ? (
+                    <p className="mt-1.5">
+                      靜態版可回答專案 FAQ、策略摘要與頁面快照的行情／訊號／新聞；需要完整即時查詢與工具時，請下載專案啟動本機後端版。
+                    </p>
+                  ) : (
+                    <p className="mt-1.5">
+                      想改用環境變數設定，可設 <span className="mono">GUP_AGENT_PROVIDER</span>、
+                      <span className="mono"> GUP_AGENT_BASE_URL</span>、
+                      <span className="mono"> GUP_AGENT_MODEL</span>、
+                      <span className="mono"> GUP_AGENT_API_KEY</span>
+                      （或各供應商的 DEEPSEEK_API_KEY／OPENAI_API_KEY／OPENROUTER_API_KEY 等）。
+                    </p>
+                  )}
                 </section>
               </div>
             ) : null}
@@ -873,8 +898,9 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                   <div className="rounded-panel border border-line bg-ink-800/60 p-4">
                     <p className="text-secondary font-bold text-fg">問這套專案的任何問題</p>
                     <p className="mt-1.5 text-label leading-relaxed text-fg-3">
-                      我可以查策略規則、教學、訊號、回測、基本面、新聞、全球事件、市場總覽與資產配置。
-                      回答會標出資料來源與時間；行情延遲與資料限制也會如實說明。
+                      {isBrowserRuntime
+                        ? "靜態版可回答專案 FAQ、策略摘要與頁面快照的報價、訊號、新聞；完整即時查詢需本機後端版。回答會標出資料來源與時間，資料限制如實說明。"
+                        : "我可以查策略規則、教學、訊號、回測、基本面、新聞、全球事件、市場總覽與資產配置。回答會標出資料來源與時間；行情延遲與資料限制也會如實說明。"}
                     </p>
                     {resolved?.note ? (
                       <p className="mt-2 border-t border-line pt-2 text-label leading-relaxed text-fg-3">
@@ -975,7 +1001,9 @@ export function AgentPanel({ open, onOpen, onClose, context }: Props) {
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span className="text-label text-fg-3">
                       {resolved?.mode === "llm"
-                        ? "回覆由模型整理，數字以工具查得的資料為準"
+                        ? isBrowserRuntime
+                          ? "靜態版由瀏覽器直連免費模型，數字以頁面快照為準"
+                          : "回覆由模型整理，數字以工具查得的資料為準"
                         : "目前為內建知識模式：依關鍵詞查詢專案知識與快取"}
                     </span>
                     <button

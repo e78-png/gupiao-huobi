@@ -877,6 +877,7 @@ export interface AgentPreset {
   model?: string;
   needs_key?: boolean;
   local?: boolean;
+  auto_model?: boolean;
   env_key?: string;
 }
 
@@ -896,7 +897,16 @@ export interface AgentDetectedLocal {
   free: boolean;
 }
 
+export interface AgentDetectedFree {
+  label: string;
+  provider: string;
+  base_url: string;
+  model: string;
+  local: boolean;
+}
+
 export interface AgentConfigView {
+  runtime?: "server" | "browser";
   provider: string;
   base_url: string;
   model: string;
@@ -914,6 +924,7 @@ export interface AgentConfigView {
     has_api_key: boolean;
   };
   detected_local: AgentDetectedLocal[];
+  detected_free?: AgentDetectedFree[];
   disclaimer: string;
 }
 

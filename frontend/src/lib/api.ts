@@ -36,6 +36,7 @@ import {
 } from "./overlays";
 import { STATIC_MODE, loadMeta, loadSymbolFile } from "./static";
 import { fetchData } from "./static-data";
+import { staticAgentApi } from "./agent-static";
 
 /** 後端 base；留空＝同源（dev 由 Vite proxy 轉發到 127.0.0.1:8000） */
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
@@ -552,25 +553,12 @@ const staticApi = {
     return normalizeTutorial(payload);
   },
 
-  /* 靜態版沒有後端，AI 諮詢需要查詢工具與金鑰保管，一律明確回報需本機版 */
-  agentConfig: async (): Promise<AgentConfigView> => {
-    throw new ApiError(
-      "AI 諮詢需要本機後端（知識檢索、即時查詢與模型連線都在後端執行）；請下載專案啟動本機版。",
-      404,
-    );
-  },
-  saveAgentConfig: async (_payload: AgentConfigUpdate): Promise<AgentConfigView> => {
-    throw new ApiError("靜態版不能儲存模型設定（需本機後端）。", 404);
-  },
-  testAgent: async (_payload: AgentConfigUpdate): Promise<AgentTestResult> => {
-    throw new ApiError("靜態版不能測試模型連線（需本機後端）。", 404);
-  },
-  agentModels: async (_payload: AgentConfigUpdate): Promise<AgentModelsResult> => {
-    throw new ApiError("靜態版不能查詢模型清單（需本機後端）。", 404);
-  },
-  agentChat: async (_payload: AgentChatPayload): Promise<AgentChatResponse> => {
-    throw new ApiError("靜態版沒有 AI 諮詢（需本機後端）。", 404);
-  },
+  /* 靜態版由瀏覽器直連免金鑰免費端點；金鑰只存在此瀏覽器的 localStorage */
+  agentConfig: () => staticAgentApi.agentConfig(),
+  saveAgentConfig: (payload: AgentConfigUpdate) => staticAgentApi.saveAgentConfig(payload),
+  testAgent: (payload: AgentConfigUpdate) => staticAgentApi.testAgent(payload),
+  agentModels: (payload: AgentConfigUpdate) => staticAgentApi.agentModels(payload),
+  agentChat: (payload: AgentChatPayload) => staticAgentApi.agentChat(payload),
 };
 
 export const api = (STATIC_MODE ? staticApi : liveApi) as typeof liveApi;
