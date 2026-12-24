@@ -864,3 +864,116 @@ export interface OverviewPayload {
   note: string;
   sources: string[];
 }
+
+/* ------------------------------------------------------------------ *
+ * 專案諮詢代理（/api/agent/*）
+ * ------------------------------------------------------------------ */
+
+export interface AgentPreset {
+  id: string;
+  label: string;
+  description?: string;
+  base_url?: string;
+  model?: string;
+  needs_key?: boolean;
+  local?: boolean;
+  env_key?: string;
+}
+
+export interface AgentResolved {
+  mode: "llm" | "builtin";
+  provider?: string;
+  label: string;
+  base_url?: string;
+  model?: string;
+  note?: string;
+}
+
+export interface AgentDetectedLocal {
+  label: string;
+  base_url: string;
+  model: string;
+  free: boolean;
+}
+
+export interface AgentConfigView {
+  provider: string;
+  base_url: string;
+  model: string;
+  has_api_key: boolean;
+  api_key_hint: string | null;
+  keys_saved: string[];
+  updated_at: number;
+  presets: AgentPreset[];
+  resolved: AgentResolved;
+  env: {
+    active: boolean;
+    provider: string;
+    base_url: string;
+    model: string;
+    has_api_key: boolean;
+  };
+  detected_local: AgentDetectedLocal[];
+  disclaimer: string;
+}
+
+export interface AgentConfigUpdate {
+  provider: string;
+  base_url?: string;
+  model?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+}
+
+export interface AgentSource {
+  label: string;
+  kind?: string;
+  tab?: string;
+}
+
+export interface AgentToolTrace {
+  name: string;
+  args?: Record<string, unknown>;
+  ok: boolean;
+  summary?: string;
+}
+
+export interface AgentChatPayload {
+  message: string;
+  history?: { role: "user" | "assistant"; content: string }[];
+  context?: { symbol?: string; market?: string; tab?: string };
+}
+
+export interface AgentChatResponse {
+  answer: string;
+  engine: "llm" | "builtin";
+  provider?: string | null;
+  model?: string | null;
+  label: string;
+  sources: AgentSource[];
+  tool_calls: AgentToolTrace[];
+  notice?: string | null;
+  disclaimer: string;
+  computed_at: number;
+}
+
+export interface AgentModelsResult {
+  models: string[];
+  current?: string | null;
+  notice?: string | null;
+  candidates?: { label: string; base_url: string; model: string; source: string }[];
+}
+
+export interface AgentTestResult {
+  ok: boolean;
+  engine?: string;
+  provider?: string | null;
+  label?: string;
+  base_url?: string;
+  model?: string;
+  preview?: string;
+  latency_ms?: number;
+  notice?: string | null;
+  error?: string;
+  kind?: string;
+}

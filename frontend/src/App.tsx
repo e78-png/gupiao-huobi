@@ -21,6 +21,7 @@ import { MacroPanel } from "./components/panels/MacroPanel";
 import { OverviewPanel } from "./components/panels/OverviewPanel";
 import { GlobalFlowCard, TwFlowCard } from "./components/panels/FlowPanel";
 import { SettingsPanel } from "./components/panels/SettingsPanel";
+import { AgentPanel } from "./components/panels/AgentPanel";
 import { StickyNotesPanel } from "./components/panels/StickyNotesPanel";
 import { WorldSummaryPanel } from "./components/panels/WorldSummaryPanel";
 import { ShortcutHelp } from "./components/layout/ShortcutHelp";
@@ -148,6 +149,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutOpen, setShortcutOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
   /* 主要分頁：一次只顯示一頁，預設先看四個市場的總覽 */
   const [tab, setTab] = useState<AppTab>("overview");
   /* 手機：標的清單改由底部面板開啟（拇指可及） */
@@ -932,6 +934,10 @@ export function App() {
         togglePanel("news");
         return;
       }
+      if (key === "c") {
+        setAgentOpen((prev) => !prev);
+        return;
+      }
       if (key === "s") {
         setSettingsOpen(true);
       }
@@ -958,6 +964,7 @@ export function App() {
         conn={conn}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShortcuts={() => setShortcutOpen(true)}
+        onOpenAgent={() => setAgentOpen(true)}
       />
 
       {STATIC_MODE ? (
@@ -1759,6 +1766,12 @@ export function App() {
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         onChange={setSettings}
+      />
+
+      <AgentPanel
+        open={agentOpen}
+        onClose={() => setAgentOpen(false)}
+        context={{ symbol: currentSymbol, market, tab }}
       />
 
       <ShortcutHelp open={shortcutOpen} onClose={() => setShortcutOpen(false)} />

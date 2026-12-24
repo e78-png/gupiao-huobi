@@ -16,6 +16,8 @@ type Props = {
   onOpenSettings?: () => void;
   /** 開啟鍵盤快捷鍵說明 */
   onOpenShortcuts?: () => void;
+  /** 開啟 AI 諮詢面板 */
+  onOpenAgent?: () => void;
 };
 
 /**
@@ -25,7 +27,7 @@ type Props = {
  * 第一屏等於同時出現三個市場；市場切換改到內容區的下拉選單，
  * 頁首只留品牌、連線狀態與時鐘。
  */
-export function TopBar({ conn, onOpenSettings, onOpenShortcuts }: Props) {
+export function TopBar({ conn, onOpenSettings, onOpenShortcuts, onOpenAgent }: Props) {
   const [clock, setClock] = useState(() => formatClock(new Date()));
 
   useEffect(() => {
@@ -71,6 +73,18 @@ export function TopBar({ conn, onOpenSettings, onOpenShortcuts }: Props) {
               className="t-fast hidden rounded-[6px] px-1.5 py-0.5 text-label text-fg-3 hover:text-fg-2 md:block"
             >
               ?
+            </button>
+          ) : null}
+
+          {onOpenAgent ? (
+            <button
+              type="button"
+              onClick={onOpenAgent}
+              title="AI 諮詢（C）"
+              aria-label="開啟 AI 諮詢"
+              className="t-fast rounded-control border border-accent/40 bg-accent-soft px-2 py-1 text-label font-bold text-accent hover:border-accent/70"
+            >
+              諮詢
             </button>
           ) : null}
 

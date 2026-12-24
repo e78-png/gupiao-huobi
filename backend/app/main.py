@@ -664,6 +664,63 @@ async def settings_put(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail=str(err))
 
 
+def _agent_http_error(err) -> HTTPException:
+    status = 400 if err.kind == "invalid_argument" else 502
+    return HTTPException(status_code=status, detail=err.to_dict())
+
+
+@app.get("/api/agent/config")
+async def agent_config_get() -> dict:
+    """諮詢代理設定狀態（金鑰只回遮罩，不回傳明文）。"""
+    from . import agent
+
+    try:
+        return await agent.describe_config()
+    except agent.AgentError as err:
+        raise _agent_http_error(err) from err
+
+
+@app.put("/api/agent/config")
+async def agent_config_put(payload: dict) -> dict:
+    from . import agent
+
+    try:
+        return await agent.save_config(payload)
+    except agent.AgentError as err:
+        raise _agent_http_error(err) from err
+
+
+@app.post("/api/agent/test")
+async def agent_test(payload: dict) -> dict:
+    from . import agent
+
+    try:
+        return await agent.test_config(payload)
+    except agent.AgentError as err:
+        raise _agent_http_error(err) from err
+
+
+@app.post("/api/agent/models")
+async def agent_models(payload: dict) -> dict:
+    from . import agent
+
+    try:
+        return await agent.list_models(payload)
+    except agent.AgentError as err:
+        raise _agent_http_error(err) from err
+
+
+@app.post("/api/agent/chat")
+async def agent_chat(payload: dict) -> dict:
+    """以專案知識與唯讀查詢回答問題；工具呼叫不修改資料、不下單。"""
+    from . import agent
+
+    try:
+        return await agent.chat(payload)
+    except agent.AgentError as err:
+        raise _agent_http_error(err) from err
+
+
 @app.get("/api/stream")
 async def stream():
     async def generator():

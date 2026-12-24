@@ -28,6 +28,7 @@ const GROUPS: { title: string; items: { keys: string; desc: string }[] }[] = [
   {
     title: "面板",
     items: [
+      { keys: "C", desc: "開啟／關閉 AI 諮詢" },
       { keys: "I", desc: "展開／收合圖表指標控制列" },
       { keys: "A", desc: "展開／收合分析面板" },
       { keys: "N", desc: "展開／收合新聞面板" },

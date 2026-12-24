@@ -1,4 +1,10 @@
 import type {
+  AgentChatPayload,
+  AgentChatResponse,
+  AgentConfigUpdate,
+  AgentConfigView,
+  AgentModelsResult,
+  AgentTestResult,
   AnalysisPayload,
   CandlesPayload,
   EventsPayload,
@@ -74,6 +80,49 @@ async function putJson<T>(path: string, body: unknown): Promise<T> {
   }
   if (!response.ok) {
     throw new ApiError("後端回應 " + response.status, response.status);
+  }
+  return (await response.json()) as T;
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as {
+      detail?: unknown;
+      error?: { message?: unknown };
+    };
+    const detail = data?.detail;
+    if (typeof detail === "string") return detail;
+    if (detail && typeof detail === "object") {
+      const record = detail as Record<string, unknown>;
+      const inner = (record.error ?? record) as Record<string, unknown>;
+      if (typeof inner?.message === "string") return inner.message;
+      if (typeof record.message === "string") return record.message;
+    }
+    if (typeof data?.error?.message === "string") return data.error.message;
+  } catch {
+    /* 非 JSON 錯誤頁，退回狀態碼 */
+  }
+  return "後端回應 " + response.status;
+}
+
+async function sendJson<T>(
+  method: "POST" | "PUT",
+  path: string,
+  body: unknown,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + path, {
+      method,
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError("無法連線到後端：" + String(error), 0);
+  }
+  if (!response.ok) {
+    throw new ApiError(await readErrorMessage(response), response.status);
   }
   return (await response.json()) as T;
 }
@@ -238,6 +287,17 @@ const liveApi = {
     ),
   fundamentals: (symbol: string) =>
     getJson<FundamentalsPayload>("/api/fundamentals?symbol=" + encodeURIComponent(symbol)),
+
+  /* 專案諮詢代理（本機後端） */
+  agentConfig: () => getJson<AgentConfigView>("/api/agent/config"),
+  saveAgentConfig: (payload: AgentConfigUpdate) =>
+    sendJson<AgentConfigView>("PUT", "/api/agent/config", payload),
+  testAgent: (payload: AgentConfigUpdate) =>
+    sendJson<AgentTestResult>("POST", "/api/agent/test", payload),
+  agentModels: (payload: AgentConfigUpdate) =>
+    sendJson<AgentModelsResult>("POST", "/api/agent/models", payload),
+  agentChat: (payload: AgentChatPayload) =>
+    sendJson<AgentChatResponse>("POST", "/api/agent/chat", payload),
 };
 
 /**
@@ -490,6 +550,26 @@ const staticApi = {
       throw new ApiError("此標的尚未提供這個策略的教學內容（尚未提供）", 404);
     }
     return normalizeTutorial(payload);
+  },
+
+  /* 靜態版沒有後端，AI 諮詢需要查詢工具與金鑰保管，一律明確回報需本機版 */
+  agentConfig: async (): Promise<AgentConfigView> => {
+    throw new ApiError(
+      "AI 諮詢需要本機後端（知識檢索、即時查詢與模型連線都在後端執行）；請下載專案啟動本機版。",
+      404,
+    );
+  },
+  saveAgentConfig: async (_payload: AgentConfigUpdate): Promise<AgentConfigView> => {
+    throw new ApiError("靜態版不能儲存模型設定（需本機後端）。", 404);
+  },
+  testAgent: async (_payload: AgentConfigUpdate): Promise<AgentTestResult> => {
+    throw new ApiError("靜態版不能測試模型連線（需本機後端）。", 404);
+  },
+  agentModels: async (_payload: AgentConfigUpdate): Promise<AgentModelsResult> => {
+    throw new ApiError("靜態版不能查詢模型清單（需本機後端）。", 404);
+  },
+  agentChat: async (_payload: AgentChatPayload): Promise<AgentChatResponse> => {
+    throw new ApiError("靜態版沒有 AI 諮詢（需本機後端）。", 404);
   },
 };
 

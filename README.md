@@ -208,6 +208,40 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
   }
 }
 ```
+## AI 諮詢代理（內建 Agent，零設定可用）
+
+右上角「諮詢」（或按 `C`）會打開諮詢面板：依專案內的策略教學、FAQ 與唯讀查詢，
+回答行情、訊號、回測、基本面、新聞、事件、資產配置與專案操作問題。
+
+- **預設自動模式，不需任何 API Key**：會探測本機免費節點（`~/.qoder/settings.json`
+  內的 loopback `openai-compatible` 節點、OmniRoute `127.0.0.1:20129/v1` `free-coding`、
+  g4f `127.0.0.1:8318/v1` `openrouter/free`、Qoder 本機節點、LM Studio `1234`、
+  Ollama `11434`）。節點沒開、逾時或失敗時，自動退回**內建知識模式**，用專案知識與
+  本機快取回答，下載即可用。
+- **自帶金鑰／自選廠商**：到「諮詢 → 模型設定」可選 DeepSeek、OpenAI、OpenRouter、
+  Gemini（OpenAI 相容端點）、Groq、LM Studio、Ollama 或自訂 OpenAI 相容端點；
+  可測試連線、載入 `/models` 可用模型、清除金鑰。
+- **金鑰保存**：只存在本機 SQLite 的 `user_settings(key='agent')`，依供應商分開存
+  profile，不會跨供應商重用；`GET /api/agent/config` 只回遮罩提示與已存金鑰的供應商
+  清單，不寫日誌、不隨前端設定匯出。Qoder 本機節點的 key 只讀取使用，不回傳。
+- **工具全部唯讀**：`get_quote`、`get_signals`、`get_strategy_tutorial`、`run_backtest`、
+  `get_news`、`get_world_summary`、`get_portfolio`、`get_overview`、`get_fundamentals`、
+  `get_analysis`，全部呼叫 `query.py` 的唯讀查詢；最多 5 輪工具呼叫，不寫資料庫、不下單，
+  每則回答固定附風險提示。
+- **環境變數覆寫**：`GUP_AGENT_PROVIDER`、`GUP_AGENT_BASE_URL`、`GUP_AGENT_MODEL`、
+  `GUP_AGENT_API_KEY`；免費節點專用 `GUP_AGENT_FREE_BASE_URL`、`GUP_AGENT_FREE_MODEL`、
+  `GUP_AGENT_FREE_API_KEY`；各供應商也認得 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY`、
+  `OPENROUTER_API_KEY`、`GEMINI_API_KEY`、`GROQ_API_KEY`。啟動時不改畫面設定即可用於容器。
+- **HTTP API**：`GET/PUT /api/agent/config`、`POST /api/agent/test`、
+  `POST /api/agent/models`、`POST /api/agent/chat`。問題上限 2000 字，可帶
+  `context: {symbol, market, tab}` 讓「這檔」指向目前畫面標的。靜態 GitHub Pages 版
+  沒有後端，因此諮詢只在本機／容器版可用。
+- **與 DeepSeek Harness 的關係**：專案有評估過 DeepSeek Harness（MIT、開發者預覽），
+  但它需要額外啟動各平台約 90–100MB 的執行期子行程，對「下載打開就能用」的目標太重，
+  因此諮詢代理用原生 Python 實作；模型呼叫走標準 OpenAI `/chat/completions`，
+  可直接指向任何相容端點。若要用支援 MCP 的代理（包含 DeepSeek Harness 或其他
+  MCP 客戶端），可接既有的 `backend/app/mcp_server.py`，工具與本代理同為唯讀。
+
 ## 專案結構
 
 ```
@@ -217,6 +251,7 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
 │  │  ├─ main.py         FastAPI 路由：/api/symbols /api/quote /api/candles /api/news
 │  │  │                   /api/sentiment /api/events /api/meta /api/stream /api/health
 │  │  │                   /api/strategies /api/signals /api/overlays /api/backtest
+│  │  │                   /api/agent/config /api/agent/test /api/agent/models /api/agent/chat
 │  │  ├─ scheduler.py    APScheduler：台股輪詢、加密 WS、美股／新聞／社群／事件輪詢
 │  │  ├─ providers/      資料源適配層（twse.py / binance.py / us.py / news.py / sentiment.py / gdelt.py）
 │  │  ├─ db.py           SQLite（WAL）：quotes / candles / news / sentiment / events / fetch_log
@@ -227,6 +262,8 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
 │  │  ├─ strategies.py   策略目錄（規則、風險、公開出處、參數）
 │  │  ├─ snapshot.py     Pages 版資料快照（Actions 排程抓資料 → 靜態 JSON）
 │  │  ├─ knowledge.py    策略教學知識（說明、優缺點、難度、風險等級、看圖方式）
+│  │  ├─ agent.py        AI 諮詢代理（免費節點探測、自帶金鑰、工具呼叫、內建知識模式）
+│  │  ├─ settings.py     使用者設定同步（不含模型 API 金鑰）
 │  │  ├─ engine.py       各策略的訊號判定引擎（收盤訊號、下一根開盤成交）
 │  │  ├─ tech.py         指標包裝（ta / MIT）＋ 線性回歸、n-bar pivot
 │  │  ├─ overlays.py     圖表疊加標註（支撐壓力、回歸通道、停損停利、買賣標記）
@@ -282,9 +319,9 @@ K 線圖上，開關會停用並寫明原因。
 | 資產配置與再平衡 rebalance_allocation | 部位配置 | 權重偏離 > 漂移門檻 | 不適用 | Ibbotson & Kaplan (2000). *Financial Analysts Journal*, 56(1), 26–33. doi:10.2469/faj.v56.n1.2358 |
 | 價值與殖利率 value_dividend | 價值 | 本益比低於中位數且殖利率達標 | 反之 | Fama & French (1993). *Journal of Financial Economics*, 33(1), 3–56. doi:10.1016/0304-405X(93)90023-5 |
 
-**兩個策略目前回「尚未建置」，不給假訊號**：
-`rebalance_allocation` 是組合層級（需跨市場權重），`value_dividend` 需要基本面資料
-（本益比、股息殖利率），本專案尚未建置該資料來源。
+`rebalance_allocation`（組合層級）與 `value_dividend`（基本面）不畫在單一標的的
+K 線圖上，開關會停用並寫明原因：前者在「跨市場配置」面板顯示目標／目前權重與偏離，
+後者用實際本益比、股息殖利率、股價淨值比快照與同市場中位數比較。
 
 ### 策略卡片與教學模式
 
@@ -356,8 +393,11 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
 - **GDELT GEO 2.0 API 已 404**（實測 2026-12-13，官方文件網址也失效），事件地圖改用
   DOC 2.0 artlist 的 `sourcecountry` 對應 Natural Earth 國家中心點，因此座標是**國家級**而非事件點。
 - **不做 X（Twitter）貼文**（需認證），改以 Stocktwits API v2 提供美股社群情緒。
+- **AI 諮詢需要本機／容器後端**：靜態 GitHub Pages 版沒有後端，無法呼叫 `/api/agent/*`。
+- **免費本機節點需自行啟動**：Qoder 免費節點、OmniRoute、g4f、LM Studio、Ollama
+  沒開或回應太慢時，代理會退回內建知識模式（仍可回答專案知識與快取行情），
+  不會假裝已連上模型；連續失敗的節點會短暫冷卻避免每次卡住。
 - 沒有外匯、財報、推播通知（本次範圍外）。
-- 目前 **尚未 git init**（保留為待定事項）。
 
 ## 設定
 
