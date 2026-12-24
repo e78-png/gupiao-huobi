@@ -33,6 +33,19 @@ const TYPE_LABEL: Record<string, string> = {
   value: "價值",
 };
 
+const TYPE_COLOR: Record<string, string> = {
+  trend: "#5b9bd5",
+  mean_reversion: "#3aa6a0",
+  momentum: "#d96c4e",
+  risk: "#c9a227",
+  allocation: "#d9a441",
+  value: "#7c6cf0",
+};
+
+function typeColor(type: string | null | undefined): string {
+  return (type && TYPE_COLOR[type]) || "#8a93a6";
+}
+
 const MARKET_LABEL: Record<string, string> = {
   twse: "台股（上市）",
   us: "美股",
@@ -300,6 +313,43 @@ export function StrategyPanel({
 
       {!collapsed ? (
         <CardContent>
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+            <div className="flex min-w-0 flex-col gap-0.5 rounded-control border border-line bg-ink-900/70 px-3 py-2">
+              <span className="text-label text-fg-3">策略總數</span>
+              <span className="mono tnum text-title font-bold leading-tight text-fg">
+                {strategies.length}
+              </span>
+              <span className="truncate text-label text-fg-3">目前標的可用訊號</span>
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5 rounded-control border border-line bg-ink-900/70 px-3 py-2">
+              <span className="text-label text-fg-3">持倉訊號</span>
+              <span className="mono tnum text-title font-bold leading-tight text-accent">
+                {rows.filter((row) => row.signal?.state?.toLowerCase() === "signal").length}
+              </span>
+              <span className="truncate text-label text-fg-3">其餘為無訊號／資料不足</span>
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5 rounded-control border border-line bg-ink-900/70 px-3 py-2">
+              <span className="text-label text-fg-3">已套用圖表</span>
+              <span className="mono tnum text-title font-bold leading-tight text-fg">
+                {active.length}
+              </span>
+              <span className="truncate text-label text-fg-3">圖上顯示對應標註</span>
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5 rounded-control border border-line bg-ink-900/70 px-3 py-2">
+              <span className="text-label text-fg-3">教學模式</span>
+              <span
+                className={cn(
+                  "text-title font-bold leading-tight",
+                  teachingMode ? "text-accent" : "text-fg-2",
+                )}
+              >
+                {teachingMode ? "開" : "關"}
+              </span>
+              <span className="truncate text-label text-fg-3">
+                {symbol ? "目前標的 " + symbol : MISSING}
+              </span>
+            </div>
+          </div>
           <p className="mb-3 rounded-key bg-accent-soft px-3 py-2 text-label font-medium text-accent">
             {DISCLAIMER}
           </p>
@@ -333,18 +383,25 @@ export function StrategyPanel({
                     <li key={strategy.id}>
                       <article
                         className={cn(
-                          "strategy-card flex h-full flex-col gap-2 rounded-key border p-3",
+                          "strategy-card flex h-full flex-col gap-2.5 rounded-panel border p-3.5",
                           isActive && "strategy-card--on",
                           !hasSignal && "strategy-card--off",
                           flashId === strategy.id && "strategy-card--flash",
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="truncate text-body font-bold text-fg">
-                              {strategy.name}
-                            </h3>
-                            <p className="mono truncate text-label text-fg-3">{strategy.id}</p>
+                          <div className="flex min-w-0 items-start gap-2">
+                            <span
+                              aria-hidden
+                              className="mt-1.5 size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: typeColor(strategy.type) }}
+                            />
+                            <div className="min-w-0">
+                              <h3 className="truncate text-body font-bold text-fg">
+                                {strategy.name}
+                              </h3>
+                              <p className="mono truncate text-label text-fg-3">{strategy.id}</p>
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -378,7 +435,13 @@ export function StrategyPanel({
                         </div>
 
                         <div className="flex flex-wrap gap-1">
-                          <Badge variant="outline">
+                          <Badge
+                            variant="outline"
+                            style={{
+                              borderColor: typeColor(strategy.type) + "66",
+                              color: typeColor(strategy.type),
+                            }}
+                          >
                             {strategy.type ? TYPE_LABEL[strategy.type] ?? strategy.type : MISSING}
                           </Badge>
                           {strategy.difficulty ? (
@@ -442,7 +505,20 @@ export function StrategyPanel({
                         ) : null}
 
                         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2">
-                          <Badge variant={stateTone(signal?.state ?? null)}>
+                          <Badge variant={stateTone(signal?.state ?? null)} className="text-label">
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "mr-1 inline-block size-1.5 rounded-full",
+                                stateTone(signal?.state ?? null) === "up"
+                                  ? "bg-up"
+                                  : stateTone(signal?.state ?? null) === "down"
+                                    ? "bg-down"
+                                    : stateTone(signal?.state ?? null) === "accent"
+                                      ? "bg-accent"
+                                      : "bg-fg-3",
+                              )}
+                            />
                             {signal?.state
                               ? STATE_LABEL[signal.state.toLowerCase()] ?? signal.state
                               : signalsError

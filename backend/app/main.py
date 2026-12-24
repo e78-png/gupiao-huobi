@@ -203,7 +203,7 @@ async def meta() -> dict:
                 "intervals": cfg.get("crypto_intervals", ["1m", "1h", "1d"]),
                 "symbol_count": len(cfg.get("crypto", [])),
                 "refresh_seconds": BINANCE_REST_INTERVAL_SECONDS,
-                "note": "WebSocket tick 毫秒級；REST 快取每 15 秒。",
+                "note": f"WebSocket tick 毫秒級；REST 快取每 {BINANCE_REST_INTERVAL_SECONDS} 秒。",
             },
             "gold": {
                 "label": "黃金（PAXG 代理價／GC 期貨）",

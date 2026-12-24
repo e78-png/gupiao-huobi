@@ -1480,13 +1480,19 @@ export function App() {
         ) : null}
 
         {tab === "news" ? (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-4",
+              market === "us" && "xl:grid-cols-[minmax(0,1fr)_340px]",
+            )}
+          >
             {newsMarket ? (
               <NewsPanel
                 payload={news}
                 error={newsError}
                 loading={news === null && newsError === null}
                 title={NEWS_TITLE[newsMarket]}
+                variant="board"
               />
             ) : (
               <Card>
@@ -1511,7 +1517,7 @@ export function App() {
 
         {tab === "events" ? (
           <div className="flex flex-col gap-4">
-            <WorldSummaryPanel refreshKey={refreshKey} />
+            <WorldSummaryPanel query={eventCategory} refreshKey={refreshKey} />
             <EventMapPanel
               payload={events}
               error={eventsError}

@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import { API_BASE, api } from "../../lib/api";
 import { digitsOf, formatDateTime, num, toneClass } from "../../lib/format";
 import { toMillis } from "../../lib/overlays";
+import { cn } from "../../lib/utils";
 import type { Strategy } from "../../types";
 
 const MISSING = "尚未提供";
@@ -860,68 +861,80 @@ export function BacktestPanel({
                   {row.status ? " · " + row.status : ""}
                 </h3>
 
-                <dl className="mono tnum mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-label lg:grid-cols-3">
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>總報酬</dt>
-                    <dd className={pctTone(row.totalReturn)}>{pct(row.totalReturn)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>年化</dt>
-                    <dd className={pctTone(row.cagr)}>{pct(row.cagr)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>夏普</dt>
-                    <dd className="text-fg-2">
-                      {row.sharpe === null ? MISSING : num(row.sharpe, 2)}
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>Sortino</dt>
-                    <dd className="text-fg-2">
-                      {row.sortino === null ? MISSING : num(row.sortino, 2)}
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>最大回撤</dt>
-                    <dd className={pctTone(row.maxDrawdown)}>{pct(row.maxDrawdown)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>波動率</dt>
-                    <dd className="text-fg-2">{pct(row.volatility)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>勝率</dt>
-                    <dd className="text-fg-2">
-                      {row.winRate === null ? "—（無已平倉交易）" : pct(row.winRate)}
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>交易筆數</dt>
-                    <dd className="text-fg-2">
-                      {row.tradeCount === null
-                        ? MISSING
-                        : num(row.tradeCount, 0) + " 筆"}
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>平均每筆報酬</dt>
-                    <dd className={pctTone(row.avgTradeReturn)}>{pct(row.avgTradeReturn)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>已平倉報酬</dt>
-                    <dd className={pctTone(row.realizedReturn)}>{pct(row.realizedReturn)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>未平倉浮動</dt>
-                    <dd className={pctTone(row.unrealizedReturn)}>{pct(row.unrealizedReturn)}</dd>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <dt className={LABEL}>資料根數</dt>
-                    <dd className="text-fg-2">
-                      {row.barsUsed === null ? MISSING : num(row.barsUsed, 0)}
-                    </dd>
-                  </div>
-                </dl>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                  {[
+                    { label: "總報酬", value: pct(row.totalReturn), tone: pctTone(row.totalReturn) },
+                    { label: "年化", value: pct(row.cagr), tone: pctTone(row.cagr) },
+                    {
+                      label: "夏普",
+                      value: row.sharpe === null ? MISSING : num(row.sharpe, 2),
+                      tone: "text-fg",
+                    },
+                    {
+                      label: "Sortino",
+                      value: row.sortino === null ? MISSING : num(row.sortino, 2),
+                      tone: "text-fg",
+                    },
+                    {
+                      label: "最大回撤",
+                      value: pct(row.maxDrawdown),
+                      tone: pctTone(row.maxDrawdown),
+                    },
+                    { label: "波動率", value: pct(row.volatility), tone: "text-fg-2" },
+                    {
+                      label: "勝率",
+                      value: row.winRate === null ? "—" : pct(row.winRate),
+                      tone: "text-fg",
+                      sub: row.winRate === null ? "無已平倉交易" : undefined,
+                    },
+                    {
+                      label: "交易筆數",
+                      value:
+                        row.tradeCount === null
+                          ? MISSING
+                          : num(row.tradeCount, 0) + " 筆",
+                      tone: "text-fg-2",
+                    },
+                    {
+                      label: "平均每筆報酬",
+                      value: pct(row.avgTradeReturn),
+                      tone: pctTone(row.avgTradeReturn),
+                    },
+                    {
+                      label: "已平倉報酬",
+                      value: pct(row.realizedReturn),
+                      tone: pctTone(row.realizedReturn),
+                    },
+                    {
+                      label: "未平倉浮動",
+                      value: pct(row.unrealizedReturn),
+                      tone: pctTone(row.unrealizedReturn),
+                    },
+                    {
+                      label: "資料根數",
+                      value: row.barsUsed === null ? MISSING : num(row.barsUsed, 0),
+                      tone: "text-fg-2",
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex min-w-0 flex-col gap-0.5 rounded-control border border-line bg-ink-900/70 px-2.5 py-1.5"
+                    >
+                      <span className="truncate text-label text-fg-3">{item.label}</span>
+                      <span
+                        className={cn(
+                          "mono tnum truncate text-body font-bold leading-tight",
+                          item.tone,
+                        )}
+                      >
+                        {item.value}
+                      </span>
+                      {item.sub ? (
+                        <span className="truncate text-label text-fg-3">{item.sub}</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
 
                 <p className="mono tnum mt-2 text-label text-fg-3">
                   資料期間{" "}

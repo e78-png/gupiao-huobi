@@ -591,7 +591,7 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
   }, [tick, refreshKey]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setTick((value) => value + 1), 60000);
+    const timer = window.setInterval(() => setTick((value) => value + 1), 30000);
     return () => window.clearInterval(timer);
   }, []);
 
