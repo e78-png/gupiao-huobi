@@ -57,7 +57,7 @@ export function MarketMenu({ market, onChange, counts, className }: Props) {
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="t-fast flex w-full items-center justify-between gap-2 rounded-key border border-line px-3 py-2 text-secondary text-fg hover:bg-ink-800"
+        className="t-fast flex h-9 w-full items-center justify-between gap-2 rounded-key border border-line px-2.5 py-1 text-secondary text-fg hover:bg-ink-800 sm:h-auto sm:py-2 xl:px-3"
       >
         <span className="flex items-baseline gap-2">
           <span className="font-semibold">{active.label}</span>

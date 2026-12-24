@@ -145,7 +145,8 @@ export function QuoteSummary({
         {delayed && note ? " · " + note : ""}
       </p>
 
-      {/* 買賣價：最佳買賣價（來源實際提供時才有數字） */}
+      {/* 買賣價：最佳買賣價（來源實際提供時才有數字）；精簡模式沒有買賣價就不佔行 */}
+      {(!compact || bestBid !== null || bestAsk !== null) && (
       <div className="mono mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-label">
         <span className="text-fg-3">
           買{" "}
@@ -167,6 +168,7 @@ export function QuoteSummary({
         </span>
         {bookTime ? <span className="text-fg-3">報價時間 {bookTime}</span> : null}
       </div>
+      )}
 
       <RangeBar quote={quote} digits={digits} />
     </div>

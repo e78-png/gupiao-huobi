@@ -94,6 +94,7 @@ function Panel({
   children,
   className,
   bare,
+  hideHeaderOnMobile,
 }: {
   title: string;
   panelKey: string;
@@ -103,6 +104,8 @@ function Panel({
   className?: string;
   /** true＝外層不加邊框（內部元件自己就是卡片） */
   bare?: boolean;
+  /** 手機精簡：xl 以下不顯示面板標題列（內容自己看得到是什麼） */
+  hideHeaderOnMobile?: boolean;
 }) {
   return (
     <section
@@ -112,7 +115,12 @@ function Panel({
         className,
       )}
     >
-      <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+      <header
+        className={cn(
+          "flex items-center justify-between gap-2 border-b border-line px-3 py-1.5",
+          hideHeaderOnMobile && "hidden xl:flex",
+        )}
+      >
         <h2 className="text-label font-bold text-fg-3">{title}</h2>
         <button
           type="button"
@@ -990,7 +998,7 @@ export function App() {
 
       <TabBar value={tab} onChange={setTab} />
 
-      <main className="grid-field mx-auto w-full max-w-[1600px] px-3 pb-24 pt-4 sm:px-6 md:pb-10">
+      <main className="grid-field mx-auto w-full max-w-[1600px] px-3 pb-24 pt-2 sm:px-6 sm:pt-4 md:pb-10">
         {fatal ? (
           <Card className="mb-4">
             <CardHeader>
@@ -1053,7 +1061,7 @@ export function App() {
             ) : null}
 
             {/* 中欄：報價與主圖 */}
-            <div className="flex min-w-0 flex-col gap-4">
+            <div className="flex min-w-0 flex-col gap-2.5 sm:gap-4">
               {/* 桌機：左／右欄收合入口（收合後圖表會變大） */}
               <div className="hidden items-center gap-2 xl:flex">
                 <button
@@ -1093,12 +1101,12 @@ export function App() {
                   market={market}
                   onChange={setMarket}
                   counts={marketCounts}
-                  className="w-[132px] shrink-0"
+                  className="w-[124px] shrink-0"
                 />
                 <button
                   type="button"
                   onClick={() => setSymbolSheetOpen(true)}
-                  className="t-fast flex h-[38px] min-w-0 flex-1 items-center justify-between gap-2 rounded-key border border-line px-3 text-secondary text-fg"
+                  className="t-fast flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-key border border-line px-3 text-secondary text-fg"
                 >
                   <span className="truncate">{currentItem?.name ?? "選擇標的"}</span>
                   <span aria-hidden className="text-label text-fg-3">
@@ -1131,7 +1139,7 @@ export function App() {
               </div>
               <div className="xl:hidden">
                 <Card className="rise">
-                  <CardContent className="px-4 py-2.5">
+                  <CardContent className="px-3 py-2">
                     <QuoteSummary
                       item={currentItem}
                       quote={quote}
@@ -1149,10 +1157,11 @@ export function App() {
                 title="走勢圖"
                 panelKey="chart"
                 className="tick-frame"
+                hideHeaderOnMobile
                 open={panels.chart !== false}
                 onToggle={togglePanel}
               >
-                <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2 border-b border-line px-2.5 py-1.5 sm:px-3 sm:py-2">
                   {intervalOptions.map((interval) => (
                     <button
                       key={interval}
@@ -1240,7 +1249,7 @@ export function App() {
                   >
                     指標
                   </button>
-                  <span className="mono text-label text-fg-3">
+                  <span className="mono hidden text-label text-fg-3 sm:inline">
                     {candlesError
                       ? "載入失敗"
                       : (candles?.bars.length ?? 0) + " 根 " + intervals[market] + " K 線"}

@@ -1,4 +1,14 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  BarChartIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  DashboardIcon,
+  GlobeIcon,
+  ReloadIcon,
+  StarIcon,
+  TokensIcon,
+} from "@radix-ui/react-icons";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { api } from "../../lib/api";
@@ -22,11 +32,25 @@ type Props = {
 };
 
 type SortMode = "default" | "change";
+type IconType = typeof DashboardIcon;
 
 const MARKET_KEYS: MarketKey[] = ["twse", "us", "gold", "crypto"];
 
+const MARKET_ICONS: Record<MarketKey, IconType> = {
+  twse: BarChartIcon,
+  us: GlobeIcon,
+  gold: StarIcon,
+  crypto: TokensIcon,
+};
+
+const DOCK_STORAGE_KEY = "guba-huobi:ov-dock";
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function shortMarketLabel(label: string): string {
+  return label === "加密貨幣" ? "加密" : label;
 }
 
 /** 近 30 日走勢：整欄寬度自適應（preserveAspectRatio none），線寬不隨容器縮放。 */
@@ -134,6 +158,108 @@ function BriefRow({
   );
 }
 
+/**
+ * 頂部區域切換列：黏在頁首下方，圖示＋名稱＋平均漲跌幅，可收合成純圖示。
+ * 手機在頁首下方（top-14）；桌機在分頁列下方（top-[97px]）。
+ */
+function RegionDock({
+  markets,
+  collapsed,
+  active,
+  onToggle,
+  onJump,
+}: {
+  markets: OverviewMarket[];
+  collapsed: boolean;
+  active: string;
+  onToggle: () => void;
+  onJump: (key: MarketKey | "top") => void;
+}) {
+  const byKey = new Map(markets.map((market) => [market.key, market]));
+  const items: { key: MarketKey | "top"; label: string; icon: IconType; avg: number | null }[] = [
+    { key: "top", label: "總覽", icon: DashboardIcon, avg: null },
+    ...MARKET_KEYS.map((key) => {
+      const market = byKey.get(key);
+      return {
+        key,
+        label: shortMarketLabel(market?.label ?? key),
+        icon: MARKET_ICONS[key],
+        avg: market?.avg_change_pct ?? null,
+      };
+    }),
+  ];
+
+  return (
+    <div className="sticky top-14 z-30 -mx-3 border-b border-line bg-ink-950/90 backdrop-blur sm:-mx-6 md:top-[97px]">
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-[1600px] items-center gap-2 px-3 sm:px-6",
+          collapsed ? "py-1" : "py-1.5",
+        )}
+      >
+        <div
+          className="-mb-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-1 sm:gap-1.5"
+          role="tablist"
+          aria-label="總覽區域"
+        >
+          {items.map((item) => {
+            const Icon = item.icon;
+            const isActive = active === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => onJump(item.key)}
+                title={collapsed ? item.label : undefined}
+                className={cn(
+                  "t-fast inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-label sm:gap-1.5 sm:px-2.5",
+                  isActive
+                    ? "border-accent/60 bg-accent-soft font-semibold text-accent"
+                    : "border-line bg-ink-900/70 text-fg-2 hover:border-line-strong hover:text-fg",
+                )}
+              >
+                <Icon aria-hidden className="size-3.5 shrink-0" />
+                {!collapsed ? (
+                  <>
+                    <span>{item.label}</span>
+                    {item.avg !== null ? (
+                      <span
+                        className={cn(
+                          "mono tnum hidden sm:inline",
+                          !isActive && toneClass(item.avg),
+                        )}
+                      >
+                        {signed(item.avg, 2)}%
+                      </span>
+                    ) : null}
+                  </>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "展開區域標籤" : "收合區域標籤"}
+          title={collapsed ? "展開區域標籤" : "收合區域標籤"}
+          className="t-fast inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-1.5 py-1 text-label text-fg-3 hover:border-line-strong hover:text-fg sm:px-2"
+        >
+          {collapsed ? (
+            <ChevronDownIcon aria-hidden className="size-3.5" />
+          ) : (
+            <ChevronUpIcon aria-hidden className="size-3.5" />
+          )}
+          <span className="hidden sm:inline">{collapsed ? "展開" : "收合"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SummaryCard({
   market,
   onJump,
@@ -145,12 +271,16 @@ function SummaryCard({
 }) {
   const main = market.benchmarks[0] ?? null;
   const rest = market.benchmarks.slice(1);
+  const Icon = MARKET_ICONS[market.key];
   return (
     <Card className="rise flex min-w-0 flex-col">
-      <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
+      <div className="flex items-start justify-between gap-2 border-b border-line px-3.5 py-2.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-secondary font-bold text-fg">{market.label}</h3>
+            <h3 className="flex items-center gap-1.5 text-secondary font-bold text-fg">
+              <Icon aria-hidden className="size-4 shrink-0 text-fg-3" />
+              {market.label}
+            </h3>
             <span className="mono rounded-key bg-ink-800 px-1.5 py-0.5 text-label text-fg-3">
               {market.covered}/{market.count} 檔
             </span>
@@ -166,7 +296,7 @@ function SummaryCard({
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 px-4 py-3">
+      <div className="flex flex-1 flex-col gap-2.5 px-3.5 py-2.5">
         {main ? (
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
@@ -186,7 +316,7 @@ function SummaryCard({
                 {signed(main.change, digitsOf(main.price))}（{signed(main.change_pct, 2)}%）
               </p>
             </div>
-            <Sparkline points={main.spark} className="h-[42px] w-[38%] max-w-[132px] shrink-0" />
+            <Sparkline points={main.spark} className="h-[38px] w-[38%] max-w-[132px] shrink-0" />
           </div>
         ) : (
           <p className="text-label text-fg-3">尚無大盤指數資料</p>
@@ -228,8 +358,9 @@ function SummaryCard({
           </div>
         </div>
 
+        {/* 最強／最弱：手機放在區域區塊裡看，卡片上只留桌機版，避免首屏被撐高 */}
         {market.count > 3 && (market.leaders.length > 0 || market.laggards.length > 0) ? (
-          <div className="flex flex-col gap-1 border-t border-line pt-2">
+          <div className="hidden flex-col gap-1 border-t border-line pt-2 sm:flex">
             <BriefRow
               label="最強"
               items={market.leaders}
@@ -352,6 +483,7 @@ function MarketSection({
   sortMode: SortMode;
   onOpen: (market: MarketKey, symbol: string) => void;
 }) {
+  const Icon = MARKET_ICONS[market.key];
   const items = useMemo(() => {
     if (sortMode === "default") return market.items;
     return market.items.slice().sort((a, b) => {
@@ -363,10 +495,16 @@ function MarketSection({
   }, [market.items, sortMode]);
 
   return (
-    <section id={`ov-${market.key}`} className="flex scroll-mt-32 flex-col gap-2.5">
+    <section
+      id={`ov-${market.key}`}
+      className="flex scroll-mt-[108px] flex-col gap-2.5 md:scroll-mt-[150px]"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <h2 className="text-title font-bold text-fg">{market.label}</h2>
+          <h2 className="flex items-center gap-2 text-title font-bold text-fg">
+            <Icon aria-hidden className="size-5 shrink-0 text-fg-3" />
+            {market.label}
+          </h2>
           <span className="text-label text-fg-3">{market.sub}</span>
           <span className="mono rounded-key bg-ink-800 px-1.5 py-0.5 text-label text-fg-3">
             {market.covered}/{market.count} 檔
@@ -422,6 +560,14 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   const [sortMode, setSortMode] = useState<SortMode>("default");
+  const [activeSection, setActiveSection] = useState<string>("top");
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(DOCK_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     let alive = true;
@@ -513,13 +659,58 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
     });
   }, [payload, liveMap]);
 
-  const jumpTo = (key: MarketKey) => {
-    const el = document.getElementById("ov-" + key);
-    if (!el) return;
+  /* 捲動時高亮目前所在的區域（供頂部區域切換列顯示） */
+  const hasPayload = payload !== null;
+  useEffect(() => {
+    if (!hasPayload) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const desktop = window.matchMedia("(min-width: 768px)").matches;
+      const threshold = desktop ? 155 : 114;
+      let current = "top";
+      for (const key of MARKET_KEYS) {
+        const el = document.getElementById("ov-" + key);
+        if (el && el.getBoundingClientRect().top <= threshold) current = key;
+      }
+      setActiveSection((prev) => (prev === current ? prev : current));
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [hasPayload]);
+
+  const jumpTo = (key: MarketKey | "top") => {
+    setActiveSection(key);
     const reduce =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    const behavior: ScrollBehavior = reduce ? "auto" : "smooth";
+    if (key === "top") {
+      window.scrollTo({ top: 0, behavior });
+      return;
+    }
+    document.getElementById("ov-" + key)?.scrollIntoView({ behavior, block: "start" });
+  };
+
+  const toggleDock = () => {
+    setDockCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(DOCK_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        /* localStorage 不可用時忽略：收合狀態只是偏好 */
+      }
+      return next;
+    });
   };
 
   if (loading && !payload) {
@@ -559,19 +750,33 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
 
   const totalTracked = markets.reduce((sum, market) => sum + market.count, 0);
   const totalCovered = markets.reduce((sum, market) => sum + market.covered, 0);
+  const updatedFull = formatDateTime(payload.updated_at);
+  const updatedShort = updatedFull === "—" ? updatedFull : updatedFull.slice(-5);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3 sm:gap-4">
+      <RegionDock
+        markets={markets}
+        collapsed={dockCollapsed}
+        active={activeSection}
+        onToggle={toggleDock}
+        onJump={jumpTo}
+      />
+
       <Card className="rise">
-        <CardHeader className="flex-wrap items-end gap-3">
-          <div className="min-w-0">
-            <CardTitle>市場總覽</CardTitle>
-            <CardDescription className="mt-0.5">
-              台股・美股・黃金・加密貨幣　{totalTracked} 檔標的（{totalCovered} 檔有報價）　
-              更新 {formatDateTime(payload.updated_at)}
-            </CardDescription>
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 sm:px-4">
+          <div className="flex min-w-0 flex-col">
+            <h2 className="text-body font-bold text-fg sm:text-secondary">市場總覽</h2>
+            <span className="mono truncate text-label text-fg-3">
+              <span className="sm:hidden">
+                {totalCovered}/{totalTracked} 檔 · {updatedShort} 更新
+              </span>
+              <span className="hidden sm:inline">
+                {totalTracked} 檔標的（{totalCovered} 有報價）· 更新 {formatDateTime(payload.updated_at)}
+              </span>
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <div
               className="flex rounded-key border border-line p-0.5"
               role="group"
@@ -583,14 +788,15 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
                   type="button"
                   onClick={() => setSortMode(mode)}
                   aria-pressed={sortMode === mode}
+                  title={mode === "default" ? "依市場預設順序" : "依漲跌幅由高到低"}
                   className={cn(
-                    "t-fast rounded-[4px] px-2.5 py-1 text-label",
+                    "t-fast rounded-[4px] px-2 py-0.5 text-label",
                     sortMode === mode
                       ? "bg-ink-800 font-semibold text-accent"
                       : "text-fg-3 hover:text-fg-2",
                   )}
                 >
-                  {mode === "default" ? "預設順序" : "依漲跌幅"}
+                  {mode === "default" ? "預設" : "依漲跌"}
                 </button>
               ))}
             </div>
@@ -598,33 +804,17 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
               type="button"
               onClick={() => setTick((value) => value + 1)}
               disabled={loading}
-              className="t-fast rounded-key border border-line px-2.5 py-1 text-label text-fg-2 hover:border-line-strong hover:text-fg disabled:opacity-60"
+              title="重新整理"
+              aria-label="重新整理"
+              className="t-fast inline-flex items-center gap-1 rounded-key border border-line px-2 py-1 text-label text-fg-2 hover:border-line-strong hover:text-fg disabled:opacity-60"
             >
-              {loading ? "更新中…" : "重新整理"}
+              <ReloadIcon aria-hidden className={cn("size-3.5", loading && "animate-spin")} />
+              <span className="hidden sm:inline">{loading ? "更新中" : "重新整理"}</span>
             </button>
           </div>
-        </CardHeader>
-        <div className="flex flex-wrap items-center gap-2 px-5 py-3">
-          <span className="text-label text-fg-3">快速跳轉</span>
-          {markets.map((market) => (
-            <button
-              key={market.key}
-              type="button"
-              onClick={() => jumpTo(market.key)}
-              className="t-fast inline-flex items-baseline gap-1.5 rounded-full border border-line bg-ink-800/60 px-3 py-1 text-label text-fg-2 hover:border-accent/50 hover:text-fg"
-            >
-              <span className="font-semibold">{market.label}</span>
-              <span className={cn("mono tnum", toneClass(market.avg_change_pct))}>
-                {signed(market.avg_change_pct, 2)}%
-              </span>
-            </button>
-          ))}
-          <span className="ml-auto text-label text-fg-3">
-            紅漲綠跌 · 點擊卡片直接跳到該標的的走勢圖
-          </span>
         </div>
         {error ? (
-          <p className="border-t border-line px-5 py-2 text-label text-up">
+          <p className="border-t border-line px-4 py-1.5 text-label text-up">
             更新總覽失敗（顯示上次結果）：{error}
           </p>
         ) : null}
@@ -651,7 +841,7 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
       ))}
 
       <Card>
-        <CardContent className="flex flex-col gap-1.5 py-3">
+        <CardContent className="flex flex-col gap-1 py-2.5">
           <p className="text-label leading-relaxed text-fg-3">{payload.note}</p>
           {payload.sources.length > 0 ? (
             <ul className="flex flex-col gap-0.5 text-label text-fg-3">
