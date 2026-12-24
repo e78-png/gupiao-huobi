@@ -416,6 +416,23 @@ def get_macro() -> dict:
 
 
 @server.tool(
+    name="get_overview",
+    description=(
+        "取得市場總覽：台股、美股、黃金、加密貨幣四個市場的所有追蹤標的"
+        "（最新價、漲跌幅、近 30 日收盤走勢）＋各市場上漲／下跌家數、平均漲跌幅、"
+        "領漲領跌、大盤風向球（台股加權指數、S&P 500／納斯達克／道瓊／費半／VIX、PAXG／GC、BTC 等）。"
+    ),
+)
+def get_overview() -> dict:
+    """回傳四市場總覽。"""
+    try:
+        payload = _query.get_overview()
+    except QueryError as err:
+        raise _fail(err)
+    return payload
+
+
+@server.tool(
     name="get_analysis",
     description=(
         "取得某標的的分析結論：趨勢／動能／波動／支撐壓力／量價五個面向。"

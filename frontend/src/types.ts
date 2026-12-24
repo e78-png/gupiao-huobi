@@ -796,3 +796,71 @@ export interface WorldNewsPayload {
   available_categories: { category: string; feeds: number }[];
   items: WorldNewsItem[];
 }
+
+/* ------------------------------------------------------------------ *
+ * 市場總覽：台股／美股／黃金／加密貨幣一眼看完
+ * ------------------------------------------------------------------ */
+
+/** 大盤風向球（加權指數、美股指數、PAXG／GC、BTC…） */
+export interface OverviewBenchmark {
+  id: string;
+  name: string;
+  price: number | null;
+  change: number | null;
+  change_pct: number | null;
+  as_of: string | null;
+  source: string | null;
+  delayed: boolean;
+  /** 近 30 日收盤（舊→新） */
+  spark: number[];
+}
+
+export interface OverviewItem {
+  symbol: string;
+  name: string;
+  price: number | null;
+  prev_close: number | null;
+  change: number | null;
+  change_pct: number | null;
+  volume: number | null;
+  ts: number | null;
+  as_of: string | null;
+  source: string | null;
+  delayed: boolean;
+  /** 近 30 日收盤（舊→新） */
+  spark: number[];
+}
+
+export interface OverviewBrief {
+  symbol: string;
+  name: string;
+  price: number | null;
+  change_pct: number | null;
+}
+
+export interface OverviewMarket {
+  key: MarketKey;
+  label: string;
+  sub: string;
+  delayed: boolean;
+  count: number;
+  /** 已有報價的檔數 */
+  covered: number;
+  advancers: number;
+  decliners: number;
+  unchanged: number;
+  avg_change_pct: number | null;
+  benchmarks: OverviewBenchmark[];
+  /** 領漲前三（強→弱） */
+  leaders: OverviewBrief[];
+  /** 領跌前三（弱→強） */
+  laggards: OverviewBrief[];
+  items: OverviewItem[];
+}
+
+export interface OverviewPayload {
+  markets: OverviewMarket[];
+  updated_at: number;
+  note: string;
+  sources: string[];
+}

@@ -1343,3 +1343,182 @@ def get_fundamentals(symbol: str) -> dict:
         "disclaimer": DISCLAIMER,
     }
 
+
+
+# ---------- 市場總覽（台股／美股／黃金／加密貨幣） ----------
+
+_OVERVIEW_SPARK_POINTS = 30
+
+_OVERVIEW_MARKETS = (
+    {"key": "twse", "label": "台股", "sub": "上市個股・即時報價"},
+    {"key": "us", "label": "美股", "sub": "每日收盤・非即時"},
+    {"key": "gold", "label": "黃金", "sub": "PAXG 即時代理／GC 期貨"},
+    {"key": "crypto", "label": "加密貨幣", "sub": "Binance 即時報價"},
+)
+
+_OVERVIEW_BENCHMARKS = {
+    "twse": ("TWII",),
+    "us": ("SPX", "IXIC", "DJI", "SOX", "VIX"),
+    "gold": ("PAXGUSDT", "GCF"),
+    "crypto": ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT"),
+}
+
+
+def _overview_spark(symbol: str, price: float | None, ts: int | None) -> list[float]:
+    """近 30 根日線收盤（舊→新）；最新報價比最後一根新時補上，讓走勢線跟上即時價。"""
+    bars = db.get_candles(symbol, "1d", _OVERVIEW_SPARK_POINTS)
+    closes = [float(b["close"]) for b in bars if b.get("close") is not None]
+    if price is not None:
+        price = float(price)
+        if closes and abs(closes[-1] - price) <= 1e-9:
+            pass
+        elif not closes:
+            closes.append(price)
+        else:
+            last_ts = int(bars[-1]["ts"]) if bars and bars[-1].get("ts") else None
+            if last_ts is not None and ts is not None and int(ts) > last_ts:
+                closes.append(price)
+            else:
+                closes[-1] = price
+    return [round(value, 6) for value in closes]
+
+
+def _overview_item(symbol: str, name: str, row: dict | None) -> dict:
+    q = public_quote(row)
+    price = q.get("price") if q else None
+    ts = q.get("ts") if q else None
+    return {
+        "symbol": symbol,
+        "name": name,
+        "price": price,
+        "prev_close": q.get("prev_close") if q else None,
+        "change": q.get("change") if q else None,
+        "change_pct": q.get("change_pct") if q else None,
+        "volume": q.get("volume") if q else None,
+        "ts": ts,
+        "as_of": q.get("as_of") if q else None,
+        "source": q.get("source") if q else None,
+        "delayed": bool(q.get("delayed")) if q else False,
+        "spark": _overview_spark(symbol, price, ts),
+    }
+
+
+def _overview_index(row: dict | None) -> dict | None:
+    q = public_quote(row)
+    if not q:
+        return None
+    price = q.get("price")
+    return {
+        "id": q["symbol"],
+        "name": q.get("name") or q["symbol"],
+        "price": price,
+        "change": q.get("change"),
+        "change_pct": q.get("change_pct"),
+        "as_of": q.get("as_of"),
+        "source": q.get("source"),
+        "delayed": bool(q.get("delayed")),
+        "spark": _overview_spark(q["symbol"], price, q.get("ts")),
+    }
+
+
+def get_overview() -> dict:
+    """四個市場（台股／美股／黃金／加密貨幣）的總覽。
+
+    每個市場回傳：所有追蹤標的的最新報價與近 30 日走勢、上漲／下跌家數、
+    平均漲跌幅、領漲／領跌前三名、大盤風向球（加權指數、美股指數、PAXG／GC、BTC…）。
+    """
+    cfg = _cfg()
+    quotes = {row["symbol"]: row for row in db.get_all_quotes()}
+    markets: list[dict] = []
+    latest_ts = 0
+
+    for meta in _OVERVIEW_MARKETS:
+        key = meta["key"]
+        items: list[dict] = []
+        by_symbol: dict[str, dict] = {}
+        for entry in cfg.get(key, []):
+            symbol = entry.get("code") if key in ("twse", "us") else entry.get("symbol")
+            if not symbol:
+                continue
+            item = _overview_item(symbol, entry.get("name") or symbol, quotes.get(symbol))
+            items.append(item)
+            by_symbol[symbol] = item
+            if item.get("ts"):
+                latest_ts = max(latest_ts, int(item["ts"]))
+
+        benchmarks: list[dict] = []
+        for bench_id in _OVERVIEW_BENCHMARKS.get(key, ()):
+            if bench_id in by_symbol:
+                src = by_symbol[bench_id]
+                benchmarks.append(
+                    {
+                        "id": src["symbol"],
+                        "name": src["name"],
+                        "price": src["price"],
+                        "change": src["change"],
+                        "change_pct": src["change_pct"],
+                        "as_of": src["as_of"],
+                        "source": src["source"],
+                        "delayed": src["delayed"],
+                        "spark": src["spark"],
+                    }
+                )
+                continue
+            bench = _overview_index(quotes.get(bench_id))
+            if bench:
+                benchmarks.append(bench)
+                row = quotes.get(bench_id) or {}
+                if row.get("ts"):
+                    latest_ts = max(latest_ts, int(row["ts"]))
+
+        pcts = [float(it["change_pct"]) for it in items if it.get("change_pct") is not None]
+        ranked = sorted(
+            (it for it in items if it.get("change_pct") is not None),
+            key=lambda it: float(it["change_pct"]),
+            reverse=True,
+        )
+
+        def brief(it: dict) -> dict:
+            return {
+                "symbol": it["symbol"],
+                "name": it["name"],
+                "price": it["price"],
+                "change_pct": it["change_pct"],
+            }
+
+        priced = [it for it in items if it.get("price") is not None]
+        markets.append(
+            {
+                "key": key,
+                "label": meta["label"],
+                "sub": meta["sub"],
+                "delayed": bool(priced) and all(bool(it.get("delayed")) for it in priced),
+                "count": len(items),
+                "covered": len(priced),
+                "advancers": sum(1 for p in pcts if p > 0),
+                "decliners": sum(1 for p in pcts if p < 0),
+                "unchanged": sum(1 for p in pcts if p == 0),
+                "avg_change_pct": round(sum(pcts) / len(pcts), 2) if pcts else None,
+                "benchmarks": benchmarks,
+                "leaders": [brief(it) for it in ranked[:3]],
+                "laggards": [brief(it) for it in reversed(ranked[-3:])],
+                "items": items,
+            }
+        )
+
+    return {
+        "markets": markets,
+        "updated_at": latest_ts or int(time.time() * 1000),
+        "note": (
+            "台股即時報價約延遲 5 秒；美股為 yfinance 每日收盤（非即時）；"
+            "黃金為 PAXG 即時代理與 GC 期貨結算價；加密貨幣為 Binance 即時；"
+            "指數方面加權指數為 MIS 即時、美股指數為每日收盤。"
+        ),
+        "sources": [
+            "台股：mis.twse.com.tw（即時）、TWSE STOCK_DAY（日線）",
+            "美股：yfinance（Yahoo Finance 每日收盤）",
+            "黃金：Binance PAXGUSDT（即時代理）、yfinance GC=F（期貨結算）",
+            "加密貨幣：Binance（WebSocket ＋ REST）",
+            "指數：mis.twse.com.tw（加權指數即時）、yfinance（美股指數收盤）",
+        ],
+    }

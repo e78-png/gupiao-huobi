@@ -38,7 +38,7 @@
     },
     {
       "code": "2376",
-      "name": "微星"
+      "name": "技嘉"
     },
     {
       "code": "2345",
@@ -122,12 +122,80 @@
     },
     {
       "code": "2006",
-      "name": "燦華"
+      "name": "東和鋼鐵"
     },
     {
       "code": "6488",
-      "name": "环球晶圓",
+      "name": "環球晶",
       "market": "otc"
+    },
+    {
+      "code": "2303",
+      "name": "聯電"
+    },
+    {
+      "code": "1301",
+      "name": "台塑"
+    },
+    {
+      "code": "1303",
+      "name": "南亞"
+    },
+    {
+      "code": "1326",
+      "name": "台化"
+    },
+    {
+      "code": "1216",
+      "name": "統一"
+    },
+    {
+      "code": "2885",
+      "name": "元大金"
+    },
+    {
+      "code": "2886",
+      "name": "兆豐金"
+    },
+    {
+      "code": "2892",
+      "name": "第一金"
+    },
+    {
+      "code": "2883",
+      "name": "凱基金"
+    },
+    {
+      "code": "2618",
+      "name": "長榮航"
+    },
+    {
+      "code": "2610",
+      "name": "華航"
+    },
+    {
+      "code": "2615",
+      "name": "萬海"
+    },
+    {
+      "code": "2207",
+      "name": "和泰車"
+    },
+    {
+      "code": "3443",
+      "name": "創意"
+    },
+    {
+      "code": "3035",
+      "name": "智原"
+    },
+    {
+      "code": "6770",
+      "name": "力積電"
+    },
+    {
+      "code": "2377",
+      "name": "微星"
     }
   ],
   "us": [
@@ -170,6 +238,102 @@
     {
       "code": "INTC",
       "name": "Intel Corporation"
+    },
+    {
+      "code": "AVGO",
+      "name": "Broadcom Inc."
+    },
+    {
+      "code": "TSM",
+      "name": "Taiwan Semiconductor Manufacturing (ADR)"
+    },
+    {
+      "code": "ORCL",
+      "name": "Oracle Corporation"
+    },
+    {
+      "code": "CRM",
+      "name": "Salesforce, Inc."
+    },
+    {
+      "code": "ADBE",
+      "name": "Adobe Inc."
+    },
+    {
+      "code": "COST",
+      "name": "Costco Wholesale Corporation"
+    },
+    {
+      "code": "WMT",
+      "name": "Walmart Inc."
+    },
+    {
+      "code": "JPM",
+      "name": "JPMorgan Chase & Co."
+    },
+    {
+      "code": "V",
+      "name": "Visa Inc."
+    },
+    {
+      "code": "MA",
+      "name": "Mastercard Incorporated"
+    },
+    {
+      "code": "XOM",
+      "name": "Exxon Mobil Corporation"
+    },
+    {
+      "code": "JNJ",
+      "name": "Johnson & Johnson"
+    },
+    {
+      "code": "LLY",
+      "name": "Eli Lilly and Company"
+    },
+    {
+      "code": "UNH",
+      "name": "UnitedHealth Group Incorporated"
+    },
+    {
+      "code": "KO",
+      "name": "The Coca-Cola Company"
+    },
+    {
+      "code": "DIS",
+      "name": "The Walt Disney Company"
+    },
+    {
+      "code": "BA",
+      "name": "The Boeing Company"
+    },
+    {
+      "code": "CAT",
+      "name": "Caterpillar Inc."
+    },
+    {
+      "code": "MU",
+      "name": "Micron Technology, Inc."
+    },
+    {
+      "code": "QCOM",
+      "name": "Qualcomm Incorporated"
+    },
+    {
+      "code": "PLTR",
+      "name": "Palantir Technologies Inc."
+    },
+    {
+      "code": "SPY",
+      "name": "SPDR S&P 500 ETF Trust"
+    },
+    {
+      "code": "QQQ",
+      "name": "Invesco QQQ Trust"
+    },
+    {
+      "code": "IWM",
+      "name": "iShares Russell 2000 ETF"
     }
   ],
   "crypto": [
@@ -204,6 +368,54 @@
     {
       "symbol": "LINKUSDT",
       "name": "Chainlink"
+    },
+    {
+      "symbol": "TRXUSDT",
+      "name": "TRON"
+    },
+    {
+      "symbol": "LTCUSDT",
+      "name": "Litecoin"
+    },
+    {
+      "symbol": "BCHUSDT",
+      "name": "Bitcoin Cash"
+    },
+    {
+      "symbol": "DOTUSDT",
+      "name": "Polkadot"
+    },
+    {
+      "symbol": "AVAXUSDT",
+      "name": "Avalanche"
+    },
+    {
+      "symbol": "SHIBUSDT",
+      "name": "Shiba Inu"
+    },
+    {
+      "symbol": "SUIUSDT",
+      "name": "Sui"
+    },
+    {
+      "symbol": "APTUSDT",
+      "name": "Aptos"
+    },
+    {
+      "symbol": "ARBUSDT",
+      "name": "Arbitrum"
+    },
+    {
+      "symbol": "NEARUSDT",
+      "name": "NEAR Protocol"
+    },
+    {
+      "symbol": "UNIUSDT",
+      "name": "Uniswap"
+    },
+    {
+      "symbol": "ATOMUSDT",
+      "name": "Cosmos"
     }
   ],
   "crypto_intervals": [
@@ -229,5 +441,44 @@
   ],
   "gold_intervals": [
     "1d"
+  ],
+  "indices": [
+    {
+      "id": "TWII",
+      "name": "台股加權指數",
+      "yahoo": "^TWII",
+      "market": "twse",
+      "realtime_code": "t00"
+    },
+    {
+      "id": "SPX",
+      "name": "S&P 500",
+      "yahoo": "^GSPC",
+      "market": "us"
+    },
+    {
+      "id": "IXIC",
+      "name": "納斯達克",
+      "yahoo": "^IXIC",
+      "market": "us"
+    },
+    {
+      "id": "DJI",
+      "name": "道瓊工業",
+      "yahoo": "^DJI",
+      "market": "us"
+    },
+    {
+      "id": "SOX",
+      "name": "費城半導體",
+      "yahoo": "^SOX",
+      "market": "us"
+    },
+    {
+      "id": "VIX",
+      "name": "VIX 恐慌指數",
+      "yahoo": "^VIX",
+      "market": "us"
+    }
   ]
 }

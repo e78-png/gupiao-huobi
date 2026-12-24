@@ -16,8 +16,10 @@ import contextlib
 import logging
 import time
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+TAIPEI = timezone(timedelta(hours=8))
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -32,6 +34,7 @@ from .config import (
     REALTIME_INTERVAL_SECONDS,
     SENTIMENT_REFRESH_MINUTES,
     FUNDAMENTALS_REFRESH_MINUTES,
+    INDICES_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
@@ -40,6 +43,7 @@ from .providers import binance, crypto, crypto_news, gdelt
 from .providers import fundamentals as fundamentals_provider
 from .providers import translate, worldnews
 from .providers import gold as gold_provider
+from .providers import indices as indices_provider
 from .providers import macro as macro_provider
 from .providers import global_flow as global_flow_provider
 from .providers import tw_flow as tw_flow_provider
@@ -95,6 +99,7 @@ class MarketScheduler:
         self._world_lock = asyncio.Lock()
         self._events_cursor = 0
         self._gold_lock = asyncio.Lock()
+        self._indices_lock = asyncio.Lock()
         self._macro_lock = asyncio.Lock()
         self._global_flow_lock = asyncio.Lock()
         self._tw_flow_lock = asyncio.Lock()
@@ -191,6 +196,13 @@ class MarketScheduler:
                 tasks.append(one(symbol, interval))
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    async def _tw_daily(self, item: dict, months: int) -> list[dict]:
+        """台股日線：上市走 TWSE STOCK_DAY；上櫃（market="otc"）TWSE 查不到，改走 yfinance .TWO。"""
+        if item.get("market") == "otc":
+            bars, _source = await us.fetch_daily(f"{item['code']}.TWO", months)
+            return bars
+        return await twse.fetch_daily(self.client, item["code"], months)
+
     async def backfill_twse_daily(self) -> None:
         sem = asyncio.Semaphore(1)
 
@@ -198,7 +210,7 @@ class MarketScheduler:
             code = item["code"]
             async with sem:
                 try:
-                    bars = await twse.fetch_daily(self.client, code, BACKFILL_MONTHS)
+                    bars = await self._tw_daily(item, BACKFILL_MONTHS)
                 except Exception as exc:
                     db.log_fetch(f"daily:{code}", False, repr(exc))
                     return
@@ -217,7 +229,7 @@ class MarketScheduler:
         async def one(item: dict) -> None:
             async with sem:
                 try:
-                    bars = await twse.fetch_daily(self.client, item["code"], 1)
+                    bars = await self._tw_daily(item, 1)
                 except Exception as exc:
                     db.log_fetch(f"daily:{item['code']}", False, repr(exc))
                     return
@@ -252,6 +264,27 @@ class MarketScheduler:
                 await broadcaster.publish("quote", quote)
                 await asyncio.sleep(0.6)  # 對 Yahoo 保持低頻，不觸發限流
             db.log_fetch("us_quotes", ok > 0, f"{ok}/{len(self.us_symbols)} symbols")
+
+    # ---------- 大盤指數（總覽頁風向球） ----------
+    async def refresh_indices(self) -> None:
+        if self._indices_lock.locked():
+            return
+        async with self._indices_lock:
+            try:
+                payload = await indices_provider.fetch_all(self.client)
+            except Exception as exc:
+                db.log_fetch("indices", False, repr(exc))
+                return
+            quotes = payload.get("quotes") or []
+            for idx_id, bars in (payload.get("candles") or {}).items():
+                db.upsert_candles(idx_id, "1d", bars)
+            if quotes:
+                db.upsert_quotes(quotes)
+            errors = payload.get("errors") or []
+            detail = f"{len(quotes)} 個指數"
+            if errors:
+                detail += "；" + "；".join(errors[:3])
+            db.log_fetch("indices", bool(quotes), detail)
 
     # ---------- 新聞（RSS） ----------
     async def refresh_news(self) -> None:
@@ -579,6 +612,14 @@ class MarketScheduler:
             coalesce=True,
         )
         self.scheduler.add_job(
+            self.refresh_indices,
+            "interval",
+            minutes=INDICES_REFRESH_MINUTES,
+            id="indices",
+            max_instances=1,
+            coalesce=True,
+        )
+        self.scheduler.add_job(
             self.refresh_gold,
             "interval",
             seconds=BINANCE_REST_INTERVAL_SECONDS,
@@ -677,6 +718,11 @@ class MarketScheduler:
             await self.twse_realtime()
         with contextlib.suppress(Exception):
             await self.crypto_rest()
+        # 總覽頁的風向球先抓，不要卡在後面的日線回填（台股日線要數分鐘）
+        with contextlib.suppress(Exception):
+            await self.refresh_indices()
+        with contextlib.suppress(Exception):
+            await self.refresh_us()
         with contextlib.suppress(Exception):
             await self.backfill_crypto_daily()
         with contextlib.suppress(Exception):
@@ -689,8 +735,6 @@ class MarketScheduler:
             await self.refresh_events()
         with contextlib.suppress(Exception):
             await self.refresh_world_news()
-        with contextlib.suppress(Exception):
-            await self.refresh_us()
         with contextlib.suppress(Exception):
             await self.refresh_fundamentals()
 

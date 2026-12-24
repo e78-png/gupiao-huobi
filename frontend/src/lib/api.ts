@@ -10,6 +10,10 @@ import type {
   MacroPayload,
   NewsMarket,
   NewsPayload,
+  OverviewBrief,
+  OverviewItem,
+  OverviewMarket,
+  OverviewPayload,
   ParamTestPayload,
   SentimentPayload,
   SymbolsPayload,
@@ -78,6 +82,7 @@ async function putJson<T>(path: string, body: unknown): Promise<T> {
 const liveApi = {
   health: () => getJson<Health>("/api/health"),
   symbols: () => getJson<SymbolsPayload>("/api/symbols"),
+  overview: () => getJson<OverviewPayload>("/api/overview"),
   candles: (
     symbol: string,
     interval: string,
@@ -283,6 +288,85 @@ const staticApi = {
         crypto: ["1d"],
         gold: ["1d"],
       }) as never,
+    };
+  },
+  overview: async (): Promise<OverviewPayload> => {
+    const meta = await loadMeta();
+    const symbols = meta.symbols ?? {};
+    const watch = meta.watchlist ?? {};
+    const quoteOf = (market: string, code: string) => {
+      const rows = (watch[market] ?? []) as Record<string, unknown>[];
+      return rows.find((row) => row.symbol === code) ?? null;
+    };
+    const numOrNull = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) ? value : null;
+    const defs: { key: OverviewMarket["key"]; label: string; sub: string }[] = [
+      { key: "twse", label: "台股", sub: "排程快照" },
+      { key: "us", label: "美股", sub: "排程快照" },
+      { key: "gold", label: "黃金", sub: "排程快照" },
+      { key: "crypto", label: "加密貨幣", sub: "排程快照" },
+    ];
+    const markets: OverviewMarket[] = defs.map((def) => {
+      const raw = (symbols[def.key] ?? []) as Record<string, unknown>[];
+      const items: OverviewItem[] = raw.map((entry) => {
+        const symbol = String(entry.code ?? entry.symbol ?? "");
+        const q = quoteOf(def.key, symbol);
+        return {
+          symbol,
+          name: String(entry.name ?? symbol),
+          price: numOrNull(q?.price),
+          prev_close: numOrNull(q?.prev_close),
+          change: numOrNull(q?.change),
+          change_pct: numOrNull(q?.change_pct),
+          volume: numOrNull(q?.volume),
+          ts: numOrNull(q?.ts),
+          as_of: typeof q?.as_of === "string" ? q.as_of : null,
+          source: typeof q?.source === "string" ? q.source : null,
+          delayed: true,
+          spark: [],
+        };
+      });
+      const priced = items.filter((item) => item.price !== null);
+      const pcts = items
+        .map((item) => item.change_pct)
+        .filter((value): value is number => value !== null);
+      const ranked = items
+        .filter((item) => item.change_pct !== null)
+        .slice()
+        .sort((a, b) => (b.change_pct ?? 0) - (a.change_pct ?? 0));
+      const brief = (item: OverviewItem): OverviewBrief => ({
+        symbol: item.symbol,
+        name: item.name,
+        price: item.price,
+        change_pct: item.change_pct,
+      });
+      return {
+        key: def.key,
+        label: def.label,
+        sub: def.sub,
+        delayed: true,
+        count: items.length,
+        covered: priced.length,
+        advancers: pcts.filter((value) => value > 0).length,
+        decliners: pcts.filter((value) => value < 0).length,
+        unchanged: pcts.filter((value) => value === 0).length,
+        avg_change_pct: pcts.length
+          ? Math.round((pcts.reduce((sum, value) => sum + value, 0) / pcts.length) * 100) / 100
+          : null,
+        benchmarks: [],
+        leaders: ranked.slice(0, 3).map(brief),
+        laggards: ranked
+          .slice(-3)
+          .reverse()
+          .map(brief),
+        items,
+      };
+    });
+    return {
+      markets,
+      updated_at: Number(meta.generated_at ?? 0),
+      note: "GitHub Pages 版為排程快照，非逐筆即時。",
+      sources: [],
     };
   },
   candles: async (symbol: string, interval: string) => {

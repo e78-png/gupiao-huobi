@@ -18,6 +18,7 @@ import { BacktestPanel } from "./components/panels/BacktestPanel";
 import { ChartControls } from "./components/panels/ChartControls";
 import { IndicatorDetailTable } from "./components/panels/IndicatorDetailTable";
 import { MacroPanel } from "./components/panels/MacroPanel";
+import { OverviewPanel } from "./components/panels/OverviewPanel";
 import { GlobalFlowCard, TwFlowCard } from "./components/panels/FlowPanel";
 import { SettingsPanel } from "./components/panels/SettingsPanel";
 import { StickyNotesPanel } from "./components/panels/StickyNotesPanel";
@@ -139,8 +140,8 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutOpen, setShortcutOpen] = useState(false);
-  /* 主要分頁：一次只顯示一頁，預設只看行情 */
-  const [tab, setTab] = useState<AppTab>("quote");
+  /* 主要分頁：一次只顯示一頁，預設先看四個市場的總覽 */
+  const [tab, setTab] = useState<AppTab>("overview");
   /* 手機：標的清單改由底部面板開啟（拇指可及） */
   const [symbolSheetOpen, setSymbolSheetOpen] = useState(false);
   /* 手機：圖表控制列預設收合，避免長控制列把圖表擠出首屏 */
@@ -667,6 +668,14 @@ export function App() {
     setTutorialStrategyId(id);
   }, []);
 
+  /* 總覽頁點卡片：切到對應市場、選定標的並打開行情分頁 */
+  const openMarketSymbol = useCallback((nextMarket: MarketKey, symbol: string) => {
+    setMarket(nextMarket);
+    setSelected((prev) => ({ ...prev, [nextMarket]: symbol }));
+    setTab("quote");
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, []);
+
   /* 選標的：桌機直接換；手機在底部面板裡選完就關閉面板 */
   const selectSymbol = useCallback(
     (symbol: string) => {
@@ -880,8 +889,8 @@ export function App() {
         setShortcutOpen((prev) => !prev);
         return;
       }
-      const digit = "12345".indexOf(event.key);
-      if (digit >= 0) {
+      const digit = "123456789".indexOf(event.key);
+      if (digit >= 0 && digit < TABS.length) {
         setTab(TABS[digit].key);
         event.preventDefault();
         return;
@@ -994,6 +1003,10 @@ export function App() {
               </p>
             </CardContent>
           </Card>
+        ) : null}
+
+        {tab === "overview" ? (
+          <OverviewPanel symbols={symbols} onOpen={openMarketSymbol} />
         ) : null}
 
         {tab === "quote" ? (
@@ -1589,7 +1602,7 @@ export function App() {
       </main>
 
       <p className="mono mx-auto hidden w-full max-w-[1600px] px-3 pt-3 text-label text-fg-3 sm:px-6 xl:block">
-        快捷鍵　1-5 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
+        快捷鍵　1-9 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
       </p>
 
       <footer className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-2 sm:px-6">

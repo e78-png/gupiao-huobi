@@ -279,6 +279,14 @@ async def symbols() -> dict:
     }
 
 
+@app.get("/api/overview")
+async def overview() -> dict:
+    """四個市場的總覽：所有追蹤標的報價＋30 日走勢＋漲跌家數＋大盤指數。"""
+    from . import query
+
+    return query.get_overview()
+
+
 @app.get("/api/quote")
 async def quote(symbol: str = Query(...)) -> dict:
     # 走 query 層，讓 /api/quote 與 CLI／MCP 的 get_quote 回同一個形狀

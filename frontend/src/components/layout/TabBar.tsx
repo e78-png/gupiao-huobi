@@ -8,6 +8,7 @@ import { cn } from "../../lib/utils";
  * - 手機：底部固定分頁（拇指可及），內容區留出底部空間避免被蓋住。
  */
 export type AppTab =
+  | "overview"
   | "quote"
   | "strategy"
   | "news"
@@ -18,6 +19,7 @@ export type AppTab =
   | "tutorial";
 
 export const TABS: { key: AppTab; label: string }[] = [
+  { key: "overview", label: "總覽" },
   { key: "quote", label: "行情" },
   { key: "strategy", label: "策略" },
   { key: "news", label: "新聞" },
@@ -72,7 +74,7 @@ export function TabBar({ value, onChange }: Props) {
               onClick={() => onChange(tab.key)}
               aria-current={value === tab.key ? "page" : undefined}
               className={cn(
-                "t-fast flex-1 py-2.5 text-label",
+                "t-fast min-w-0 flex-1 whitespace-nowrap px-0.5 py-2.5 text-label",
                 value === tab.key ? "font-semibold text-accent" : "text-fg-3",
               )}
             >
