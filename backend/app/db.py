@@ -82,6 +82,21 @@ CREATE TABLE IF NOT EXISTS events (
     fetched_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_events_query ON events(query, published_at DESC);
+CREATE TABLE IF NOT EXISTS world_news (
+    id           TEXT PRIMARY KEY,
+    title        TEXT NOT NULL,
+    title_zh     TEXT,
+    link         TEXT NOT NULL,
+    summary      TEXT,
+    source       TEXT,
+    category     TEXT,
+    weight       REAL DEFAULT 1.0,
+    style        TEXT,
+    lang         TEXT DEFAULT 'en',
+    published_at INTEGER,
+    fetched_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_world_category ON world_news(category, published_at DESC);
 CREATE TABLE IF NOT EXISTS macro_series (
     series_id  TEXT NOT NULL,
     period     TEXT NOT NULL,
@@ -807,3 +822,88 @@ def list_fundamentals(market: str | None = None) -> list[dict]:
         rows = conn.execute("SELECT * FROM fundamentals ORDER BY market, symbol").fetchall()
     return [dict(r) for r in rows]
 
+
+
+# --- world_news：國外／美國新聞（signal-brief 的 120 個 feed）---
+
+
+def upsert_world_news(rows: Iterable[dict]) -> int:
+    now = int(time.time() * 1000)
+    payload = [
+        (
+            r["id"], r["title"], r.get("title_zh"), r["link"], r.get("summary"),
+            r.get("source"), r.get("category"), r.get("weight", 1.0), r.get("style"),
+            r.get("lang", "en"), r.get("published_at"), now,
+        )
+        for r in rows
+    ]
+    if not payload:
+        return 0
+    conn = get_conn()
+    with _lock:
+        conn.executemany(
+            """
+            INSERT INTO world_news (id, title, title_zh, link, summary, source, category,
+                                    weight, style, lang, published_at, fetched_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                title=excluded.title, title_zh=COALESCE(excluded.title_zh, world_news.title_zh),
+                link=excluded.link, summary=excluded.summary, source=excluded.source,
+                category=excluded.category, weight=excluded.weight, style=excluded.style,
+                published_at=excluded.published_at, fetched_at=excluded.fetched_at
+            """,
+            payload,
+        )
+        conn.commit()
+    return len(payload)
+
+
+def list_world_news(
+    category: str | None = None, limit: int = 60, offset: int = 0
+) -> list[dict]:
+    conn = get_conn()
+    if category:
+        rows = conn.execute(
+            "SELECT * FROM world_news WHERE category = ? "
+            "ORDER BY weight DESC, COALESCE(published_at,0) DESC LIMIT ? OFFSET ?",
+            (category, limit, offset),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM world_news "
+            "ORDER BY weight DESC, COALESCE(published_at,0) DESC LIMIT ? OFFSET ?",
+            (limit * 4, offset),
+        ).fetchall()
+
+    items = [dict(r) for r in rows]
+    if category:
+        return items
+
+    # 「全部」不能只按權重排：Sina Sports 的 weight 是 4.0（全清單最高），
+    # 純權重排序會讓運動新聞佔滿前面幾列。改成類別輪流取，讓 13 類都露出。
+    by_cat: dict[str, list[dict]] = {}
+    for item in items:
+        by_cat.setdefault(item["category"], []).append(item)
+
+    order = sorted(by_cat, key=lambda c: -max(i["weight"] for i in by_cat[c]))
+    picked: list[dict] = []
+    while len(picked) < limit and any(by_cat[c] for c in order):
+        for c in order:
+            if by_cat[c] and len(picked) < limit:
+                picked.append(by_cat[c].pop(0))
+    return picked
+
+
+def world_news_categories() -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT category, COUNT(*) AS count, MAX(fetched_at) AS updated_at "
+        "FROM world_news GROUP BY category ORDER BY count DESC"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def world_news_updated_at() -> int | None:
+    conn = get_conn()
+    row = conn.execute("SELECT MAX(fetched_at) AS t FROM world_news").fetchone()
+    return int(row["t"]) if row and row["t"] else None

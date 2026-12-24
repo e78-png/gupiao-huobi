@@ -20,6 +20,7 @@ import { IndicatorDetailTable } from "./components/panels/IndicatorDetailTable";
 import { MacroPanel } from "./components/panels/MacroPanel";
 import { GlobalFlowCard, TwFlowCard } from "./components/panels/FlowPanel";
 import { SettingsPanel } from "./components/panels/SettingsPanel";
+import { StickyNotesPanel } from "./components/panels/StickyNotesPanel";
 import { WorldSummaryPanel } from "./components/panels/WorldSummaryPanel";
 import { ShortcutHelp } from "./components/layout/ShortcutHelp";
 import {
@@ -1500,6 +1501,12 @@ export function App() {
                 setEventCategory(value);
               }}
             />
+          </div>
+        ) : null}
+
+        {tab === "world" ? (
+          <div className="flex flex-col gap-4">
+            <StickyNotesPanel refreshKey={refreshKey} />
           </div>
         ) : null}
 

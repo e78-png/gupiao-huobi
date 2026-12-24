@@ -38,6 +38,7 @@ from .config import (
 from .net import make_client
 from .providers import binance, crypto, crypto_news, gdelt
 from .providers import fundamentals as fundamentals_provider
+from .providers import translate, worldnews
 from .providers import gold as gold_provider
 from .providers import macro as macro_provider
 from .providers import global_flow as global_flow_provider
@@ -91,6 +92,7 @@ class MarketScheduler:
         self._news_lock = asyncio.Lock()
         self._sentiment_lock = asyncio.Lock()
         self._events_lock = asyncio.Lock()
+        self._world_lock = asyncio.Lock()
         self._events_cursor = 0
         self._gold_lock = asyncio.Lock()
         self._macro_lock = asyncio.Lock()
@@ -375,6 +377,38 @@ class MarketScheduler:
                 db.log_fetch(f"events:{key}", True, f"{len(rows)} articles")
                 await broadcaster.publish("events", {"query": key, "count": len(rows)})
 
+    async def refresh_world_news(self) -> None:
+        """國外／美國新聞：120 個 feed ＋ 英翻中。"""
+        if self._world_lock.locked():
+            return
+        async with self._world_lock:
+            try:
+                rows = await worldnews.fetch_world_news()
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("world_news", False, repr(exc))
+                return
+            if not rows:
+                db.log_fetch("world_news", False, "empty payload")
+                return
+
+            try:
+                titles = await translate.translate_many([r["title"] for r in rows])
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("world_news:translate", False, repr(exc))
+                titles = [None] * len(rows)
+            for row, zh in zip(rows, titles):
+                row["title_zh"] = zh
+
+            db.upsert_world_news(rows)
+            translated = sum(1 for t in titles if t)
+            db.log_fetch(
+                "world_news", True, f"{len(rows)} articles, {translated} translated"
+            )
+            await broadcaster.publish(
+                "world_news",
+                {"count": len(rows), "translated": translated},
+            )
+
     # ---------- 黃金（PAXG 即時代理＋COMEX 期貨） ----------
     async def refresh_gold(self) -> None:
         if self._gold_lock.locked():
@@ -625,6 +659,15 @@ class MarketScheduler:
             # 開機立刻補一次，否則要空等 10 分鐘才有事件資料
             next_run_time=datetime.now(),
         )
+        self.scheduler.add_job(
+            self.refresh_world_news,
+            "interval",
+            minutes=15,
+            id="world_news",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(),
+        )
         self.scheduler.start()
         self._ws_task = asyncio.create_task(self.crypto_ws())
         asyncio.create_task(self._bootstrap())
@@ -644,6 +687,8 @@ class MarketScheduler:
             await self.refresh_sentiment()
         with contextlib.suppress(Exception):
             await self.refresh_events()
+        with contextlib.suppress(Exception):
+            await self.refresh_world_news()
         with contextlib.suppress(Exception):
             await self.refresh_us()
         with contextlib.suppress(Exception):

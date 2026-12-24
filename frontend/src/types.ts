@@ -745,3 +745,36 @@ export interface TwFlowPayload {
   note: string;
   sources: { id: string; label: string; key_required: boolean }[];
 }
+
+/** 國外／美國新聞便條紙（signal-brief 的 120 個 feed） */
+export interface WorldNewsItem {
+  id: string;
+  title: string;
+  /** 譯文。cn 類別本來就是中文，後端會留空 */
+  title_zh?: string | null;
+  link: string;
+  summary?: string | null;
+  source?: string | null;
+  category: string;
+  weight: number;
+  style?: string | null;
+  lang: string;
+  published_at?: number | null;
+}
+
+export interface WorldNewsCategory {
+  category: string;
+  count: number;
+  updated_at?: number | null;
+}
+
+export interface WorldNewsPayload {
+  count: number;
+  category: string;
+  /** 實際使用的翻譯軌：gemini／gtx／argos／none */
+  engine: string;
+  updated_at?: number | null;
+  categories: WorldNewsCategory[];
+  available_categories: { category: string; feeds: number }[];
+  items: WorldNewsItem[];
+}

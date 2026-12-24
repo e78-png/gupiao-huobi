@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db, indicators
+from .providers import translate, worldnews
 from .config import (
     BINANCE_REST_INTERVAL_SECONDS,
     CORS_ORIGINS,
@@ -395,6 +396,26 @@ async def events(
         ],
         "items": items,
         "articles": rows,
+    }
+
+
+@app.get("/api/world-news")
+async def world_news(
+    category: str = Query("", description="空字串＝全部類別"),
+    limit: int = Query(60, ge=1, le=250),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    """國外／美國新聞便條紙：原文＋譯文，13 個類別。"""
+    key = category.strip()
+    rows = db.list_world_news(key or None, limit, offset)
+    return {
+        "count": len(rows),
+        "category": key or "all",
+        "engine": translate.engine(),
+        "updated_at": db.world_news_updated_at(),
+        "categories": db.world_news_categories(),
+        "available_categories": worldnews.categories(),
+        "items": rows,
     }
 
 

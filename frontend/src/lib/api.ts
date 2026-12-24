@@ -14,6 +14,7 @@ import type {
   SentimentPayload,
   SymbolsPayload,
   TwFlowPayload,
+  WorldNewsPayload,
   WorldSummaryPayload,
 } from "../types";
 import {
@@ -107,6 +108,15 @@ const liveApi = {
   events: (query = "economy", limit = 100) =>
     getJson<EventsPayload>(
       "/api/events?query=" + encodeURIComponent(query) + "&limit=" + limit,
+    ),
+
+  /* 國外／美國新聞便條紙 */
+  worldNews: (category = "", limit = 60) =>
+    getJson<WorldNewsPayload>(
+      "/api/world-news?category=" +
+        encodeURIComponent(category) +
+        "&limit=" +
+        limit,
     ),
 
   /* 2026-12-13 擴充：黃金、總體、分析、參數測試、世界局勢摘要、設定 */
