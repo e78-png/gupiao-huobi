@@ -110,6 +110,13 @@
 
   html {
     -webkit-text-size-adjust: 100%;
+    color-scheme: dark;
+    /* 桌機的垂直捲動條會吃掉右側 12px，造成左右邊距不對稱；兩側都保留同樣的 gutter */
+    scrollbar-gutter: stable both-edges;
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
   }
 
   body {
