@@ -848,56 +848,126 @@ def get_gold() -> dict:
     }
 
 
+_MACRO_FETCH_LIMIT = {"d": 400, "w": 130, "m": 74}
+_MACRO_HISTORY_LIMIT = {"d": 130, "w": 104, "m": 60}
+_MACRO_AGO_DAYS = {"d": (30, 365), "w": (28, 364)}
+
+
+def _months_back(period: str, months: int) -> str:
+    """YYYY-MM 往前推 N 個月。"""
+    try:
+        total = int(period[:4]) * 12 + int(period[5:7]) - 1 - months
+    except (TypeError, ValueError):
+        return ""
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def _shift_date(period: str, days: int) -> str:
+    try:
+        return (datetime.strptime(period, "%Y-%m-%d").date() - timedelta(days=days)).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def _value_at_or_before(rows: list[dict], target: str) -> float | None:
+    """rows 新到舊；取 period <= target 的第一筆，也就是當時能拿到的最新值。"""
+    if not target:
+        return None
+    for row in rows:
+        if row.get("value") is not None and str(row.get("period")) <= target:
+            return row["value"]
+    return None
+
+
 def get_macro() -> dict:
-    """總體經濟指標（失業率、非農就業人數）與實際落後天數。"""
+    """美國總體經濟：殖利率曲線、利差與政策利率、就業、非農分項、能源價格。"""
     from .providers import macro as macro_provider
 
     series = []
     for series_id, meta in macro_provider.SERIES.items():
-        rows = db.list_macro(series_id, 24)
+        freq = meta["freq"]
+        rows = db.list_macro(series_id, _MACRO_FETCH_LIMIT[freq])
         if not rows:
             continue
         latest = rows[0]
         previous = rows[1] if len(rows) > 1 else None
         latest_value = latest.get("value")
         previous_value = previous.get("value") if previous else None
+        latest_period = latest.get("period") or ""
+
         change = None
+        change_pct = None
         if latest_value is not None and previous_value is not None:
             change = round(float(latest_value) - float(previous_value), 4)
+            if previous_value:
+                change_pct = round(change / abs(float(previous_value)) * 100, 2)
+
+        # 近三期（月頻＝3 個月）平均變化
+        diffs: list[float] = []
+        for i in range(min(3, len(rows) - 1)):
+            a, b = rows[i], rows[i + 1]
+            if a.get("value") is None or b.get("value") is None:
+                break
+            diffs.append(float(a["value"]) - float(b["value"]))
+        change_avg_3 = round(sum(diffs) / len(diffs), 4) if len(diffs) == 3 else None
+
+        if freq == "m":
+            target_1m = _months_back(latest_period, 1)
+            target_1y = _months_back(latest_period, 12)
+        else:
+            d1, d2 = _MACRO_AGO_DAYS[freq]
+            target_1m = _shift_date(latest_period, d1)
+            target_1y = _shift_date(latest_period, d2)
+        value_1m_ago = _value_at_or_before(rows, target_1m)
+        value_1y_ago = _value_at_or_before(rows, target_1y)
+        change_yoy = None
+        if latest_value is not None and value_1y_ago is not None:
+            change_yoy = round(float(latest_value) - float(value_1y_ago), 4)
+
+        shown = rows[: _MACRO_HISTORY_LIMIT[freq]]
         series.append(
             {
                 "id": series_id,
                 "name": meta["name"],
                 "unit": meta["unit"],
+                "digits": macro_provider.digits_for(series_id),
                 "frequency": meta["frequency"],
+                "group": meta["group"],
                 "latest": latest_value,
                 "latest_period": latest.get("period"),
                 "previous": previous_value,
                 "change": change,
+                "change_pct": change_pct,
+                "change_avg_3": change_avg_3,
+                "value_1m_ago": value_1m_ago,
+                "value_1y_ago": value_1y_ago,
+                "change_yoy": change_yoy,
                 "as_of": latest.get("period"),
                 "source": latest.get("source"),
                 "delay_days": macro_provider.delay_days(latest.get("period")),
                 "note": meta["note"],
                 "history": [
-                    {"period": row["period"], "value": row["value"]} for row in rows
+                    {"period": row["period"], "value": row["value"]}
+                    for row in reversed(shown)
                 ],
             }
         )
     return {
         "series": series,
+        "groups": list(macro_provider.GROUPS),
         "updated_at": int(time.time() * 1000),
-        "note": "資料為每月發布；delay_days 是資料期結束到今天的實際落差天數。",
+        "note": "資料來自 FRED 公開 CSV（免金鑰）。日頻落後 1–3 天、週頻約 1 週、月頻約 1 個月；delay_days 是資料期到今天的實際落差。",
         "sources": [
             {
-                "id": "bls",
-                "label": "U.S. Bureau of Labor Statistics Public Data API v1（免金鑰）",
-                "url": "https://api.bls.gov/publicAPI/v1/timeseries/data/",
+                "id": "fred",
+                "label": "FRED（Federal Reserve Economic Data）公開 CSV（免金鑰）",
+                "url": "https://fred.stlouisfed.org/graph/fredgraph.csv",
                 "key_required": False,
             },
             {
-                "id": "fred",
-                "label": "FRED 公開 CSV（備援，免金鑰）",
-                "url": "https://fred.stlouisfed.org/graph/fredgraph.csv",
+                "id": "bls",
+                "label": "U.S. Bureau of Labor Statistics Public Data API v1（失業率／非農備援，免金鑰）",
+                "url": "https://api.bls.gov/publicAPI/v1/timeseries/data/",
                 "key_required": False,
             },
         ],

@@ -1490,7 +1490,6 @@ export function App() {
         {tab === "events" ? (
           <div className="flex flex-col gap-4">
             <WorldSummaryPanel refreshKey={refreshKey} />
-            <MacroPanel refreshKey={refreshKey} />
             <EventMapPanel
               payload={events}
               error={eventsError}
@@ -1501,6 +1500,12 @@ export function App() {
                 setEventCategory(value);
               }}
             />
+          </div>
+        ) : null}
+
+        {tab === "macro" ? (
+          <div className="flex flex-col gap-4">
+            <MacroPanel refreshKey={refreshKey} />
           </div>
         ) : null}
 

@@ -627,11 +627,22 @@ export interface MacroSeries {
   id: string;
   name: string;
   unit: string;
+  /** 顯示小數位數（由後端目錄決定：比率 1 位、千人 0 位…） */
+  digits: number;
   frequency: string;
+  /** 所屬分組：yield_curve／rates／employment／payrolls／energy */
+  group: string;
   latest: number | null;
   latest_period: string | null;
   previous: number | null;
   change: number | null;
+  change_pct: number | null;
+  /** 近三期平均變化（月頻＝3 個月平均月增） */
+  change_avg_3: number | null;
+  /** 約一個月前／一年前的值（日頻按日期回推、月頻按月份回推） */
+  value_1m_ago: number | null;
+  value_1y_ago: number | null;
+  change_yoy: number | null;
   as_of: string | null;
   source: string;
   /** 實際落後幾天（資料期與發布期的落差） */
@@ -640,8 +651,15 @@ export interface MacroSeries {
   history: { period: string; value: number }[];
 }
 
+export interface MacroGroup {
+  key: string;
+  label: string;
+  note: string;
+}
+
 export interface MacroPayload {
   series: MacroSeries[];
+  groups: MacroGroup[];
   updated_at: number;
   note: string;
   sources: { id: string; label: string; url: string; key_required: boolean }[];

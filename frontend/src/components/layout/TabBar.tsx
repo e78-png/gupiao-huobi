@@ -12,6 +12,7 @@ export type AppTab =
   | "strategy"
   | "news"
   | "events"
+  | "macro"
   | "world"
   | "flow"
   | "tutorial";
@@ -21,6 +22,7 @@ export const TABS: { key: AppTab; label: string }[] = [
   { key: "strategy", label: "策略" },
   { key: "news", label: "新聞" },
   { key: "events", label: "事件" },
+  { key: "macro", label: "總經" },
   { key: "world", label: "世界" },
   { key: "flow", label: "資金流" },
   { key: "tutorial", label: "教學" },
