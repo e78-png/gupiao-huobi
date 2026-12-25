@@ -23,7 +23,12 @@ export const STATIC_DISCLAIMER = "輔助判讀・非投資建議；本專案不�
 
 const STORAGE_KEY = "gup-agent-config-v1";
 const MAX_MESSAGE_CHARS = 2000;
-const MAX_HISTORY_MESSAGES = 8;
+const MAX_HISTORY_MESSAGES = 6;
+const CHAT_MAX_TOKENS = 900;
+const STATIC_CHAT_CACHE_TTL = 15 * 60 * 1000;
+const STATIC_CHAT_CACHE_MAX = 32;
+const FALLBACK_SOURCE: AgentSource = { label: "股鰾專案內建知識", kind: "knowledge", tab: "總覽" };
+const STATIC_CHAT_CACHE = new Map<string, { at: number; response: AgentChatResponse }>();
 
 export const STATIC_AGENT_PRESETS: AgentPreset[] = [
   {
@@ -177,6 +182,14 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     keywords: ["新聞", "news", "事件", "event", "gdelt", "地緣", "政治", "情緒", "sentiment", "stocktwits", "rss", "頭條"],
   },
   {
+    id: "faq_tools",
+    title: "CLI、MCP 與 API 的使用方式",
+    tab: "總覽",
+    text:
+      "除了網頁介面，本機／容器版還提供：CLI（scripts/cli.bat 或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測；MCP server（backend/app/mcp_server.py）提供 13 個唯讀工具；HTTP API 含 /api/health、/api/overview、/api/quote?symbol=2330、/api/strategies、/api/signals、/api/backtest 等，AI 諮詢在 /api/agent/chat。所有工具都是唯讀，不會修改資料庫或下單。靜態 GitHub Pages 版沒有這些後端端點與工具查詢。",
+    keywords: ["cli", "mcp", "api", "指令", "工具", "自動化", "串接", "端點", "endpoint", "agent", "諮詢"],
+  },
+  {
     id: "faq_strategy_list",
     title: "專案內建策略有哪些",
     tab: "策略",
@@ -218,6 +231,38 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
       "靜態版與自動模式的免費雲端順序：Kilo Auto Free（免金鑰、支援工具呼叫）→ LLM7.io（免金鑰，額度依 IP 限流）→ OVHcloud AI Endpoints（匿名，約 2 RPM/IP/模型）。免費端點可能限流、排隊或臨時調整模型，失敗時會自動換下一個，最後退回內建知識。常駐版自填金鑰只存本機 SQLite；靜態版金鑰只存瀏覽器 localStorage，不隨設定匯出、不會顯示在畫面上。",
     keywords: ["免費", "金鑰", "api key", "llm7", "kilo", "ovh", "ovhcloud", "限流", "cors", "模型", "供應商", "安全"],
   },
+  {
+    id: "faq_data_sources",
+    title: "各市場資料來源與更新頻率",
+    tab: "總覽",
+    text:
+      "・台股：本機版上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時。\n・加密貨幣：Binance WebSocket 逐筆即時；黃金 PAXGUSDT 為 24 小時加密市場報價。\n・新聞與事件：台股與美股 RSS、GDELT DOC 2.0 全球事件、Stocktwits 美股情緒。\n・靜態 GitHub Pages 版：由 GitHub Actions 每 15 分鐘產出快照 JSON，行情、訊號、新聞與事件都是快照，不是逐筆即時。",
+    keywords: ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "gcf", "gdelt", "stocktwits", "rss", "抓資料"],
+  },
+  {
+    id: "faq_analysis",
+    title: "技術面綜合分析怎麼看",
+    tab: "分析",
+    text:
+      "「技術面綜合分析」由實際 K 線計算五個面向，每個結論都附依據、失效條件與資料期間：\n・趨勢：MA5／MA20／MA60 排列與斜率，判斷偏多、偏空或區間。\n・動能：RSI(14)、MACD(12,26,9) 與近 20 根報酬。\n・波動：ATR(14) 與 20 日年化已實現波動。\n・支撐壓力：近 120 根 K 線的分形高低點。\n・量價關係：最新成交量相對 20 日均量與近 5 根價格變化。\n結論是規則化輔助判讀，不是預測；各面向可能互相矛盾，需一起看失效條件。靜態版沒有後端分析工具，需到「分析」分頁查看或改用本機版。",
+    keywords: ["技術分析", "技術面", "綜合分析", "支撐", "壓力", "atr", "macd", "rsi", "均線", "量價", "分析", "趨勢", "動能", "波動"],
+  },
+  {
+    id: "faq_overview",
+    title: "市場總覽與風向球",
+    tab: "總覽",
+    text:
+      "「總覽」整合台股、美股、加密貨幣與黃金的市場狀態：每個市場顯示上漲／下跌／平盤家數、平均漲跌幅、市場風向球（基準指數或代表標的）與領漲／領跌清單。台股為盤中即時（約 3–5 秒延遲）；美股、黃金等可能延遲或為收盤資料。總覽是觀察市場廣度與資金方向的入口，不代表個股買賣建議。",
+    keywords: ["總覽", "市場總覽", "大盤", "風向球", "漲跌家數", "上漲家數", "下跌家數", "領漲", "領跌", "盤勢", "市場廣度", "overview"],
+  },
+  {
+    id: "faq_symbols",
+    title: "支援哪些標的與代號",
+    tab: "總覽",
+    text:
+      "本專案支援：\n・台股：backend/config/symbols.json 的台股自選清單（預設 49 檔上市個股，如 2330 台積電、2317 鴻海、2454 聯發科）。\n・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識。靜態版快照僅包含當次建置清單內的標的。",
+    keywords: ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "gcf"],
+  },
 ];
 
 const SYMBOL_ALIASES: Record<string, string[]> = {
@@ -242,9 +287,112 @@ const SYMBOL_ALIASES: Record<string, string[]> = {
 };
 
 const QUOTE_HINT = /(價格|股價|報價|現價|多少|漲跌|漲幅|跌幅|收盤|行情|走勢|price|quote)/i;
+const RULE_LIVE_HINT = /(價格|股價|報價|現價|漲跌|漲幅|跌幅|收盤|行情|走勢|price|quote)/i;
 const NEWS_HINT = /(新聞|頭條|news)/i;
 const EVENTS_HINT = /(事件|地緣|全球|gdelt)/i;
-const FUND_HINT = /(基本面|本益比|殖利率|淨值比|股息|valuation)/i;
+const FUND_HINT = /(基本面|本益比|殖利率|淨值比|股息|valuation|財報)/i;
+const RULE_HINT = /(規則|是什麼|什麼是|怎麼算|如何計算|原理|說明|教學|優缺點|風險|差別|定義|介紹|意思|適用|如何運作)/;
+const CONCEPT_HINT = /(規則|是什麼|什麼是|怎麼算|如何計算|原理|說明|教學|優缺點|風險|差別|定義|介紹|意思|適用|如何運作|怎麼看|怎麼解讀|有哪些|欄位|代表|意義|解讀|怎麼用)/;
+const NOW_HINT = /(現在|目前|當前|今天|最新|近期|這檔|這支|這隻|這一個|該股|手上|持股)/;
+const CTX_REF = /(這檔|這支|這隻|這一個|該股|它|這家公司|這家)/;
+const MARKET_SUBJECT = /(美股|台股|大盤|市場|加密|比特幣|黃金|油價|日股|陸股|港股|全球)/;
+const SIGNAL_HINT = /(訊號|signal|進場|出場|持倉|空手|該買|可以買|能買|值得買|買點|賣點|持有|看多|看空|方向|策略怎麼看)/i;
+const ANALYSIS_HINT = /(技術分析|技術面|綜合分析|支撐|壓力|量價|atr|macd|analy|trend|momentum)/i;
+const BACKTEST_HINT = /(回測|backtest|績效|年化|cagr|夏普|sharpe|sortino|勝率|最大回撤)/i;
+const OVERVIEW_HINT = /(總覽|大盤|市場如何|市場狀況|市場概況|漲跌家數|風向球|overview|盤勢|市場廣度)/i;
+
+const STRATEGY_ALIASES: Record<string, string[]> = {
+  sma_cross: ["均線交叉", "均線", "移動平均", "sma", "sma_cross", "黃金交叉", "死亡交叉", "ma20", "ma60"],
+  donchian_breakout: ["唐奇安", "通道突破", "突破策略", "donchian", "donchian_breakout", "創新高", "突破上緣", "突破"],
+  bollinger_reversion: ["布林", "布林通道", "bollinger", "bollinger_reversion", "回歸中軌", "均值回歸"],
+  rsi_reversion: ["rsi", "rsi_reversion", "超賣", "超買", "相對強弱"],
+  momentum_12_1: ["動能", "momentum", "momentum_12_1", "12-1", "動能策略"],
+  volatility_target: ["波動率目標", "volatility_target", "volatility target", "目標波動", "波動率控制", "波動率"],
+  dca: ["定期定額", "dca", "平均成本", "分批投入"],
+  grid_trading: ["網格", "網格交易", "grid_trading", "grid"],
+  rebalance_allocation: ["再平衡", "資產配置", "rebalance_allocation", "rebalance", "配置策略"],
+  value_dividend: ["value_dividend", "價值股", "價值策略", "高股息", "價值與股息", "價值"],
+};
+
+type StaticStrategy = { id: string; name: string; raw: Record<string, unknown> };
+
+function listStrategies(meta: StaticMeta | null): StaticStrategy[] {
+  const items = Array.isArray(meta?.strategies) ? meta.strategies : [];
+  const out: StaticStrategy[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Record<string, unknown>;
+    const id = String(raw.id || "").trim();
+    if (!id) continue;
+    out.push({ id, name: String(raw.name || id).trim(), raw });
+  }
+  return out;
+}
+
+function aliasHit(alias: string, text: string): boolean {
+  const token = alias.trim().toLowerCase();
+  if (!token) return false;
+  if (/^[a-z0-9_-]+$/.test(token)) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![a-z0-9_])${escaped}(?![a-z0-9_])`).test(text);
+  }
+  return text.includes(token);
+}
+
+function detectStrategyIds(message: string, meta: StaticMeta | null): string[] {
+  const lowered = (message || "").toLowerCase();
+  const byId = new Map(listStrategies(meta).map((s) => [s.id, s]));
+  const found: string[] = [];
+  for (const id of Object.keys(STRATEGY_ALIASES)) {
+    const info = byId.get(id);
+    const aliases = new Set<string>([id, ...(info ? [info.name, info.name.split("（")[0]] : []), ...(STRATEGY_ALIASES[id] || [])]);
+    for (const alias of Array.from(aliases).sort((a, b) => b.length - a.length)) {
+      if (aliasHit(alias, lowered)) {
+        found.push(id);
+        break;
+      }
+    }
+  }
+  return found.slice(0, 2);
+}
+
+function isRuleQuestion(message: string, strategyIds: string[]): boolean {
+  if (!strategyIds.length) return false;
+  if (NOW_HINT.test(message)) return false;
+  if (!RULE_HINT.test(message)) return false;
+  const liveOverride =
+    RULE_LIVE_HINT.test(message) ||
+    FUND_HINT.test(message) ||
+    BACKTEST_HINT.test(message) ||
+    NEWS_HINT.test(message) ||
+    EVENTS_HINT.test(message) ||
+    OVERVIEW_HINT.test(message);
+  return !liveOverride;
+}
+
+function resolveTargetSymbols(
+  message: string,
+  explicitSymbols: string[],
+  ruleOnly: boolean,
+  context: { symbol?: string } | undefined,
+): string[] {
+  if (ruleOnly) return [];
+  if (explicitSymbols.length) return explicitSymbols.slice(0, 2);
+  const ctxSymbol = String(context?.symbol || "").trim().toUpperCase();
+  if (!ctxSymbol) return [];
+  if (MARKET_SUBJECT.test(message) && !CTX_REF.test(message)) return [];
+  const ctxRef = CTX_REF.test(message);
+  if (!ctxRef && !NOW_HINT.test(message) && CONCEPT_HINT.test(message)) return [];
+  const liveWords =
+    RULE_LIVE_HINT.test(message) ||
+    SIGNAL_HINT.test(message) ||
+    ANALYSIS_HINT.test(message) ||
+    BACKTEST_HINT.test(message) ||
+    /分析|技術/.test(message) ||
+    FUND_HINT.test(message);
+  if (CTX_REF.test(message) || liveWords) return [ctxSymbol];
+  return [];
+}
 
 function normalizeBase(url: string): string {
   let text = (url || "").trim();
@@ -570,7 +718,12 @@ function contentOf(message: Record<string, unknown>): string {
   return "";
 }
 
-async function chatCompletion(candidate: Candidate, messages: Record<string, unknown>[], timeoutMs: number) {
+async function chatCompletion(
+  candidate: Candidate,
+  messages: Record<string, unknown>[],
+  timeoutMs: number,
+  maxTokens: number = CHAT_MAX_TOKENS,
+) {
   const base = normalizeBase(candidate.base_url);
   if (!base) throw new Error("模型服務缺少 Base URL");
   if (!candidate.model) throw new Error("尚未指定模型");
@@ -588,6 +741,7 @@ async function chatCompletion(candidate: Candidate, messages: Record<string, unk
         model: candidate.model,
         messages,
         temperature: 0.2,
+        max_tokens: maxTokens,
         stream: false,
       }),
     },
@@ -630,14 +784,14 @@ type SnapshotContext = {
   newsLines: string[];
 };
 
-function detectSymbols(message: string, context: { symbol?: string } | undefined, meta: StaticMeta | null): string[] {
+function detectSymbols(message: string, meta: StaticMeta | null): string[] {
   const found: string[] = [];
   const add = (value: string) => {
     const clean = value.trim().toUpperCase();
     if (clean && !found.includes(clean)) found.push(clean);
   };
-  if (context?.symbol) add(context.symbol);
-  const lowered = message.toLowerCase();
+  const cleanedMessage = message.replace(/黃金交叉/g, " ");
+  const lowered = cleanedMessage.toLowerCase();
   for (const [symbol, aliases] of Object.entries(SYMBOL_ALIASES)) {
     if (aliases.some((alias) => lowered.includes(alias.toLowerCase()))) add(symbol);
   }
@@ -651,7 +805,7 @@ function detectSymbols(message: string, context: { symbol?: string } | undefined
       const code = String(rec.code || rec.symbol || "").trim();
       const name = String(rec.name || "").trim();
       if (!code) continue;
-      if (name.length >= 2 && message.includes(name)) add(code);
+      if (name.length >= 2 && cleanedMessage.includes(name)) add(code);
     }
   }
   return found.slice(0, 2);
@@ -672,28 +826,36 @@ async function loadSnapshotContext(
   } catch {
     meta = null;
   }
-  if (meta) {
-    if (meta.generated_at) textLines.push(`靜態快照產生時間：${formatTime(meta.generated_at)}（每 15 分鐘更新，非逐筆即時）`);
-    const strategies = Array.isArray(meta.strategies) ? meta.strategies : [];
-    for (const item of strategies.slice(0, 12)) {
-      if (!item || typeof item !== "object") continue;
-      const s = item as Record<string, unknown>;
-      const name = String(s.name || s.id || "").trim();
-      if (!name) continue;
-      strategyLines.push(
-        [
-          `${name}（id=${String(s.id || "")}）`,
-          s.plain ? `白話：${String(s.plain).slice(0, 180)}` : "",
-          s.entry_rule ? `進場：${String(s.entry_rule).slice(0, 140)}` : "",
-          s.exit_rule ? `出場：${String(s.exit_rule).slice(0, 140)}` : "",
-          s.risks ? `風險：${String(s.risks).slice(0, 180)}` : "",
-        ]
-          .filter(Boolean)
-          .join("；"),
-      );
+  const strategyIds = detectStrategyIds(message, meta);
+  const ruleOnly = isRuleQuestion(message, strategyIds);
+  const explicitSymbols = detectSymbols(message, meta);
+  const symbols = resolveTargetSymbols(message, explicitSymbols, ruleOnly, context);
+  const strategyById = new Map(listStrategies(meta).map((item) => [item.id, item]));
+  for (const id of strategyIds) {
+    const info = strategyById.get(id);
+    if (!info) continue;
+    const s = info.raw;
+    strategyLines.push(
+      [
+        `${info.name}（id=${info.id}）`,
+        s.plain ? `白話：${String(s.plain).slice(0, 180)}` : "",
+        s.entry_rule ? `進場：${String(s.entry_rule).slice(0, 140)}` : "",
+        s.exit_rule ? `出場：${String(s.exit_rule).slice(0, 140)}` : "",
+        s.risks ? `風險：${String(s.risks).slice(0, 180)}` : "",
+      ]
+        .filter(Boolean)
+        .join("；"),
+    );
+    const label = info.name || info.id;
+    if (!sources.some((source) => source.label === label)) {
+      sources.push({ label, kind: "strategy", tab: "策略" });
     }
   }
-  const symbols = detectSymbols(message, context, meta);
+  const hasLiveData = symbols.length > 0 || NEWS_HINT.test(message) || EVENTS_HINT.test(message);
+  if (meta?.generated_at && hasLiveData) {
+    textLines.push(`靜態快照產生時間：${formatTime(meta.generated_at)}（每 15 分鐘更新，非逐筆即時）`);
+  }
+  const wantsSignals = SIGNAL_HINT.test(message) || (strategyIds.length > 0 && symbols.length > 0);
   for (const symbol of symbols) {
     try {
       const file = await loadSymbolFile(symbol);
@@ -713,22 +875,38 @@ async function loadSnapshotContext(
         textLines.push(
           `報價 ${q.symbol}${q.name ? ` ${q.name}` : ""}：價格 ${q.price ?? "—"}（漲跌 ${q.change ?? "—"}，${q.changePct ?? "—"}%）；資料時間 ${q.asOf}；來源 ${q.source}${q.delayed ? "（延遲）" : ""}`,
         );
-        sources.push({ label: `靜態快照報價 ${q.symbol}${q.name ? ` ${q.name}` : ""}`.trim(), kind: "data", tab: "報價" });
+        const label = `靜態快照報價 ${q.symbol}${q.name ? ` ${q.name}` : ""}`.trim();
+        if (!sources.some((source) => source.label === label)) {
+          sources.push({ label, kind: "data", tab: "報價" });
+        }
       }
-      const signals = file.signals && typeof file.signals === "object" ? (file.signals as Record<string, unknown>) : null;
-      const list = signals && Array.isArray(signals.signals) ? signals.signals : [];
-      if (list.length) {
+      if (wantsSignals) {
+        const signals = file.signals && typeof file.signals === "object" ? (file.signals as Record<string, unknown>) : null;
+        const rawList = signals && Array.isArray(signals.signals) ? signals.signals : [];
+        const wanted = new Set(strategyIds);
+        const list = wanted.size
+          ? rawList.filter((entry) => {
+              if (!entry || typeof entry !== "object") return false;
+              const rec = entry as Record<string, unknown>;
+              const sid = String(rec.strategy_id || rec.strategy || rec.id || "");
+              return Array.from(wanted).some((id) => sid === id || sid.includes(id));
+            })
+          : rawList;
         const bits: string[] = [];
         for (const entry of list.slice(0, 3)) {
           if (!entry || typeof entry !== "object") continue;
           const s = entry as Record<string, unknown>;
+          const reason = String(s.reason || "").replace(/\s+/g, " ").trim().slice(0, 120);
           bits.push(
-            `${String(s.name || s.strategy || s.strategy_id || "策略")}：方向 ${String(s.direction || s.status || "—")}｜${String(s.reason || "").slice(0, 120)}`,
+            `${String(s.name || s.strategy || s.strategy_id || "策略")}：方向 ${String(s.direction || s.status || "—")}${reason ? `｜${reason}` : ""}`,
           );
         }
         if (bits.length) {
-          textLines.push(`快照訊號 ${symbol}：${bits.join("；")}`);
-          sources.push({ label: `靜態快照訊號 ${symbol}`, kind: "data", tab: "策略" });
+          textLines.push(`快照訊號 ${symbol}${strategyIds.length ? `（${strategyIds.join("、")}）` : ""}：${bits.join("；")}`);
+          const label = `靜態快照訊號 ${symbol}${strategyIds.length ? `／${strategyIds[0]}` : ""}`;
+          if (!sources.some((source) => source.label === label)) {
+            sources.push({ label, kind: "data", tab: "策略" });
+          }
         }
       }
     } catch {
@@ -798,21 +976,27 @@ function scoreFaq(message: string): { faq: (typeof STATIC_FAQS)[number]; score: 
     .sort((a, b) => b.score - a.score);
 }
 
-function faqKnowledgeText(): string {
-  return STATIC_FAQS.map((faq) => `### ${faq.title}\n${faq.text}`).join("\n\n");
+function selectFaqs(message: string) {
+  return scoreFaq(message)
+    .slice(0, 3)
+    .map((item) => item.faq);
 }
 
-function findStrategyByMessage(message: string, meta: StaticMeta | null): string {
-  const strategies = Array.isArray(meta?.strategies) ? meta.strategies : [];
-  const lowered = message.toLowerCase();
-  for (const item of strategies) {
-    if (!item || typeof item !== "object") continue;
-    const s = item as Record<string, unknown>;
-    const id = String(s.id || "").toLowerCase();
-    const name = String(s.name || "");
-    if ((id && lowered.includes(id)) || (name && message.includes(name))) {
-      return [
-        `**${String(s.name || id)}（${id}）**`,
+function faqKnowledgeText(faqs: typeof STATIC_FAQS): string {
+  return faqs.map((faq) => `### ${faq.title}\n${faq.text}`).join("\n\n");
+}
+
+function findStrategyByMessage(message: string, meta: StaticMeta | null): { text: string; label: string } | null {
+  const strategyIds = detectStrategyIds(message, meta);
+  const byId = new Map(listStrategies(meta).map((item) => [item.id, item]));
+  for (const id of strategyIds) {
+    const info = byId.get(id);
+    if (!info) continue;
+    const s = info.raw;
+    return {
+      label: info.name || info.id,
+      text: [
+        `**${info.name}（${info.id}）**`,
         s.plain ? `・白話說明：${String(s.plain)}` : "",
         s.principle ? `・核心原理：${String(s.principle)}` : "",
         s.entry_rule ? `・進場規則：${String(s.entry_rule)}` : "",
@@ -820,10 +1004,10 @@ function findStrategyByMessage(message: string, meta: StaticMeta | null): string
         s.risks ? `・風險提醒：${String(s.risks)}` : "",
       ]
         .filter(Boolean)
-        .join("\n");
-    }
+        .join("\n"),
+    };
   }
-  return "";
+  return null;
 }
 
 function buildSystemPrompt(
@@ -834,12 +1018,13 @@ function buildSystemPrompt(
   const parts = [
     "你是「股鰾」專案內建的諮詢代理（GitHub Pages 靜態版），只根據本專案提供的知識與快照資料回答問題。",
     "規則：",
-    "1. 使用繁體中文，先給結論再看細節，回答精簡（通常 150–450 字），不要編造專案沒有的資料或數字。",
+    "1. 使用繁體中文，先給結論再看細節，回答精簡（通常 150–400 字），不要編造專案沒有的資料或數字。",
     "2. 下方【專案知識】與【預載快照資料】才是事實來源；資料不足或查不到時直接說明，不要猜測即時數字。",
     "3. 目前是靜態版：沒有後端查詢工具，行情、訊號與新聞來自每 15 分鐘更新的頁面快照，不是逐筆即時；美股為每日收盤。提到數字時要說明資料時間。",
     `4. 每次回答最後固定附一句：「${STATIC_DISCLAIMER}」`,
     "5. 不要提供下單指令或保證獲利；不要把這個助理說成投顧。",
     "6. 若使用者要求即時資料或後端才有的事件、基本面、回測工具查詢，請說明靜態版限制並建議改用本機後端版或查看對應分頁。",
+    "7. 不要用條列方式另外整理參考來源；系統會自動在回答下方附上來源標籤。",
   ];
   if (context && (context.symbol || context.tab)) {
     const bits: string[] = [];
@@ -854,7 +1039,9 @@ function buildSystemPrompt(
   if (snapshot.strategyLines.length) {
     parts.push("【策略摘要】\n" + snapshot.strategyLines.join("\n"));
   }
-  parts.push("【專案知識】\n" + knowledge);
+  if (knowledge) {
+    parts.push("【專案知識】\n" + knowledge);
+  }
   return parts.join("\n\n");
 }
 
@@ -864,7 +1051,9 @@ function normalizeHistory(history: AgentChatPayload["history"]): { role: string;
   for (const item of history.slice(-MAX_HISTORY_MESSAGES)) {
     if (!item || (item.role !== "user" && item.role !== "assistant")) continue;
     if (typeof item.content !== "string" || !item.content.trim()) continue;
-    out.push({ role: item.role, content: item.content.trim().slice(0, 3000) });
+    const cleaned = item.content.replace(STATIC_DISCLAIMER, "").trim();
+    if (!cleaned) continue;
+    out.push({ role: item.role, content: cleaned.slice(0, item.role === "user" ? 700 : 1200) });
   }
   return out;
 }
@@ -891,7 +1080,12 @@ function buildBuiltinAnswer(
     sections.push("靜態版快照不含完整基本面（本益比、殖利率、淨值比）；這些資料需要本機／容器後端的排程查詢，請改用本機版查看「策略」分頁。");
   }
   const strategy = findStrategyByMessage(message, meta);
-  if (strategy) sections.push(strategy);
+  if (strategy) {
+    sections.push(strategy.text);
+    if (!sources.some((source) => source.label === strategy.label)) {
+      sources.push({ label: strategy.label, kind: "strategy", tab: "策略" });
+    }
+  }
   if (NEWS_HINT.test(message) && snapshot.newsLines.length) {
     sections.push("**快照新聞**\n" + snapshot.newsLines.map((line) => `・${line}`).join("\n"));
   }
@@ -910,6 +1104,7 @@ function buildBuiltinAnswer(
         "請試著輸入完整問題，例如「台積電現在價格多少？」「均線交叉策略怎麼看？」「為什麼美股不是即時資料？」",
     );
   }
+  if (!sources.length) sources.push({ ...FALLBACK_SOURCE });
   return {
     answer: sections.join("\n\n") + `\n\n${STATIC_DISCLAIMER}`,
     engine: "builtin",
@@ -966,6 +1161,7 @@ export const staticAgentApi = {
             { role: "user", content: "請回覆連線成功。" },
           ],
           eff.autoScope ? 25000 : 40000,
+          160,
         );
         const text = contentOf(message).trim() || "（模型回覆空白）";
         return {
@@ -1024,8 +1220,16 @@ export const staticAgentApi = {
     const stored = readStored();
     const eff = effectiveFromPayload(undefined, stored);
     const snapshot = await loadSnapshotContext(message, context);
-    const knowledge = faqKnowledgeText();
-    const sources = [...snapshot.sources];
+    const matchedFaqs = selectFaqs(message);
+    const knowledge = faqKnowledgeText(matchedFaqs);
+    const sources: AgentSource[] = snapshot.sources.map((source) => ({ ...source }));
+    for (const faq of matchedFaqs) {
+      if (!sources.some((source) => source.label === faq.title)) {
+        sources.push({ label: faq.title, kind: "knowledge", tab: faq.tab });
+      }
+    }
+    if (!sources.length) sources.push({ ...FALLBACK_SOURCE });
+    const knowledgeOnly = snapshot.textLines.length === 0 && snapshot.newsLines.length === 0 && snapshot.quotes.length === 0;
 
     const errors: string[] = [];
     if (!eff.autoScope && eff.needsKey && !eff.apiKey) {
@@ -1048,22 +1252,54 @@ export const staticAgentApi = {
       for (const rawCandidate of candidates) {
         try {
           const candidate = await resolveCandidateModel(rawCandidate);
+          const cacheKey = knowledgeOnly
+            ? JSON.stringify([
+                "kb",
+                candidate.provider,
+                candidate.model,
+                candidate.label,
+                message,
+                history,
+                matchedFaqs.map((faq) => faq.id),
+                snapshot.strategyLines,
+              ])
+            : "";
+          if (cacheKey) {
+            const cached = STATIC_CHAT_CACHE.get(cacheKey);
+            if (cached && Date.now() - cached.at <= STATIC_CHAT_CACHE_TTL) {
+              return {
+                ...cached.response,
+                sources: cached.response.sources.map((source) => ({ ...source })),
+                computed_at: Date.now(),
+              };
+            }
+            if (cached) STATIC_CHAT_CACHE.delete(cacheKey);
+          }
           const reply = await chatCompletion(candidate, baseMessages, eff.autoScope ? 30000 : 45000);
           let answer = contentOf(reply).trim();
-          if (!answer) answer = "模型沒有回傳可讀的最終回答，請稍後再試或改用其他模型。";
+          if (!answer) throw new Error("模型服務回傳空白回答");
           if (!answer.includes(STATIC_DISCLAIMER)) answer += `\n\n${STATIC_DISCLAIMER}`;
-          return {
+          const response: AgentChatResponse = {
             answer,
             engine: "llm",
             provider: candidate.provider,
             model: candidate.model,
             label: candidate.label,
-            sources,
+            sources: sources.map((source) => ({ ...source })),
             tool_calls: [],
             notice: staticNotice(),
             disclaimer: STATIC_DISCLAIMER,
             computed_at: Date.now(),
           };
+          if (cacheKey) {
+            STATIC_CHAT_CACHE.set(cacheKey, { at: Date.now(), response });
+            while (STATIC_CHAT_CACHE.size > STATIC_CHAT_CACHE_MAX) {
+              const oldest = STATIC_CHAT_CACHE.keys().next().value;
+              if (oldest === undefined) break;
+              STATIC_CHAT_CACHE.delete(oldest);
+            }
+          }
+          return response;
         } catch (error) {
           errors.push(`${rawCandidate.label}：${normalizedError(error)}`);
         }

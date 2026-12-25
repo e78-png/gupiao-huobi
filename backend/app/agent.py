@@ -22,6 +22,7 @@ import os
 import re
 import time
 import urllib.parse
+from collections import OrderedDict
 from pathlib import Path
 from typing import TypedDict
 
@@ -36,11 +37,19 @@ from .query import QueryError
 
 SETTINGS_KEY = "agent"
 MAX_MESSAGE_CHARS = 2000
-MAX_HISTORY_MESSAGES = 12
-MAX_TOOL_STEPS = 5
+MAX_HISTORY_MESSAGES = 6
+MAX_TOOL_STEPS = 3
+CHAT_MAX_TOKENS = 900
+TOOL_RESULT_CHARS = 6000
+KB_MAX_ENTRIES = 3
+CHAT_CACHE_TTL = 1800.0
+CHAT_CACHE_MAX = 64
 PROBE_TIMEOUT = 0.8
 PROBE_TIMEOUT_REMOTE = 3.5
 DISCOVERY_TTL = 12.0
+
+# 只有「不依賴即時資料」的重複知識問答會進這個短期快取，避免重複消耗免費 API。
+_CHAT_CACHE: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
 
 # 只存本機，不隨前端設定匯出。preset 的 base_url/model 是「空白時採用的預設」。
 PRESETS: list[dict] = [
@@ -1230,6 +1239,58 @@ FAQ: list[dict] = [
         ),
         "keywords": ["免費", "金鑰", "api key", "llm7", "kilo", "ovh", "ovhcloud", "限流", "cors", "模型", "供應商", "安全", "nvidia", "modelscope"],
     },
+    {
+        "id": "faq_data_sources",
+        "title": "各市場資料來源與更新頻率",
+        "tab": "總覽",
+        "text": (
+            "・台股：上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n"
+            "・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時；清單每 10 分鐘更新。\n"
+            "・加密貨幣：Binance WebSocket 逐筆即時，REST 每 10 秒更新；黃金 PAXGUSDT 為 24 小時加密市場報價，GCF 為 COMEX 期貨資料。\n"
+            "・新聞：台股與美股 RSS（鉅亨、MoneyDJ、中央社財經、Yahoo 等）；全球事件：GDELT DOC 2.0（免 key，每 5 秒限 1 次）；美股情緒：Stocktwits API v2。\n"
+            "・大盤指數：台股加權即時、美股指數收盤，每 2 分鐘更新；各資料延遲、限流與可用狀態以 /api/health、/api/meta 與畫面標示為準。"
+        ),
+        "keywords": ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "gcf", "gdelt", "stocktwits", "rss", "抓資料"],
+    },
+    {
+        "id": "faq_analysis",
+        "title": "技術面綜合分析怎麼看",
+        "tab": "分析",
+        "text": (
+            "「技術面綜合分析」由實際 K 線計算五個面向，每個結論都附依據、失效條件與資料期間：\n"
+            "・趨勢：MA5／MA20／MA60 排列與斜率，判斷偏多、偏空或區間。\n"
+            "・動能：RSI(14)、MACD(12,26,9) 與近 20 根報酬。\n"
+            "・波動：ATR(14) 與 20 日年化已實現波動，對照近 60 日中位數。\n"
+            "・支撐壓力：近 120 根 K 線的分形高低點。\n"
+            "・量價關係：最新成交量相對 20 日均量與近 5 根價格變化。\n"
+            "結論是規則化輔助判讀，不是預測；各面向可能互相矛盾，需一起看失效條件。"
+        ),
+        "keywords": ["技術分析", "技術面", "綜合分析", "支撐", "壓力", "atr", "macd", "rsi", "均線", "量價", "分析", "趨勢", "動能", "波動"],
+    },
+    {
+        "id": "faq_overview",
+        "title": "市場總覽與風向球",
+        "tab": "總覽",
+        "text": (
+            "「總覽」整合台股、美股、加密貨幣與黃金的市場狀態：每個市場顯示上漲／下跌／平盤家數、平均漲跌幅、市場風向球（基準指數或代表標的）與領漲／領跌清單。\n"
+            "台股為盤中即時（約 3–5 秒延遲）；美股、黃金 GCF 等可能延遲或為收盤資料，會標示 delayed。\n"
+            "總覽是觀察市場廣度與資金方向的入口，不代表個股買賣建議；各市場詳細報價與訊號請到對應分頁查看。"
+        ),
+        "keywords": ["總覽", "市場總覽", "大盤", "風向球", "漲跌家數", "上漲家數", "下跌家數", "領漲", "領跌", "盤勢", "市場廣度", "overview"],
+    },
+    {
+        "id": "faq_symbols",
+        "title": "支援哪些標的與代號",
+        "tab": "總覽",
+        "text": (
+            "本專案支援：\n"
+            "・台股：backend/config/symbols.json 的台股自選清單（預設 49 檔上市個股，如 2330 台積電、2317 鴻海、2454 聯發科）。\n"
+            "・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n"
+            "・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT 或 GCF。\n"
+            "・輸入中文名稱（台積電、比特幣、黃金）也能辨識；自訂清單可改 symbols.json 後重啟後端。"
+        ),
+        "keywords": ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "gcf"],
+    },
 ]
 
 STRATEGY_ALIASES: dict[str, list[str]] = {
@@ -1985,30 +2046,178 @@ async def _execute_tool(name: str, args: dict) -> tuple[dict, dict | None]:
 # 預載上下文、提示詞與對話
 # ---------------------------------------------------------------------------
 
+FALLBACK_SOURCE = {"label": "股鰾專案內建知識", "kind": "knowledge", "tab": "總覽"}
+
+_RULE_HINTS = ("規則", "是什麼", "什麼是", "怎麼算", "如何計算", "原理", "說明", "教學", "優缺點", "風險", "差別", "定義", "介紹", "意思", "適用", "如何運作")
+_CONCEPT_HINTS = _RULE_HINTS + ("怎麼看", "怎麼解讀", "有哪些", "欄位", "代表", "意義", "解讀", "怎麼用")
+_NOW_HINTS = ("現在", "目前", "當前", "今天", "最新", "近期", "這檔", "這支", "這隻", "這一個", "該股", "手上", "持股")
+_CTX_REF = ("這檔", "這支", "這隻", "這一個", "該股", "它", "這家公司", "這家")
+_MARKET_SUBJECTS = ("美股", "台股", "大盤", "市場", "加密", "比特幣", "黃金", "油價", "日股", "陸股", "港股", "全球")
+_RULE_LIVE_OVERRIDE = ("價格", "股價", "報價", "現價", "漲跌", "漲幅", "跌幅", "收盤", "行情", "走勢", "price", "quote")
+_QUOTE_HINTS = _RULE_LIVE_OVERRIDE + ("多少",)
+_SIGNAL_HINTS = ("訊號", "signal", "進場", "出場", "持倉", "空手", "該買", "可以買", "能買", "值得買", "買點", "賣點", "持有", "看多", "看空", "方向", "策略怎麼看")
+_ANALYSIS_HINTS = ("技術分析", "技術面", "綜合分析", "支撐", "壓力", "量價", "atr", "macd", "analy", "trend", "momentum")
+_FUND_HINTS = ("基本面", "本益比", "殖利率", "淨值比", "股息", "股利", "valuation", "財報")
+_BACKTEST_HINTS = ("回測", "backtest", "績效", "年化", "cagr", "夏普", "sharpe", "sortino", "勝率", "最大回撤")
+_NEWS_HINTS = ("新聞", "頭條", "news")
+_EVENT_HINTS = ("事件", "地緣", "政治", "全球", "gdelt")
+_PORTFOLIO_HINTS = ("資產配置", "再平衡", "rebalance", "權重", "偏離", "目標比例")
+_OVERVIEW_HINTS = ("總覽", "大盤", "市場如何", "市場狀況", "市場概況", "漲跌家數", "風向球", "overview", "盤勢", "市場廣度")
+_COMPARE_HINTS = ("比較", "對比", "哪個好", "哪個較", "差別", "差異", "vs", "相比", "比一比")
+
+TOOL_BY_INTENT: dict[str, tuple[str, ...]] = {
+    "quote": ("get_quote",),
+    "signals": ("get_signals",),
+    "analysis": ("get_analysis",),
+    "fundamentals": ("get_fundamentals",),
+    "backtest": ("run_backtest",),
+    "tutorial": ("get_strategy_tutorial",),
+    "news": ("get_news",),
+    "events": ("get_world_summary",),
+    "portfolio": ("get_portfolio",),
+    "overview": ("get_overview",),
+}
+
+
+def _num_text(value, digits: int = 2, signed: bool = False) -> str:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return "—"
+    return f"{number:+,.{digits}f}" if signed else f"{number:,.{digits}f}"
+
+
+def _signed_pct(value, digits: int = 2) -> str:
+    try:
+        return f"{float(value):+.{digits}f}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _ratio_pct(value, digits: int = 2, signed: bool = True) -> str:
+    try:
+        number = float(value) * 100
+    except (TypeError, ValueError):
+        return "—"
+    return f"{number:+,.{digits}f}%" if signed else f"{number:.{digits}f}%"
+
+
+def _fund_hint(low: str) -> bool:
+    return any(k in low for k in _FUND_HINTS) or re.search(r"(?<![a-z])(pe|pb)(?![a-z])", low) is not None
+
+
+def _is_rule_question(message: str, strategy_ids: list[str]) -> bool:
+    if not strategy_ids:
+        return False
+    low = (message or "").lower()
+    if any(k in low for k in _NOW_HINTS):
+        return False
+    if not any(k in low for k in _RULE_HINTS):
+        return False
+    live_override = (
+        any(k in low for k in _RULE_LIVE_OVERRIDE)
+        or _fund_hint(low)
+        or any(k in low for k in _BACKTEST_HINTS)
+        or any(k in low for k in _NEWS_HINTS)
+        or any(k in low for k in _EVENT_HINTS)
+        or any(k in low for k in _OVERVIEW_HINTS)
+    )
+    return not live_override
+
+
+def _resolve_target_symbols(message: str, explicit_symbols: list[str], rule_only: bool, context: dict | None) -> list[str]:
+    if rule_only:
+        return []
+    if explicit_symbols:
+        return explicit_symbols[:2]
+    ctx_symbol = ""
+    if isinstance(context, dict) and context.get("symbol"):
+        ctx_symbol = str(context["symbol"]).strip().upper()
+    if not ctx_symbol:
+        return []
+    low = (message or "").lower()
+    explicit_ctx_ref = any(k in low for k in _CTX_REF)
+    if any(k in low for k in _MARKET_SUBJECTS) and not explicit_ctx_ref:
+        return []
+    if not explicit_ctx_ref and not any(k in low for k in _NOW_HINTS) and any(k in low for k in _CONCEPT_HINTS):
+        return []
+    live_words = _RULE_LIVE_OVERRIDE + _SIGNAL_HINTS + _ANALYSIS_HINTS + _BACKTEST_HINTS + ("分析", "技術")
+    if explicit_ctx_ref or any(k in low for k in live_words) or _fund_hint(low):
+        return [ctx_symbol]
+    return []
+
+
+def _detect_live_intents(message: str, symbols: list[str], strategy_ids: list[str], rule_only: bool) -> dict[str, bool]:
+    keys = ("quote", "signals", "analysis", "fundamentals", "backtest", "tutorial", "news", "events", "portfolio", "overview")
+    if rule_only:
+        return {key: False for key in keys}
+    low = (message or "").lower()
+    has_symbol = bool(symbols)
+    compare = len(symbols) >= 2 and any(k in low for k in _COMPARE_HINTS)
+    signal = has_symbol and (any(k in low for k in _SIGNAL_HINTS) or bool(strategy_ids))
+    analysis = has_symbol and (any(k in low for k in _ANALYSIS_HINTS) or signal or compare)
+    return {
+        "quote": has_symbol,
+        "signals": signal,
+        "analysis": analysis,
+        "fundamentals": has_symbol and (_fund_hint(low) or compare),
+        "backtest": has_symbol and any(k in low for k in _BACKTEST_HINTS),
+        "tutorial": has_symbol and any(k in low for k in ("教學", "帶我", "步驟")) and bool(strategy_ids),
+        "news": any(k in low for k in _NEWS_HINTS),
+        "events": any(k in low for k in _EVENT_HINTS),
+        "portfolio": "rebalance_allocation" in strategy_ids or any(k in low for k in _PORTFOLIO_HINTS),
+        "overview": any(k in low for k in _OVERVIEW_HINTS),
+    }
+
+
+def _news_market(message: str, symbols: list[str]) -> str:
+    low = (message or "").lower()
+    if any(k in low for k in ("美股", "美國", "nasdaq", "s&p", "道瓊", "那斯達克")):
+        return "us"
+    us_codes = {str(item.get("code") or "").upper() for item in load_symbols().get("us", [])}
+    if any(s in us_codes for s in symbols):
+        return "us"
+    return "tw"
+
+
+def _event_topic(low: str) -> str:
+    for key in ("geopolitics", "politics", "tech", "crypto", "taiwan", "markets"):
+        if key in low:
+            return key
+    if "地緣" in low:
+        return "geopolitics"
+    if "政治" in low:
+        return "politics"
+    return "economy"
+
+
+def _source_for_entry(entry: KBEntry) -> dict:
+    return {"label": entry["title"], "kind": entry["kind"], "tab": entry["tab"]}
+
+
+def _add_source(sources: list[dict], source: dict | None) -> None:
+    if source and all(s.get("label") != source.get("label") for s in sources):
+        sources.append(source)
+
+
 def _format_quote_line(q: dict) -> str:
-    price = q.get("price")
-    try:
-        price_text = f"{float(price):,.2f}"
-    except (TypeError, ValueError):
-        price_text = str(price)
-    pct = q.get("change_pct")
-    try:
-        pct_text = f"{float(pct):+.2f}%"
-    except (TypeError, ValueError):
-        pct_text = "—"
+    parts = [f"{q.get('symbol')} {q.get('name') or ''}".strip(), str(q.get("market_label") or q.get("market") or "—")]
+    parts.append(f"價格 {_num_text(q.get('price'))}")
+    parts.append(f"漲跌 {_num_text(q.get('change'), signed=True)}（{_num_text(q.get('change_pct'), signed=True)}%）")
+    parts.append(f"資料時間 {q.get('as_of') or _fmt_time(q.get('ts'))}")
+    if q.get("source"):
+        parts.append(f"來源 {q.get('source')}")
     tags = []
     if q.get("delayed"):
         tags.append("延遲")
     if q.get("note"):
-        tags.append(str(q["note"]))
-    return (
-        f"{q.get('symbol')} {q.get('name') or ''}｜{q.get('market_label') or q.get('market') or ''}｜"
-        f"價格 {price_text}｜漲跌 {pct_text}｜資料時間 {q.get('as_of') or q.get('ts') or '—'}"
-        + (f"｜{'；'.join(tags)}" if tags else "")
-    )
+        tags.append(str(q["note"])[:80])
+    if tags:
+        parts.append("；".join(tags))
+    return "｜".join(parts)
 
 
-def _retrieve(message: str, strategy_ids: list[str], max_entries: int = 4) -> list[KBEntry]:
+def _retrieve(message: str, strategy_ids: list[str], max_entries: int = KB_MAX_ENTRIES) -> list[KBEntry]:
     entries = _knowledge_entries()
     query_low = (message or "").lower()
     bigrams = _query_bigrams(message)
@@ -2034,81 +2243,269 @@ def _retrieve(message: str, strategy_ids: list[str], max_entries: int = 4) -> li
             scored.append((score, entry))
     scored.sort(key=lambda pair: -pair[0])
     picked: list[KBEntry] = []
+    seen_titles: set[str] = set()
     for index, (score, entry) in enumerate(scored):
         # 第一個命中一定保留；後續只留分數明顯較高者，避免無關 FAQ 被硬塞進回答
         if index > 0 and score < 3.0:
             break
+        if entry["title"] in seen_titles:
+            continue
+        seen_titles.add(entry["title"])
         picked.append(entry)
         if len(picked) >= max_entries:
             break
     return picked
 
 
-async def _prefetch_context(message: str, symbols: list[str], strategy_ids: list[str], context: dict | None) -> tuple[str, list[dict]]:
+async def _prefetch_context(
+    message: str,
+    symbols: list[str],
+    strategy_ids: list[str],
+    intents: dict[str, bool],
+) -> tuple[str, list[dict], set[str]]:
+    """在呼叫模型前先用本機唯讀查詢組好精簡資料，省掉免費 API 的工具來回。"""
     lines: list[str] = []
     sources: list[dict] = []
-    ctx_symbol = ""
-    if isinstance(context, dict) and context.get("symbol"):
-        ctx_symbol = str(context["symbol"]).strip().upper()
-    target_symbols = list(symbols)
-    if ctx_symbol and ctx_symbol not in target_symbols:
-        target_symbols.append(ctx_symbol)
-    for symbol in target_symbols[:2]:
+    covered: set[str] = set()
+    low = (message or "").lower()
+
+    if intents.get("quote") and symbols:
+        for symbol in symbols[:2]:
+            try:
+                q = await asyncio.to_thread(_quote_any, symbol)
+                lines.append("報價：" + _format_quote_line(q))
+                _add_source(sources, {"label": f"報價 {q.get('symbol')} {q.get('name') or ''}".strip(), "kind": "data", "tab": "報價"})
+                covered.add("quote")
+            except Exception:
+                pass
+
+    if intents.get("signals") and symbols:
+        symbol = symbols[0]
+        sids = [sid for sid in strategy_ids[:2] if sid != "rebalance_allocation"]
+        if not strategy_ids:
+            sids = [""]
+        any_ok = False
+        for sid in sids:
+            try:
+                data = await asyncio.to_thread(_signals_summary, symbol, sid)
+                bits: list[str] = []
+                latest = ""
+                for sig in (data.get("signals") or [])[:10]:
+                    if not isinstance(sig, dict):
+                        continue
+                    name = sig.get("name") or sig.get("strategy") or "策略"
+                    direction = sig.get("direction") or sig.get("status") or "—"
+                    reason = re.sub(r"\s+", " ", str(sig.get("reason") or "")).strip()[:110]
+                    bits.append(f"{name}={direction}" + (f"（{reason}）" if reason else ""))
+                    if not latest and sig.get("data_to"):
+                        latest = _fmt_time(sig.get("data_to"))
+                if bits:
+                    lines.append(
+                        f"策略訊號 {symbol}" + (f"（{sid}）" if sid else "") + "：" + "；".join(bits)
+                        + (f"｜資料時間 {latest}" if latest else "")
+                    )
+                    _add_source(sources, {"label": f"策略訊號 {symbol}{'／' + sid if sid else ''}", "kind": "data", "tab": "策略"})
+                    any_ok = True
+            except Exception:
+                pass
+        if any_ok:
+            covered.add("signals")
+
+    if intents.get("analysis") and symbols:
+        for symbol in symbols[:2]:
+            try:
+                data = await asyncio.to_thread(_analysis_summary, symbol, "1d", 120)
+                parts: list[str] = []
+                if data.get("summary"):
+                    parts.append(re.sub(r"\s+", " ", str(data["summary"])).strip()[:120])
+                for item in (data.get("conclusions") or [])[:5]:
+                    if isinstance(item, dict):
+                        text = re.sub(r"\s+", " ", str(item.get("text") or "")).strip()[:110]
+                        parts.append(f"{item.get('topic') or '面向'} {item.get('stance') or ''}：{text}")
+                if parts:
+                    lines.append(
+                        f"技術分析 {data.get('symbol') or symbol} {data.get('name') or ''}（{data.get('interval') or '1d'}，"
+                        f"{data.get('bars_used') or '—'} 根，資料 {_fmt_time(data.get('data_to'))}）：" + "；".join(parts)
+                    )
+                    _add_source(sources, {"label": f"技術分析 {data.get('symbol') or symbol}（{data.get('interval') or '1d'}）", "kind": "data", "tab": "分析"})
+                    covered.add("analysis")
+            except Exception:
+                pass
+
+    if intents.get("fundamentals") and symbols:
+        for symbol in symbols[:2]:
+            try:
+                data = await asyncio.to_thread(_fundamentals_summary, symbol)
+                f = data.get("fundamentals") or {}
+                peer = data.get("peer_summary") or {}
+                lines.append(
+                    f"基本面 {data.get('symbol') or symbol}（{data.get('market_label') or data.get('market') or '—'}）："
+                    f"本益比 {_num_text(f.get('pe'))}（同市場中位數 {_num_text(peer.get('median_pe'))}，{peer.get('count') or '—'} 檔）｜"
+                    f"殖利率 {_num_text(f.get('dividend_yield'))}%（中位數 {_num_text(peer.get('median_dividend_yield'))}%）｜"
+                    f"淨值比 {_num_text(f.get('pb'))}｜資料 {f.get('as_of') or '—'}｜來源 {f.get('source') or peer.get('source') or '—'}"
+                )
+                _add_source(sources, {"label": f"基本面 {data.get('symbol') or symbol}", "kind": "data", "tab": "策略"})
+                covered.add("fundamentals")
+            except Exception:
+                pass
+
+    if intents.get("backtest") and symbols:
+        symbol = symbols[0]
+        sid = next((s for s in strategy_ids if s != "rebalance_allocation"), "") or "sma_cross"
+        if sid:
+            try:
+                data = await asyncio.to_thread(_backtest_summary, symbol, sid, 400)
+                lines.append(
+                    f"回測 {data.get('symbol') or symbol}／{sid}（{data.get('bars_used') or '—'} 根，"
+                    f"{_fmt_time(data.get('data_from'))}～{_fmt_time(data.get('data_to'))}）："
+                    f"總報酬 {_ratio_pct(data.get('total_return'))}｜CAGR {_ratio_pct(data.get('cagr'))}｜"
+                    f"Sharpe {_num_text(data.get('sharpe'))}｜Sortino {_num_text(data.get('sortino'))}｜"
+                    f"最大回撤 {_ratio_pct(data.get('max_drawdown'))}｜交易 {data.get('trade_count') or 0} 筆｜"
+                    f"勝率 {_ratio_pct(data.get('win_rate'), signed=False)}｜狀態 {data.get('status') or '—'}"
+                    + (f"｜{data.get('reason')}" if data.get("reason") else "")
+                    + "（未計手續費與滑價）"
+                )
+                _add_source(sources, {"label": f"回測 {data.get('symbol') or symbol}／{sid}", "kind": "data", "tab": "策略"})
+                covered.add("backtest")
+            except Exception:
+                pass
+
+    if intents.get("tutorial") and symbols and strategy_ids:
+        sid = next((s for s in strategy_ids if s != "rebalance_allocation"), strategy_ids[0])
+        target = "PORTFOLIO" if sid == "rebalance_allocation" else symbols[0]
         try:
-            q = await asyncio.to_thread(_quote_any, symbol)
-            lines.append("報價：" + _format_quote_line(q))
-            sources.append({"label": f"報價 {q.get('symbol')} {q.get('name') or ''}".strip(), "kind": "data", "tab": "報價"})
+            data = await asyncio.to_thread(_tutorial_summary, target, sid)
+            steps: list[str] = []
+            for step in (data.get("steps") or [])[:6]:
+                if isinstance(step, dict):
+                    title = str(step.get("title") or "").strip()
+                    body = re.sub(r"\s+", " ", str(step.get("body") or "")).strip()[:100]
+                    if title or body:
+                        steps.append(f"{title}：{body}" if title else body)
+            if steps:
+                lines.append(
+                    f"策略教學 {target}／{sid}（{data.get('name') or sid}，難度 {data.get('difficulty') or '—'}，"
+                    f"風險 {data.get('risk_level') or '—'}）：" + "；".join(steps)
+                )
+                _add_source(sources, {"label": f"教學 {data.get('name') or sid}", "kind": "strategy", "tab": "教學"})
+                covered.add("tutorial")
         except Exception:
             pass
-    if symbols and strategy_ids:
-        symbol = symbols[0]
-        if not _is_index(symbol) or strategy_ids == ["rebalance_allocation"]:
-            for sid in strategy_ids[:1]:
-                try:
-                    data = await asyncio.to_thread(_signals_summary, symbol, sid)
-                    sig = (data.get("signals") or [{}])[0]
-                    lines.append(
-                        f"策略訊號 {symbol}／{sid}：方向 {sig.get('direction')}｜理由 {sig.get('reason')}｜資料時間 {sig.get('data_to')}"
-                    )
-                    sources.append({"label": f"策略訊號 {symbol}／{sid}", "kind": "data", "tab": "策略"})
-                except Exception:
-                    pass
-    lowered = message.lower()
-    if any(k in lowered for k in ("新聞", "頭條", "news")):
-        market = "us" if any(s in {item.get("code", "").upper() for item in load_symbols().get("us", [])} for s in target_symbols) else "tw"
+
+    if intents.get("news"):
+        market = _news_market(message, symbols)
         try:
             news = await asyncio.to_thread(_news_summary, market, 5)
-            titles = [f"{item.get('source')}：{item.get('title')}" for item in news.get("items", [])[:5]]
-            if titles:
-                lines.append(("美股新聞：" if market == "us" else "台股新聞：") + "；".join(titles))
-                sources.append({"label": "美股指數新聞" if market == "us" else "台股新聞", "kind": "data", "tab": "新聞"})
+            titles = []
+            for item in (news.get("items") or [])[:5]:
+                title = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()[:80]
+                if title:
+                    titles.append(f"{item.get('source') or '—'}：{title}")
+            lines.append(
+                ("美股新聞：" if market == "us" else "台股新聞：")
+                + ("；".join(titles) if titles else "目前本機快取沒有新聞資料")
+            )
+            _add_source(sources, {"label": "美股新聞" if market == "us" else "台股新聞", "kind": "data", "tab": "新聞"})
+            covered.add("news")
         except Exception:
             pass
-    if any(k in lowered for k in ("事件", "地緣", "政治", "全球", "gdelt")):
-        topic = "economy"
-        for key in ("geopolitics", "politics", "tech", "crypto", "taiwan", "markets"):
-            if key in lowered:
-                topic = key
-                break
-        if "地緣" in lowered:
-            topic = "geopolitics"
-        if "政治" in lowered:
-            topic = "politics"
+
+    if intents.get("events"):
+        topic = _event_topic(low)
         try:
             world = await asyncio.to_thread(_world_summary, topic, 40)
-            top = "、".join(f"{c.get('country_name')} {c.get('count')}" for c in world.get("top_countries", [])[:5])
-            lines.append(f"全球事件（{topic}）：{world.get('count')} 筆；熱點國家 {top or '—'}")
-            sources.append({"label": f"全球事件 {topic}", "kind": "data", "tab": "事件"})
+            top = "、".join(f"{c.get('country_name')} {c.get('count')}" for c in (world.get("top_countries") or [])[:5])
+            keywords = []
+            for item in (world.get("keywords") or [])[:6]:
+                keyword = item.get("keyword") if isinstance(item, dict) else item
+                if keyword:
+                    keywords.append(str(keyword))
+            headlines = []
+            for item in (world.get("headlines") or [])[:3]:
+                if isinstance(item, dict):
+                    title = str(item.get("title") or item.get("headline") or "").strip()
+                else:
+                    title = str(item).strip()
+                if title:
+                    headlines.append(title[:80])
+            line = f"全球事件（{topic}）：{world.get('count') or 0} 筆；熱點國家 {top or '—'}"
+            if keywords:
+                line += "；關鍵詞 " + "、".join(keywords)
+            if headlines:
+                line += "；標題：" + "；".join(headlines)
+            lines.append(line)
+            _add_source(sources, {"label": f"全球事件 {topic}", "kind": "data", "tab": "事件"})
+            covered.add("events")
         except Exception:
             pass
-    if "rebalance_allocation" in strategy_ids or any(k in lowered for k in ("配置", "再平衡", "權重")):
+
+    if intents.get("portfolio"):
         try:
             pf = await asyncio.to_thread(_portfolio_summary)
-            lines.append(f"資產配置：狀態 {pf.get('status')}｜方向 {pf.get('direction')}｜理由 {pf.get('reason')}")
-            sources.append({"label": "資產配置與再平衡", "kind": "data", "tab": "策略"})
+            weights = []
+            for market in (pf.get("markets") or [])[:5]:
+                if isinstance(market, dict):
+                    label = market.get("label") or market.get("key") or "市場"
+                    weights.append(
+                        f"{label} 目標 {_ratio_pct(market.get('target_weight'), signed=False)}／目前 {_ratio_pct(market.get('current_weight'), signed=False)}"
+                    )
+            line = f"資產配置與再平衡：狀態 {pf.get('status')}｜方向 {pf.get('direction')}｜理由 {pf.get('reason')}"
+            if weights:
+                line += "｜權重：" + "；".join(weights)
+            line += f"｜資料期間 {_fmt_time(pf.get('data_from'))}～{_fmt_time(pf.get('data_to'))}"
+            lines.append(line)
+            _add_source(sources, {"label": "資產配置與再平衡", "kind": "data", "tab": "策略"})
+            covered.add("portfolio")
         except Exception:
             pass
-    return "\n".join(lines), sources
+
+    if intents.get("overview"):
+        try:
+            data = await asyncio.to_thread(_overview_summary)
+            market_bits = []
+            for market in data.get("markets") or []:
+                if not isinstance(market, dict):
+                    continue
+                label = market.get("label") or market.get("key") or "市場"
+                bits = [
+                    f"{label} {market.get('count') or '—'} 檔",
+                    f"漲 {market.get('advancers') or 0} 跌 {market.get('decliners') or 0} 平 {market.get('unchanged') or 0}",
+                ]
+                if market.get("avg_change_pct") is not None:
+                    bits.append(f"平均 {_signed_pct(market.get('avg_change_pct'))}")
+                benches = market.get("benchmarks") or []
+                if benches and isinstance(benches[0], dict):
+                    bench = benches[0]
+                    bits.append(f"基準 {bench.get('name') or bench.get('id')} {_num_text(bench.get('price'))}（{_signed_pct(bench.get('change_pct'))}）")
+                leaders = market.get("leaders") or []
+                laggards = market.get("laggards") or []
+                if leaders and isinstance(leaders[0], dict):
+                    bits.append(f"領漲 {leaders[0].get('name') or leaders[0].get('symbol')} {_signed_pct(leaders[0].get('change_pct'))}")
+                if laggards and isinstance(laggards[0], dict):
+                    bits.append(f"領跌 {laggards[0].get('name') or laggards[0].get('symbol')} {_signed_pct(laggards[0].get('change_pct'))}")
+                market_bits.append("，".join(bits))
+            if market_bits:
+                lines.append("四市場總覽：" + "；".join(market_bits) + f"｜更新 {_fmt_time(data.get('updated_at'))}")
+                _add_source(sources, {"label": "四市場總覽", "kind": "data", "tab": "總覽"})
+                covered.add("overview")
+        except Exception:
+            pass
+
+    return "\n".join(lines), sources, covered
+
+
+def _select_tools(intents: dict[str, bool], covered: set[str]) -> list[dict]:
+    needed: list[str] = []
+    for intent, enabled in intents.items():
+        if not enabled or intent in covered:
+            continue
+        for name in TOOL_BY_INTENT.get(intent, ()):
+            if name not in needed:
+                needed.append(name)
+    if not needed:
+        return []
+    by_name = {spec["function"]["name"]: spec for spec in TOOL_SPECS}
+    return [by_name[name] for name in needed if name in by_name]
 
 
 def _system_prompt(
@@ -2119,18 +2516,21 @@ def _system_prompt(
 ) -> str:
     strategy_index = "、".join(f"{s.id}={s.name_zh}" for s in STRATEGIES)
     parts = [
-        "你是「股鰾」專案內建的諮詢代理，只根據本專案提供的策略知識與查詢工具回答問題。",
+        "你是「股鰾」專案內建的諮詢代理，只根據本專案提供的策略知識、預載資料與查詢工具回答問題。",
         "規則：",
-        "1. 使用繁體中文，先給結論再看細節，回答精簡（通常 150–450 字），不要編造專案沒有的資料或數字。",
-        "2. 下方【專案知識】與查詢工具回傳的資料才是事實來源；若資料不足或查詢失敗，直接說明查不到及原因，不要猜。",
-        "3. 涉及即時行情、訊號、新聞、事件、基本面、回測或配置時，優先用工具取得最新資料，不要只憑記憶回答。",
+        "1. 使用繁體中文，先給結論再看細節，回答精簡（通常 150–400 字），不要編造專案沒有的資料或數字。",
+        "2. 下方【專案知識】、【預載即時資料】與工具回傳的資料才是事實來源；若資料不足或查詢失敗，直接說明查不到及原因，不要猜。",
+        "3. 【預載即時資料】已由本機查詢預先取得；若足以回答就直接使用，不要重複查詢相同資料。只有資料不足時才呼叫必要工具。",
         "4. 提到資料時間與延遲：台股盤中約 3–5 秒延遲、美股是 yfinance 每日收盤非即時、加密貨幣即時；若資料 delayed 要提醒。",
         "5. 每次回答最後固定附一句：「" + DISCLAIMER + "」",
         "6. 不要提供下單指令或保證獲利；不要把這個助理說成投顧。",
         f"7. 專案可用策略：{strategy_index}。",
     ]
-    if not tools_enabled:
-        parts.append("8. 本次模型不支援工具呼叫，只能依靠下方預載資料與專案知識；若缺即時資料，請明確告知並建議使用者提問時附上代號或到對應分頁查看。")
+    if tools_enabled:
+        parts.append("8. 本輪可視需要呼叫工具，但最多 1–2 次；下方預載資料已足夠時不要呼叫。")
+    else:
+        parts.append("8. 本輪已預載處理此問題所需的資料，不提供查詢工具；直接依下方資料回答，不要假裝呼叫工具或編造即時數字。若仍缺資料，請明確告知並建議補上代號或查看對應分頁。")
+    parts.append("9. 不要在正文另列參考來源清單（數字旁仍要寫資料時間）；系統會自動附來源標籤。")
     if isinstance(page_context, dict) and (page_context.get("symbol") or page_context.get("tab")):
         bits = []
         if page_context.get("symbol"):
@@ -2145,7 +2545,7 @@ def _system_prompt(
     if knowledge:
         chunks = []
         for entry in knowledge:
-            chunks.append(f"### {entry['title']}\n{entry['text'][:1600]}")
+            chunks.append(f"### {entry['title']}\n{entry['text'][:1400]}")
         parts.append("【專案知識】\n" + "\n\n".join(chunks))
     return "\n\n".join(parts)
 
@@ -2159,8 +2559,11 @@ def _normalize_history(history) -> list[dict]:
             continue
         role = item.get("role")
         content = item.get("content")
-        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
-            out.append({"role": role, "content": content.strip()[:3000]})
+        if role in ("user", "assistant") and isinstance(content, str):
+            cleaned = content.strip().replace(DISCLAIMER, "").strip()
+            if cleaned:
+                limit = 700 if role == "user" else 1200
+                out.append({"role": role, "content": cleaned[:limit]})
     return out
 
 
@@ -2183,6 +2586,7 @@ async def _run_llm_chat(
     message: str,
     *,
     timeout: float,
+    tools: list[dict] | None = None,
 ) -> dict:
     messages: list[dict] = [{"role": "system", "content": system_prompt}]
     messages.extend(history)
@@ -2190,22 +2594,45 @@ async def _run_llm_chat(
     sources: list[dict] = []
     tool_trace: list[dict] = []
     notices: list[str] = []
-    tools_enabled = True
+    tools_enabled = bool(tools)
     final_text = ""
 
     for step in range(MAX_TOOL_STEPS):
-        tools = TOOL_SPECS if tools_enabled else None
+        active_tools = tools if tools_enabled else None
         try:
-            reply = await _chat_completion(candidate, messages, tools=tools, timeout=timeout)
+            reply = await _chat_completion(
+                candidate,
+                messages,
+                tools=active_tools,
+                timeout=timeout,
+                max_tokens=CHAT_MAX_TOKENS,
+            )
         except AgentError as exc:
             if tools_enabled and exc.status in (400, 422):
                 tools_enabled = False
                 notices.append("此模型不支援工具呼叫，已改用預載資料回答。")
-                reply = await _chat_completion(candidate, messages, tools=None, timeout=timeout)
+                reply = await _chat_completion(
+                    candidate,
+                    messages,
+                    tools=None,
+                    timeout=timeout,
+                    max_tokens=CHAT_MAX_TOKENS,
+                )
             else:
                 raise
         content = _content_text(reply.get("content")).strip()
         tool_calls = reply.get("tool_calls") if isinstance(reply.get("tool_calls"), list) else []
+        if not tool_calls and not content and step == 0:
+            # 推理模型可能在 900 token 內把額度全用在 reasoning，空回答時加長一次預算重試
+            reply = await _chat_completion(
+                candidate,
+                messages,
+                tools=active_tools,
+                timeout=timeout,
+                max_tokens=CHAT_MAX_TOKENS * 2,
+            )
+            content = _content_text(reply.get("content")).strip()
+            tool_calls = reply.get("tool_calls") if isinstance(reply.get("tool_calls"), list) else []
         if not tool_calls:
             final_text = content
             break
@@ -2234,8 +2661,8 @@ async def _run_llm_chat(
                 payload_text = json.dumps(data, ensure_ascii=False, default=str)
             except (TypeError, ValueError):
                 payload_text = json.dumps({"error": "查詢結果無法序列化"}, ensure_ascii=False)
-            if len(payload_text) > 12000:
-                payload_text = payload_text[:12000] + "…（已截斷）"
+            if len(payload_text) > TOOL_RESULT_CHARS:
+                payload_text = payload_text[:TOOL_RESULT_CHARS] + "…（已截斷）"
             messages.append(
                 {
                     "role": "tool",
@@ -2247,7 +2674,7 @@ async def _run_llm_chat(
         if content:
             final_text = content
     if not final_text:
-        final_text = "模型沒有回傳可讀的最終回答，請稍後再試或改用其他模型。"
+        raise AgentError("provider_error", "模型服務回傳空白回答")
     return {
         "answer": final_text,
         "tool_calls": tool_trace,
@@ -2422,6 +2849,8 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
             "我可以回答這套專案怎麼用、資料來源與延遲、10 個策略的規則與風險、回測解讀、資產配置，以及台股／美股／加密貨幣／黃金的報價、訊號、新聞與事件。\n"
             "請試著輸入完整問題，例如「台積電現在價格多少？」「均線交叉策略怎麼看？」「為什麼美股不是即時資料？」"
         )
+    if not sources:
+        _add_source(sources, FALLBACK_SOURCE)
     answer = "\n\n".join(sections) + f"\n\n{DISCLAIMER}"
     return {
         "answer": answer,
@@ -2439,6 +2868,30 @@ async def _resolve_chat_candidates(cfg: dict) -> tuple[list[dict], str]:
     return await _explicit_candidates(cfg), "explicit"
 
 
+def _cache_get(key: tuple) -> dict | None:
+    item = _CHAT_CACHE.get(key)
+    if not item:
+        return None
+    stored_at, payload = item
+    if time.monotonic() - stored_at > CHAT_CACHE_TTL:
+        _CHAT_CACHE.pop(key, None)
+        return None
+    _CHAT_CACHE.move_to_end(key)
+    return {
+        **payload,
+        "sources": [dict(s) for s in payload.get("sources") or []],
+        "tool_calls": [dict(t) for t in payload.get("tool_calls") or []],
+        "computed_at": int(time.time() * 1000),
+    }
+
+
+def _cache_put(key: tuple, payload: dict) -> None:
+    _CHAT_CACHE[key] = (time.monotonic(), {**payload, "sources": [dict(s) for s in payload.get("sources") or []], "tool_calls": []})
+    _CHAT_CACHE.move_to_end(key)
+    while len(_CHAT_CACHE) > CHAT_CACHE_MAX:
+        _CHAT_CACHE.popitem(last=False)
+
+
 async def chat(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise AgentError("invalid_argument", "請求必須是 JSON 物件")
@@ -2450,11 +2903,26 @@ async def chat(payload: dict) -> dict:
     context = payload.get("context") if isinstance(payload.get("context"), dict) else None
     raw_history = _normalize_history(payload.get("history"))
 
-    symbols = detect_symbols(message)
+    explicit_symbols = detect_symbols(message)
     strategy_ids = detect_strategies(message)
+    rule_only = _is_rule_question(message, strategy_ids)
+    symbols = _resolve_target_symbols(message, explicit_symbols, rule_only, context)
+    intents = _detect_live_intents(message, symbols, strategy_ids, rule_only)
 
-    knowledge = _retrieve(message, strategy_ids, max_entries=4)
-    live_context, prefetch_sources = await _prefetch_context(message, symbols, strategy_ids, context)
+    knowledge = _retrieve(message, strategy_ids, max_entries=KB_MAX_ENTRIES)
+    live_context, prefetch_sources, covered = await _prefetch_context(message, symbols, strategy_ids, intents)
+    tools = _select_tools(intents, covered)
+    cacheable = not live_context and not tools and not symbols
+    cache_key = (
+        "kb",
+        message,
+        tuple((h["role"], h["content"]) for h in raw_history),
+        tuple(entry["title"] for entry in knowledge),
+    ) if cacheable else None
+    if cache_key:
+        cached = _cache_get(cache_key)
+        if cached:
+            return cached
 
     cfg = _effective_config()
     provider = cfg.get("provider") or "auto"
@@ -2475,22 +2943,34 @@ async def chat(payload: dict) -> dict:
             note = "免費模型端點剛剛限流或逾時，暫時改用內建知識模式（稍後會自動重試）。"
         errors: list[str] = []
         for index, candidate in enumerate(attempts):
-            system_prompt = _system_prompt(knowledge, live_context, context, tools_enabled=True)
+            system_prompt = _system_prompt(knowledge, live_context, context, tools_enabled=bool(tools))
             try:
                 if mode == "auto":
                     timeout = AUTO_LOCAL_TIMEOUT if _is_local_candidate(candidate) else AUTO_REMOTE_TIMEOUT
                 else:
                     timeout = 90.0
-                result = await _run_llm_chat(candidate, system_prompt, raw_history, message, timeout=timeout)
+                result = await _run_llm_chat(
+                    candidate,
+                    system_prompt,
+                    raw_history,
+                    message,
+                    timeout=timeout,
+                    tools=tools or None,
+                )
                 _mark_success(candidate)
                 answer = result["answer"].rstrip()
                 if DISCLAIMER not in answer:
                     answer = answer + f"\n\n{DISCLAIMER}"
-                sources = list(result.get("sources") or [])
+                sources: list[dict] = []
                 for src in prefetch_sources:
-                    if all(s.get("label") != src.get("label") for s in sources):
-                        sources.append(src)
-                return {
+                    _add_source(sources, src)
+                for src in result.get("sources") or []:
+                    _add_source(sources, src)
+                for entry in knowledge:
+                    _add_source(sources, _source_for_entry(entry))
+                if not sources:
+                    _add_source(sources, FALLBACK_SOURCE)
+                response = {
                     "answer": answer,
                     "engine": "llm",
                     "provider": candidate.get("provider"),
@@ -2502,6 +2982,9 @@ async def chat(payload: dict) -> dict:
                     "disclaimer": DISCLAIMER,
                     "computed_at": int(time.time() * 1000),
                 }
+                if cache_key:
+                    _cache_put(cache_key, response)
+                return response
             except AgentError as exc:
                 if mode == "auto":
                     _mark_failure(candidate, exc)
@@ -2515,6 +2998,8 @@ async def chat(payload: dict) -> dict:
 
     builtin = await _builtin_answer(message, symbols, strategy_ids, context)
     builtin_sources = list(builtin.get("sources") or [])
+    if not builtin_sources:
+        _add_source(builtin_sources, FALLBACK_SOURCE)
     notice_parts = [builtin.get("notice") or ""]
     if note:
         notice_parts.insert(0, note)
