@@ -31,10 +31,13 @@ jobs:
     steps:
       - name: 讀取已部署的排程狀態
         id: state
+        env:
+          PAGES_BASE_URL: ${{ vars.PAGES_BASE_URL }}
         run: |
           set -euo pipefail
+          BASE="${PAGES_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}}"
           curl -sS -m 30 -H 'Cache-Control: no-cache' \
-            "https://e78-png.github.io/gupiao-huobi/data/meta.json?ts=$(date +%s)" -o /tmp/meta.json
+            "${BASE}/data/meta.json?ts=$(date +%s)" -o /tmp/meta.json
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           d = json.load(open('/tmp/meta.json'))

@@ -32,9 +32,9 @@ Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
 
 情緒來源：美股社群情緒預設只用 Stocktwits（免 key）。要再併 Reddit
 （r/wallstreetbets、r/stocks、r/investing）得先去
-<https://www.reddit.com/prefs/apps> 開一個 script 類型的 app，然后设：
+<https://www.reddit.com/prefs/apps> 開一個 script 類型的 app，然後設定：
 `REDDIT_CLIENT_ID`、`REDDIT_CLIENT_SECRET`、`REDDIT_USER_AGENT`。
-沒设這三个變數時 Reddit 來源自動跳過、不報錯，情緒只剩 Stocktwits——
+沒設定這三個變數時 Reddit 來源自動跳過、不報錯，情緒只剩 Stocktwits——
 這是因為 Reddit 對未認證的 anonymous 請求直接回 403，沒有繞過去的路。
 各平台（Render／Railway／Fly.io／Cloud Run／ECS／ACA／App Platform／自架 VPS）的
 逐步部署與「需要你本人準備什麼」寫在
@@ -47,8 +47,9 @@ Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
 
 - 資料由 GitHub Actions **每 15 分鐘**抓一次公開來源寫成靜態 JSON（排程更新，**不是逐筆即時**；
   介面頁首條一直寫著資料時間與更新頻率）。抓取與部署都在 GitHub 的 runner 上跑；
-  目前由本機 Windows 排程器每 15 分鐘觸發同一個 workflow（GitHub 內建 cron 尚未對本倉庫派發，
-  說明與移除方式見文件）。
+  workflow 支援 `schedule`／push／手動觸發，並由 `.github/workflows/pages-scheduler.yml`
+  在每次部署完成後依 `data/meta.json` 的間隔自我續跑，不依賴任何本機排程器。
+  若 fork 後需要手動觸發，可用 `scripts/refresh-pages.ps1` 或 GitHub 的 Run workflow。
 - 同一個網址可安裝成應用程式（PWA）：iOS Safari「加入主畫面」、Android／PC 用瀏覽器的
   「安裝應用程式」；離線時會明確顯示「離線／資料時間」，不會拿舊行情冒充即時。
 - 介面會檢查 GitHub Releases：有新版就提示並連到下載頁；查不到版本時只說「查不到」，
@@ -97,6 +98,7 @@ scripts\start-frontend-dev.bat    :: Vite dev server，http://127.0.0.1:5173
 ```
 
 macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && npm run dev`。
+若後端不是跑在預設 8000 埠，可用 `VITE_API_PROXY_TARGET=http://127.0.0.1:<port>` 覆寫 Vite proxy 目標。
 
 ## 資料來源
 
@@ -140,7 +142,8 @@ macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && 
 - **GDELT**：免 key API，限每 5 秒 1 次；事件座標為 Natural Earth（public domain）國家中心點對照。
 - **Yahoo Finance 資料（經 yfinance）**：僅供個人研究參考，非商業用途；介面一律標示為
   延遲的每日收盤資料。
-- 服務只綁 127.0.0.1，**未提供任何公開散布或轉發管道**。
+- 本機啟動預設只綁 127.0.0.1；需要區網或外部平台時由使用者自行以 `scripts/start-lan.bat`、
+  Docker／PaaS 或靜態 Pages 部署。本專案不提供公開資料轉發 API，也不代為散布第三方內容。
 
 ## 報價欄位對照（mis.twse.com.tw）
 
@@ -193,7 +196,7 @@ macOS／Linux 用 `sh scripts/cli.sh …` 取代 `scripts\cli.bat …`。
 
 ## MCP server（stdio，給 AI 代理用）
 
-讓 MiniMax Code 這類代理直接查資料，不必開瀏覽器或翻檔案。
+讓支援 stdio MCP 的 AI 代理（例如 MiniMax Code、Claude Desktop 等）直接查資料，不必開瀏覽器或翻檔案。
 官方 MCP Python SDK（`backend/requirements-mcp.txt` 限制 `mcp>=2.3,<3`，MIT）實作，
 以唯讀查詢本機快取為主（只有 `get_settings`／`set_settings` 會讀寫前端設定），不另寫抓取邏輯。
 `scripts\install-deps.bat`／`scripts/install-deps.sh` 已包含 MCP 套件安裝。

@@ -171,8 +171,8 @@ def list_watchlist(market: str = "") -> dict:
 @server.tool(
     name="check_service_health",
     description=(
-        "檢查服務健康狀態：資料庫內容、各市場可用性、後端服務（127.0.0.1:8000）是否在線、"
-        "最近擷取紀錄。"
+        "檢查服務健康狀態：資料庫內容、各市場可用性、後端服務（依 GUP_HOST／GUP_PORT／PORT 設定，"
+        "預設 127.0.0.1:8000）是否在線、最近擷取紀錄。"
     ),
 )
 def check_service_health() -> dict:

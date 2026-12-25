@@ -1,8 +1,8 @@
-"""以「已註冊到 MiniMax Code profile 的參數」啟動 MCP server 並實測。
+"""以 MCP 用戶端設定（command／args／PYTHONPATH）啟動 MCP server 並實測。
 
-目的：驗證 profile 裡那筆 guba-market 設定真的能起得來（不是只驗「設定寫進去」）。
-做法：完全照註冊參數 spawn ——
-    command = <venv python>
+目的：驗證 `docs/mcp-config.example.json` 這類設定真的能起得來，而不只是「設定存在」。
+做法：照設定 spawn ——
+    command = <專案 .venv 的 python；找不到時用目前解譯器>
     args    = ["-m", "app.mcp_server"]
     env     = {"PYTHONPATH": <backend 根目錄>}
 並刻意在「非專案根目錄」的 cwd 下啟動，確認 server 不依賴工作目錄。
@@ -21,7 +21,19 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BACKEND = str(PROJECT_ROOT / "backend")
-VENV_PYTHON = str(PROJECT_ROOT / ".venv" / "Scripts" / "python.exe")
+
+
+def _venv_python() -> str:
+    for candidate in (
+        PROJECT_ROOT / ".venv" / "Scripts" / "python.exe",
+        PROJECT_ROOT / ".venv" / "bin" / "python",
+    ):
+        if candidate.exists():
+            return str(candidate)
+    return sys.executable
+
+
+VENV_PYTHON = _venv_python()
 
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402

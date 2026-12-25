@@ -63,37 +63,25 @@ Actions 環境的 IP 可能被部分來源擋掉，實際結果以每次 workflo
 
 ---
 
-## 2.1 排程觸發：GitHub cron ＋ 本機排程器（橋接）
+## 2.1 排程觸發：workflow 自我續跑
 
-**GitHub 內建 cron 目前沒有真的被派發**，這是實測結果，不是設定寫錯：
+`pages.yml` 保留 `schedule`（`7,22,37,52 * * * *`）、push 與手動觸發。
+另外 `.github/workflows/pages-scheduler.yml` 透過 `workflow_run` 在每次 Pages 部署完成後，
+讀取已部署的 `data/meta.json` 排程狀態，等到「上次觸發時間＋間隔」到點再觸發下一次
+`pages.yml`；chain 與間隔都由 `meta.json` 決定，到達上限會停止，不依賴本機或憑證。
+Pages 網址預設由 GitHub 環境變數推導，也可用倉庫變數 `PAGES_BASE_URL` 覆寫自訂網域。
 
-| 觀察 | 結果 |
-|---|---|
-| `pages.yml` 的 `schedule`（`*/15 * * * *`，後改 `7,22,37,52 * * * *`） | workflow 狀態 `active`、`schedule` 區塊語法正確，但 **2.5 小時內 0 筆 `event: schedule` 執行** |
-| 對照實驗：另建一個全新公開倉庫，只放 `cron: "*/5 * * * *"` 的最小 workflow | 同樣 **0 筆 `event: schedule` 執行**（推播、手動觸發都正常） |
-| `gh api repos/.../actions/runs?event=schedule` | `total_count = 0` |
-| GitHub 狀態頁 | 無進行中的 Actions 事故 |
-| push 與 `workflow_dispatch` 觸發 | **都正常**（每次執行都成功部署） |
-
-結論：GitHub 的排程器尚未對本帳號的這些倉庫註冊 cron（GitHub 對新倉庫／新帳號有已知的註冊延遲）。
-workflow 內建的 `schedule` 會留在那裡，一旦排程器接管就會自動生效。
-
-**在那之前的過渡做法**：Windows 排程器每 15 分鐘執行 `scripts\refresh-pages.ps1`，
-由本機 `gh workflow run pages.yml` 觸發**同一個** GitHub Actions workflow——
-抓快照、建置、部署仍然全部在 GitHub 的 runner 上執行，本機只負責「敲一下門」。
+`scripts/refresh-pages.ps1` 只是選用的手動備援（例如 fork 後首次觸發或停用自我續跑時），
+可在專案目錄執行 `gh auth login` 後手動跑：
 
 ```powershell
-# 手動跑一次
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\refresh-pages.ps1
-
-# 排程器工作（本機）
-schtasks /Query /TN gupiao-huobi-pages-refresh /FO LIST /V
-
-# GitHub cron 生效後，刪掉本機排程器工作
-schtasks /Delete /TN gupiao-huobi-pages-refresh /F
+# 或指定倉庫
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\refresh-pages.ps1 -Repo owner/name
 ```
 
-排程器工作每 15 分鐘跑一次，日誌寫在 `.local\pages-refresh.log`（`.local/` 不進版控）。
+腳本不寫死倉庫名稱，未指定 `-Repo` 時由 `gh repo view` 取得目前倉庫；日誌寫在
+`.local\pages-refresh.log`（`.local/` 不進版控）。
 
 ---
 

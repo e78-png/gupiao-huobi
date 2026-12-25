@@ -929,7 +929,7 @@ async def _chat_completion(
     if key:
         headers["Authorization"] = f"Bearer {key}"
     if candidate.get("provider") == "openrouter":
-        headers["HTTP-Referer"] = "http://127.0.0.1:8000"
+        headers["HTTP-Referer"] = os.environ.get("GUP_PUBLIC_URL") or "https://github.com/e78-png/gupiao-huobi"
         headers["X-Title"] = "gupiao-huobi-agent"
     body: dict = {
         "model": candidate["model"],
@@ -1101,7 +1101,7 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "本專案有兩種執行方式：\n"
-            "・常駐本機版：Python FastAPI 後端 + 排程抓資料 + SQLite，啟動 http://127.0.0.1:8000；AI 諮詢可用工具查詢完整資料，預設免費雲端 API 優先、本機免費節點次之。\n"
+            "・常駐本機版：Python FastAPI 後端 + 排程抓資料 + SQLite，預設 http://127.0.0.1:8000（可用 GUP_HOST／GUP_PORT 或 PORT 覆寫）；AI 諮詢可用工具查詢完整資料，預設免費雲端 API 優先、本機免費節點次之。\n"
             "・靜態版（STATIC_MODE，GitHub Pages）：由 GitHub Actions 每 15 分鐘抓一次公開來源寫成靜態 JSON；沒有後端，但右下角 AI 諮詢仍可在瀏覽器直接呼叫免金鑰免費雲端端點（Kilo Auto Free、LLM7.io、OVHcloud）或自填 API Key，行情以頁面快照為準。\n"
             "下載專案後執行一鍵啟動腳本即可使用完整本機版。"
         ),
@@ -1214,7 +1214,7 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "需求：Python 3.11+（專案以 3.14 開發）與 Node.js（只有重新建置前端才需要）。\n"
-            "Windows 可用專案內的一鍵啟動腳本啟動後端與瀏覽器；後端預設 http://127.0.0.1:8000。Docker 部署與靜態 GitHub Pages 模式見 README。\n"
+            "Windows 用 scripts\\start-all.bat、macOS／Linux 用 sh scripts/start-all.sh 一鍵啟動；後端預設 http://127.0.0.1:8000（可用 GUP_HOST／GUP_PORT 覆寫）。Docker 部署與靜態 GitHub Pages 模式見 README。\n"
             "第一次開機台股日線回填需要約 2–3 分鐘，期間部分標的 K 線會陸續出現。AI 諮詢預設會自動使用免金鑰的免費雲端端點（Kilo Auto Free、LLM7.io、OVHcloud）；全部失敗才退回內建知識模式。也可在「模型設定」選免費本機節點、免費額度供應商或填自己的 API Key。"
         ),
         "keywords": ["安裝", "啟動", "下載", "執行", "怎麼用", "設定", "docker", "python", "node", "port", "8000", "回填"],

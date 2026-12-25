@@ -1,18 +1,15 @@
 # 手動觸發 GitHub Actions 的 Pages 更新（快照 → 靜態建置 → 部署到 GitHub Pages）。
 #
-# 為什麼需要這個腳本：
-#   .github/workflows/pages.yml 已經寫好 GitHub 內建的 `schedule`（cron，每 15 分鐘）。
-#   但本倉庫的 cron 排程註冊尚未被 GitHub 排程器接管（實測兩個倉庫、兩種 cron 寫法、
-#   超過 2.5 小時都沒有任何 `event: schedule` 的執行）。
-#   在排程器接管之前，用 Windows 排程器定期執行這個腳本去觸發同一個 workflow，
-#   讓公開網址的資料維持每 15 分鐘更新。
-#   GitHub cron 一旦生效，就可以把 Windows 排程器工作刪掉。
+# 主要更新機制是 .github/workflows/pages-scheduler.yml：每次 Pages 部署完成後，
+# 依已部署的 data/meta.json 間隔自我續跑下一次更新，不需要本機常駐。
+# 本腳本僅供手動備援（例如 fork 後首次手動觸發，或 workflow 自我續跑被停用時使用）。
 #
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\refresh-pages.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\refresh-pages.ps1 -Repo owner/name
 #
 param(
-    [string]$Repo = 'e78-png/gupiao-huobi'
+    [string]$Repo = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +21,12 @@ if (-not (Test-Path $logDir)) {
 $log = Join-Path $logDir 'pages-refresh.log'
 
 try {
+    if (-not $Repo) {
+        $Repo = (& gh repo view --json nameWithOwner --jq .nameWithOwner).Trim()
+        if (-not $Repo) {
+            throw 'Could not determine repository. Run inside the repository or pass -Repo owner/name.'
+        }
+    }
     $output = & gh workflow run pages.yml --repo $Repo 2>&1
     $line = '[{0}] OK   {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), ($output -join ' ')
 } catch {

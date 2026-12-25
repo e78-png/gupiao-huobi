@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 
 PORT="${1:-8000}"
 HOST="${2:-127.0.0.1}"
+export GUP_PORT="$PORT"
+export GUP_HOST="$HOST"
 
 if [ -x ".venv/Scripts/python.exe" ]; then
     VENV_PY=".venv/Scripts/python.exe"

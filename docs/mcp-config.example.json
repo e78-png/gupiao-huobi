@@ -1,5 +1,5 @@
 {
-  "_note": "Windows 範例。macOS／Linux 請把 command 改為 <專案目錄>/.venv/bin/python、PYTHONPATH 改為 <專案目錄>/backend。MiniMax Code profile 的 mcpServers 設定沒有 cwd 欄位，所以改用 env.PYTHONPATH 指向 backend；手動啟動 server 時才需要 cd backend。",
+  "_note": "Windows 範例。macOS／Linux 請把 command 改為 <專案目錄>/.venv/bin/python、PYTHONPATH 改為 <專案目錄>/backend。用 env.PYTHONPATH 指向 backend 可讓 server 不依賴工作目錄，也相容沒有 cwd 欄位的 MCP 用戶端；手動啟動 server 時才需要 cd backend。",
   "mcpServers": {
     "guba-market": {
       "command": "<專案目錄>\\.venv\\Scripts\\python.exe",

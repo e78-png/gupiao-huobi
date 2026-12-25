@@ -31,7 +31,7 @@ SYMBOLS_FILE = BACKEND_DIR / "config" / "symbols.json"
 DB_PATH = _env_path("GUP_DB_PATH", DATA_DIR / "market.db")
 
 # 監聽位址與埠：容器與 PaaS 一定要 0.0.0.0，由平台注入的 PORT 決定。
-# 多數平台（Render／Cloud Run／Railway…）注入的是 PORT，所以這裡兩種都认得：
+# 多數平台（Render／Cloud Run／Railway…）注入的是 PORT，所以這裡兩種都認得：
 #   GUP_PORT 優先，其次 PORT，最後 8000。
 API_HOST = os.environ.get("GUP_HOST", "127.0.0.1").strip() or "127.0.0.1"
 API_PORT = int(

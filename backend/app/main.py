@@ -249,7 +249,7 @@ async def meta() -> dict:
             ],
             "not_included": ["World Monitor", "Orodruin", "RSSHub 的程式碼與輸出"],
             "storage": "新聞只存標題、摘要、來源、發布時間與連結；不存全文、不轉載全文。",
-            "scope": "純本機 127.0.0.1 使用，未提供公開散布管道。",
+            "scope": "預設只綁 127.0.0.1；可用 Docker／PaaS 或靜態 Pages 自行部署，但只提供摘要與原文連結，不提供公開資料轉發 API。",
         },
     }
 

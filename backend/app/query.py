@@ -11,9 +11,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import db
-from .config import load_symbols
+from .config import API_HOST, API_PORT, load_symbols
 
 import pandas as pd
+
+START_SERVICE_HINT = "Windows 執行 scripts\\start-all.bat；macOS／Linux 執行 sh scripts/start-all.sh"
 
 # 市場支援狀態：只列這一輪真的做出來的
 MARKETS: dict[str, dict[str, Any]] = {
@@ -273,8 +275,8 @@ def get_quote(symbol: str) -> dict:
     if not row:
         raise QueryError(
             "data_not_available",
-            f"本機快取沒有 {key} 的報價。請先啟動後端服務"
-            f"（scripts\\start-all.bat）讓排程器抓取，或用 CLI 的 --refresh 即時抓一次。",
+            f"本機快取沒有 {key} 的報價。請先啟動後端服務讓排程器抓取"
+            f"（{START_SERVICE_HINT}），或用 CLI 的 --refresh 即時抓一次。",
             {"symbol": key, "market": market},
         )
     return public_quote(row)
@@ -323,7 +325,7 @@ def get_news(market: str = "tw", limit: int = 50) -> dict:
     if not rows:
         raise QueryError(
             "data_not_available",
-            f"本機快取沒有 {key} 的新聞。請先啟動後端服務（scripts\\start-all.bat），"
+            f"本機快取沒有 {key} 的新聞。請先啟動後端服務（{START_SERVICE_HINT}），"
             f"排程器會定期抓取 RSS。",
             {"market": key},
         )
@@ -424,7 +426,7 @@ def _strategy_frame(symbol: str, interval: str = "1d", limit: int = 400):
         raise QueryError(
             "data_not_available",
             f"本機快取沒有 {key} 的 {interval} K 線，無法計算策略訊號。"
-            f"請先啟動後端服務（scripts\\start-all.bat）讓排程器回填歷史。",
+            f"請先啟動後端服務（{START_SERVICE_HINT}）讓排程器回填歷史。",
             {"symbol": key, "interval": interval},
         )
     return market, key, tech.frame(bars)
@@ -766,27 +768,38 @@ def check_health(include_service: bool = True) -> dict:
     return status
 
 
+def _local_api_base() -> str:
+    """由 GUP_HOST／GUP_PORT（或 PORT）推導出實際可連線的本機 API 位址。"""
+    host = API_HOST.strip() or "127.0.0.1"
+    if host in ("0.0.0.0", "::", "[::]"):
+        host = "127.0.0.1"
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{API_PORT}"
+
+
 def _probe_service() -> dict:
-    """探測本機 API（127.0.0.1:8000）是否活著。"""
+    """探測本機 API 是否活著（依啟動時的 GUP_HOST／GUP_PORT 設定）。"""
+    base = _local_api_base()
     try:
         import httpx
 
         from .net import make_ssl_context
 
         with httpx.Client(timeout=3.0, verify=make_ssl_context()) as client:
-            resp = client.get("http://127.0.0.1:8000/api/health")
+            resp = client.get(f"{base}/api/health")
         return {
             "reachable": True,
             "status_code": resp.status_code,
-            "url": "http://127.0.0.1:8000",
+            "url": base,
             "health": resp.json() if resp.status_code == 200 else None,
         }
     except Exception as exc:
         return {
             "reachable": False,
-            "url": "http://127.0.0.1:8000",
+            "url": base,
             "reason": f"無法連線後端服務（{type(exc).__name__}）；"
-            f"請執行 scripts\\start-all.bat 啟動。",
+            f"請先啟動後端服務（{START_SERVICE_HINT}）。",
         }
 
 
