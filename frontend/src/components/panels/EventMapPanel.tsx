@@ -7,6 +7,7 @@ import { CanvasRenderer } from "echarts/renderers";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { formatDateTime } from "../../lib/format";
+import { CHART_TOOLTIP } from "../../lib/chartTooltip";
 import type { EventItem, EventsPayload } from "../../types";
 
 echarts.use([MapChart, ScatterChart, GeoComponent, TooltipComponent, CanvasRenderer]);
@@ -75,10 +76,7 @@ export function EventMapPanel({
       animation: false,
       tooltip: {
         trigger: "item",
-        backgroundColor: "rgba(17, 20, 28, 0.96)",
-        borderColor: "rgba(238, 240, 245, 0.16)",
-        borderWidth: 1,
-        textStyle: { color: "#eef0f5", fontSize: 12 },
+        ...CHART_TOOLTIP,
         formatter: (params: unknown) => {
           const data = params as { data?: { item?: EventItem } };
           const item = data?.data?.item;
@@ -86,16 +84,18 @@ export function EventMapPanel({
           const link = item.link
             ? '<a href="' +
               escapeHtml(item.link) +
-              '" target="_blank" rel="noopener noreferrer" style="color:#d9a441">原文</a>'
+              '" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent)">原文</a>'
             : "";
           return (
-            '<div style="max-width:260px">' +
+            '<div style="display:flex;flex-direction:column;gap:2px">' +
+            '<div style="font-weight:600">' +
             escapeHtml(item.country_name) +
             " · " +
             escapeHtml(String(item.count)) +
-            " 則<br/>" +
+            " 則</div>" +
+            "<div>" +
             escapeHtml(item.title) +
-            "<br/>" +
+            "</div>" +
             link +
             "</div>"
           );

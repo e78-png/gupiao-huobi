@@ -7,6 +7,7 @@ import { CanvasRenderer } from "echarts/renderers";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { api } from "../../lib/api";
+import { CHART_TOOLTIP } from "../../lib/chartTooltip";
 import { formatDateTime, num, signed, toneClass } from "../../lib/format";
 import type { MacroPayload, MacroSeries } from "../../types";
 
@@ -24,13 +25,6 @@ type Props = {
 };
 
 const MISSING = "尚未提供";
-
-const TOOLTIP_STYLE = {
-  backgroundColor: "rgba(17, 20, 28, 0.96)",
-  borderColor: "rgba(238, 240, 245, 0.16)",
-  borderWidth: 1,
-  textStyle: { color: "#eef0f5", fontSize: 12 },
-};
 
 /** 殖利率曲線的天期順序（由短到長）。 */
 const TENORS: { id: string; label: string }[] = [
@@ -288,7 +282,7 @@ export function MacroPanel({ refreshKey = 0 }: Props) {
       },
       tooltip: {
         trigger: "axis",
-        ...TOOLTIP_STYLE,
+        ...CHART_TOOLTIP,
         formatter: (params: unknown) => {
           const list = (Array.isArray(params) ? params : [params]) as {
             axisValue?: string;
@@ -353,7 +347,7 @@ export function MacroPanel({ refreshKey = 0 }: Props) {
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        ...TOOLTIP_STYLE,
+        ...CHART_TOOLTIP,
         formatter: (params: unknown) => {
           const list = (Array.isArray(params) ? params : [params]) as {
             name?: string;

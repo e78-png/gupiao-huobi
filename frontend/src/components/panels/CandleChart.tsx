@@ -836,9 +836,9 @@ export function CandleChart({
     >
       <div ref={containerRef} className="h-full w-full" />
       {showCrosshairLegend && hover ? (
-        <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-[6px] border border-line bg-ink-900/95 px-2.5 py-2 text-label leading-[1.4] text-fg-2 shadow-[0_8px_20px_rgba(0,0,0,0.35)]">
-          <div className="mono tnum text-fg">{formatBarTime(hover.ts, interval)}</div>
-          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+        <div className="pointer-events-none absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)] rounded-control border border-line-strong bg-ink-900/95 px-3 py-2 text-body leading-[1.45] text-fg-2 shadow-[0_8px_20px_rgba(0,0,0,0.35)]">
+          <div className="mono tnum font-semibold text-fg">{formatBarTime(hover.ts, interval)}</div>
+          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
             <ReadoutCell label="開" value={formatPrice(hover.open)} />
             <ReadoutCell label="高" value={formatPrice(hover.high)} />
             <ReadoutCell label="低" value={formatPrice(hover.low)} />

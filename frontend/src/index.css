@@ -102,8 +102,10 @@
    * ECharts 容器：echarts-for-react 會在內層 div 寫死像素寬度，視窗改大小時
    * 內層不會跟著縮小，canvas 就會溢出頁面（水平捲動）。強制內層跟著父層寬度，
    * 讓 chart.resize() 量到的是實際欄寬。
+   * 只套第一個子節點（圖表層）；提示框也是直接子節點，套到它會把提示框撐成
+   * 整張圖的大小。
    */
-  .echarts-for-react > div {
+  .echarts-for-react > div:first-child {
     width: 100% !important;
     height: 100% !important;
   }
@@ -252,6 +254,33 @@
 
   .tnum {
     font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * ECharts 滑鼠提示框：字級跟隨內文、內距收斂，寬度隨內容收縮並限制在
+   * 圖表與視窗內；內容太長時換行，而不是把框拉成固定大長方形。
+   * ECharts 會把樣式寫成 inline，所以需要 !important 才能讓主題 token 生效。
+   */
+  .echarts-tooltip {
+    max-width: min(20rem, calc(100vw - 2rem), 100%);
+    padding: 7px 10px !important;
+    border-width: 1px !important;
+    border-radius: 8px !important;
+    background-color: var(--color-ink-900) !important;
+    border-color: var(--color-line-strong) !important;
+    color: var(--color-fg) !important;
+    font-family: var(--font-sans) !important;
+    font-size: 14px !important;
+    line-height: 1.55 !important;
+    letter-spacing: 0;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36) !important;
+  }
+
+  [data-theme="light"] .echarts-tooltip {
+    box-shadow: 0 10px 28px rgba(16, 20, 28, 0.18) !important;
   }
 
   .rise {
