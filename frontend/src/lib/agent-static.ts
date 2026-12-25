@@ -207,7 +207,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "下載後怎麼啟動與設定 AI",
     tab: "總覽",
     text:
-      "需求：Python 3.11+（專案以 3.14 開發）與 Node.js（只有重新建置前端才需要）。Windows 可用一鍵啟動腳本；後端預設 http://127.0.0.1:8000。AI 諮詢預設自動使用免金鑰免費雲端端點（Kilo Auto Free、LLM7.io、OVHcloud），任何裝置連網即可用；全部失敗才退回內建知識模式。也可在「模型」設定選免費額度供應商或填自己的 API Key。靜態 Pages 版沒有後端，改由瀏覽器直連免費端點，金鑰只存在該瀏覽器。",
+      "本機安裝需求：Python 3.11+（專案以 3.14 開發）與 Node.js 20.19+／22.12+（含 npm，用來建置前端）。Windows 可用 scripts\\install-deps.bat 與 scripts\\start-all.bat 一鍵安裝啟動；macOS／Linux 用 scripts/install-deps.sh 與 scripts/start-all.sh，或直接用 Docker（docker compose up -d）。後端預設 http://127.0.0.1:8000，首次啟動會自動建立 data/market.db，不需任何 API Key。AI 諮詢預設自動使用免金鑰免費雲端端點（Kilo Auto Free、LLM7.io、OVHcloud），任何裝置連網即可用；全部失敗才退回內建知識模式。也可在「模型」設定選免費額度供應商或填自己的 API Key。靜態 Pages 版沒有後端，改由瀏覽器直連免費端點，金鑰只存在該瀏覽器。",
     keywords: ["安裝", "啟動", "下載", "執行", "怎麼用", "設定", "docker", "python", "node", "8000", "api key", "金鑰"],
   },
   {

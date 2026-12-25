@@ -1,7 +1,7 @@
 """股鰾貨幣 MCP server（stdio）。
 
-只讀本機既有資料與快取，沿用 backend/app/query.py 與既有的 provider 設定，
-不另寫一套抓取邏輯，也不對資料庫做任何寫入。
+以唯讀查詢本機既有資料與快取為主，沿用 backend/app/query.py 與既有的 provider 設定，
+不另寫一套抓取邏輯；只有 get_settings／set_settings 會讀寫前端自訂設定。
 
 啟動：
     python -m app.mcp_server
@@ -28,7 +28,7 @@ server = MCPServer(
     version="1.0.0",
     instructions=(
         "股鰾貨幣行情查詢（台股上市＋美股＋加密貨幣＋黃金＋新聞＋社群情緒＋全球事件＋總體）。"
-        "所有工具都是唯讀，資料來自本機 SQLite 快取"
+        "除 get_settings／set_settings 會讀寫前端設定外，其餘工具都是唯讀查詢，資料來自本機 SQLite 快取"
         "（由 scripts\\start-all.bat 啟動的後端服務持續寫入）。"
         "美股為 yfinance 每日收盤的非即時資料，介面與回傳都必須標示延遲。"
         "若回傳 data_not_available / market_not_supported / feature_not_available，"
@@ -535,17 +535,6 @@ def set_settings(settings: dict) -> dict:
         raise ToolError(str(exc)) from None
 
 
-def main() -> None:
-    try:
-        server.run("stdio")
-    except KeyboardInterrupt:
-        pass
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-
-
 @server.tool(
     name="get_portfolio_allocation",
     description=(
@@ -578,4 +567,15 @@ def get_fundamentals(symbol: str) -> dict:
     except QueryError as err:
         raise _fail(err)
     return payload
+
+
+def main() -> None:
+    try:
+        server.run("stdio")
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 

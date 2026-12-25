@@ -2,8 +2,19 @@
 
 台股（上市）＋美股＋加密貨幣的行情檢視器，外加新聞、Stocktwits 社群情緒與 GDELT 全球事件地圖。
 可在本機跑（127.0.0.1）、也可用容器部署到外部常駐平台（Docker／Compose 都備好了）。
-架構依據 `docs/2026-12-11-開源方案調查與架構建議.md` 的「組合 A」，
-2026-12-13 的擴充（美股／新聞／社群／事件地圖）規格見 `docs/2026-12-13-擴充實作規格.md`。
+公開的實作說明與規格放在 `docs/`（例如 `docs/2026-12-13-擴充實作規格.md`）。
+
+## 環境需求
+
+本機安裝支援 Windows、macOS 與 Linux；不想裝本機環境的人可用下面的 Docker 方式。
+
+- **Python 3.11 以上**（專案以 3.14 開發，Docker 映像使用 3.12；Windows 安裝腳本也支援 `py -3`）
+- **Node.js 20.19+ 或 22.12+**（含 npm；用來建置前端，Vite 7 的要求）
+- **連外網路**：行情／新聞／事件來源都是公開端點，AI 諮詢預設使用免金鑰免費端點，
+  啟動與基本使用不需要任何 API Key 或憑證
+- 首次安裝會下載 Python 與 npm 套件，並自動建立 `.venv`、`node_modules`、`frontend/dist`；
+  首次啟動會自動建立 `data/market.db`。這些都是執行期產物，不進版控也不需手動準備
+- 安裝腳本會先檢查 Python／Node 版本，缺少或太舊時會直接指出並中止，不會假裝安裝完成
 
 ## 容器部署（常駐後端，可放外部平台）
 
@@ -49,21 +60,32 @@ Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
 
 ## 快速啟動
 
+### Windows
+
 ```bat
-:: 第一次：安裝套件（Python venv + npm）
+:: 第一次：檢查前置並安裝套件（Python venv + 後端 + MCP + npm）
 scripts\install-deps.bat
 
-:: 之後每次：一鍵啟動（建置前端 → 啟動後端並一併提供前端）
+:: 之後每次：一鍵啟動（缺前端建置時會先建置，再啟動後端並一併提供前端）
 scripts\start-all.bat
 ```
 
-開瀏覽器打 **http://127.0.0.1:8000/**（桌機與手機同一頁，響應式）。
-指定 port：`scripts\start-all.bat 8100`。
+### macOS / Linux（或 Windows 的 Git Bash）
 
-> **想讓服務在關掉終端機後繼續跑**，用 PowerShell 脫離式啟動（會在背景常駐）：
+```sh
+sh scripts/install-deps.sh
+sh scripts/start-all.sh
+```
+
+首次安裝完成後，開瀏覽器打 **http://127.0.0.1:8000/**（桌機與手機同一頁，響應式）。
+指定 port：`scripts\start-all.bat 8100` 或 `sh scripts/start-all.sh 8100`；
+第二個參數可指定監聽位址（預設 `127.0.0.1`，例如 `sh scripts/start-all.sh 8000 0.0.0.0`）。
+
+> **想讓服務在關掉終端機後繼續跑**，Windows 用 PowerShell 脫離式啟動（會在背景常駐）：
 > ```powershell
 > Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','cd /d <專案目錄> && scripts\start-all.bat' -WindowStyle Hidden
 > ```
+> macOS／Linux 可用 `nohup sh scripts/start-all.sh >/tmp/gupiao.log 2>&1 &`。
 > 直接在前景執行時，行程會跟著終端機一起結束；資料仍會留在 `data/market.db`，
 > 下次啟動就會接續更新。
 
@@ -73,6 +95,8 @@ scripts\start-all.bat
 scripts\start-backend.bat        :: 另開一個終端機跑後端
 scripts\start-frontend-dev.bat    :: Vite dev server，http://127.0.0.1:5173
 ```
+
+macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && npm run dev`。
 
 ## 資料來源
 
@@ -164,12 +188,15 @@ scripts\cli.bat --json quote 2330             :: 機器可讀輸出
 ```
 
 抓不到資料時回**明確錯誤**而不是假資料（例如 `✗ [data_not_available] …`，exit code 1）。
+macOS／Linux 用 `sh scripts/cli.sh …` 取代 `scripts\cli.bat …`。
 細節見 [docs/2026-12-12-CLI與MCP介面.md](docs/2026-12-12-CLI與MCP介面.md)。
 
 ## MCP server（stdio，給 AI 代理用）
 
 讓 MiniMax Code 這類代理直接查資料，不必開瀏覽器或翻檔案。
-官方 MCP Python SDK（`mcp` 2.3.0，MIT）實作，**唯讀**本機快取，不另寫抓取邏輯。
+官方 MCP Python SDK（`backend/requirements-mcp.txt` 限制 `mcp>=2.3,<3`，MIT）實作，
+以唯讀查詢本機快取為主（只有 `get_settings`／`set_settings` 會讀寫前端設定），不另寫抓取邏輯。
+`scripts\install-deps.bat`／`scripts/install-deps.sh` 已包含 MCP 套件安裝。
 
 ```bat
 .venv\Scripts\python.exe -m pip install -r backend\requirements-mcp.txt
@@ -177,25 +204,32 @@ cd /d <專案目錄>\backend
 ..\.venv\Scripts\python.exe -m app.mcp_server
 ```
 
-工具（13 個）：`get_quote(symbol)`、`get_candles(symbol, interval, limit)`、
+```sh
+# macOS / Linux
+.venv/bin/python -m pip install -r backend/requirements-mcp.txt
+cd backend
+../.venv/bin/python -m app.mcp_server
+```
+
+工具（23 個）：`get_quote(symbol)`、`get_candles(symbol, interval, limit)`、
 `get_indicators(symbol, interval, limit)`、`list_watchlist(market)`、`check_service_health()`、
 `get_news(market, limit)`（台股／美股 RSS）、`get_sentiment(symbol, limit)`（Stocktwits）、
-`get_events(query, limit)`（GDELT 事件）、`list_strategies()`（策略目錄與公開出處）、
+`get_events(query, limit)`（GDELT 事件）、`get_gold()`、`get_macro()`、`get_overview()`、
+`get_analysis(symbol, interval, limit)`、`list_strategies()`（策略目錄與公開出處）、
 `get_signals(symbol, strategy)`（策略訊號與判定理由）、
 `get_overlays(symbol, interval, limit, strategies)`（圖上疊加標註）、
 `run_backtest(symbol, strategy, interval, limit)`（以實際 K 線回測）、
+`run_param_test(...)`（策略參數測試）、
 `get_strategy_tutorial(symbol, strategy, interval, limit)`（策略教學步驟：這是什麼、優點、
-缺點、適用情況，以及「在這張圖上怎麼看訊號」——最後一步的數值由實際 K 線算出）。
+缺點、適用情況，以及「在這張圖上怎麼看訊號」——最後一步的數值由實際 K 線算出）、
+`get_world_summary(query, limit)`、`get_portfolio_allocation(strategy, lookback)`、
+`get_fundamentals(symbol)`、`get_settings()`、`set_settings(settings)`。
 每個工具的回傳 JSON 都附欄位說明（`fields`），失敗時 `isError=true` 且內容為
 帶 `kind` 的 JSON；回傳值全部來自實際查詢，沒有寫死的示範資料。
 
-MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-config.example.json)
-
-> **本機狀態**：已用上表設定註冊進當前 MiniMax Code profile（server 名稱 `guba-market`，stdio，enabled）。
-> profile 設定沒有 `cwd` 欄位，改用 `env.PYTHONPATH` 指向 `backend`；已用 `backend/tools/mcp_probe.py`
-> 以完全相同的註冊參數實測：握手成功、13 個工具可列出、`get_quote(2330)` 正常回價，
-> `list_strategies`／`get_signals`／`get_overlays`／`run_backtest`／`get_strategy_tutorial`
-> 五個策略工具亦已逐一呼叫成功。
+接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-config.example.json)（Windows 路徑；
+macOS／Linux 請把 command 改為 `.venv/bin/python`、`PYTHONPATH` 改為 `backend`）。
+可用 `backend/tools/mcp_probe.py` 以中性工作目錄實測握手、工具列表與 `get_quote(2330)`。
 
 ```json
 {
@@ -256,7 +290,7 @@ MiniMax Code 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-conf
   但它需要額外啟動各平台約 90–100MB 的執行期子行程，對「下載打開就能用」的目標太重，
   因此諮詢代理用原生 Python 實作；模型呼叫走標準 OpenAI `/chat/completions`，
   可直接指向任何相容端點。若要用支援 MCP 的代理（包含 DeepSeek Harness 或其他
-  MCP 客戶端），可接既有的 `backend/app/mcp_server.py`，工具與本代理同為唯讀。
+  MCP 客戶端），可接既有的 `backend/app/mcp_server.py`（查詢工具唯讀，另提供前端設定讀寫）。
 
 ## 專案結構
 

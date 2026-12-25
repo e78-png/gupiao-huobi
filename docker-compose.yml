@@ -1,3 +1,5 @@
+name: gupiao-huobi
+
 services:
   gupiao-huobi:
     build: .
