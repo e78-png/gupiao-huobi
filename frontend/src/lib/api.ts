@@ -23,6 +23,9 @@ import type {
   OverviewItem,
   OverviewMarket,
   OverviewPayload,
+  PaperOrderInput,
+  PaperPayload,
+  PaperResetInput,
   ParamTestPayload,
   ReadLaterInput,
   ReadLaterItem,
@@ -45,6 +48,12 @@ import { STATIC_MODE, loadMeta, loadSymbolFile } from "./static";
 import { fetchData } from "./static-data";
 import { staticAgentApi } from "./agent-static";
 import { staticDailyReport, staticGenerateDailyReport } from "./daily-static";
+import {
+  localPaperCancel,
+  localPaperGet,
+  localPaperOrder,
+  localPaperReset,
+} from "./paper-local";
 
 /** 後端 base；留空＝同源（dev 由 Vite proxy 轉發到 127.0.0.1:8000） */
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
@@ -360,6 +369,15 @@ const liveApi = {
     ),
   generateDailyReport: () =>
     sendJson<DailyReportPayload>("POST", "/api/daily-report/generate", {}),
+
+  /* 虛擬交易（模擬，不連券商） */
+  paper: () => getJson<PaperPayload>("/api/paper"),
+  placePaperOrder: (input: PaperOrderInput) =>
+    sendJson<PaperPayload>("POST", "/api/paper/orders", input),
+  cancelPaperOrder: (id: string) =>
+    deleteJson<PaperPayload>("/api/paper/orders/" + encodeURIComponent(id)),
+  resetPaper: (input: PaperResetInput) =>
+    sendJson<PaperPayload>("POST", "/api/paper/reset", input),
 };
 
 const READ_LATER_STORAGE_KEY = "gupiao-read-later-v1";
@@ -748,6 +766,12 @@ const staticApi = {
   },
   dailyReport: (date = "") => staticDailyReport(date || undefined),
   generateDailyReport: () => staticGenerateDailyReport(),
+
+  /* 靜態版虛擬交易存在 localStorage；價格取快照最新報價 */
+  paper: () => localPaperGet(),
+  placePaperOrder: (input: PaperOrderInput) => localPaperOrder(input),
+  cancelPaperOrder: (id: string) => localPaperCancel(id),
+  resetPaper: (input: PaperResetInput) => localPaperReset(input),
 };
 
 export const api = (STATIC_MODE ? staticApi : liveApi) as typeof liveApi;

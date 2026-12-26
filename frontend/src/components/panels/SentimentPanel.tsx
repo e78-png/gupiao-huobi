@@ -39,7 +39,7 @@ export function SentimentPanel({ payload, error, loading, symbol }: Props) {
   const share = (value: number) => (total > 0 ? (value / total) * 100 : 0);
 
   return (
-    <Card className="rise flex min-h-0 flex-col">
+    <Card className="rise flex min-h-0 flex-col" data-tour="news-sentiment">
       <CardHeader>
         <CardTitle>社群情緒</CardTitle>
         <CardDescription className="mono">

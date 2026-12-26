@@ -246,7 +246,7 @@ export function ReadingPanel({ onOpenSymbol }: Props) {
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] xl:items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] xl:items-start" data-tour="reading-root">
         <Card className="rise min-w-0">
           <CardHeader className="flex-wrap gap-3 px-4 py-3 sm:px-5">
             <div className="flex min-w-0 flex-col">

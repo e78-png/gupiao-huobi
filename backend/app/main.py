@@ -492,6 +492,56 @@ async def daily_report_generate() -> dict:
     return await daily_report.generate(force=True)
 
 
+@app.get("/api/paper")
+async def paper_get() -> dict:
+    """虛擬交易帳戶總覽：現金、持倉損益、委託紀錄與策略統計（模擬，不連券商）。"""
+    from . import paper
+
+    return paper.get_payload()
+
+
+@app.post("/api/paper/orders")
+async def paper_order_post(payload: dict) -> dict:
+    """送出虛擬委託（市價／限價、買進／賣出、可標記策略）。"""
+    from . import paper
+
+    try:
+        return paper.place_order(payload)
+    except paper.PaperError as err:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": {"kind": err.kind, "message": err.message}},
+        )
+
+
+@app.delete("/api/paper/orders/{order_id}")
+async def paper_order_cancel(order_id: str) -> dict:
+    """取消虛擬掛單，釋放保留的資金或庫存。"""
+    from . import paper
+
+    try:
+        return paper.cancel_order(order_id.strip())
+    except paper.PaperError as err:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": {"kind": err.kind, "message": err.message}},
+        )
+
+
+@app.post("/api/paper/reset")
+async def paper_reset(payload: dict) -> dict:
+    """重設虛擬帳戶（可自訂初始台幣／美元現金），並清空委託與持倉。"""
+    from . import paper
+
+    try:
+        return paper.reset_account(payload)
+    except paper.PaperError as err:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": {"kind": err.kind, "message": err.message}},
+        )
+
+
 @app.get("/api/sentiment")
 async def sentiment(
     symbol: str = Query(...),

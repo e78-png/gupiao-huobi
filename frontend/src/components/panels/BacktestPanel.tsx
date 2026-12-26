@@ -1050,7 +1050,7 @@ export function BacktestPanel({
   const paramKeys = Object.keys(current?.params ?? {});
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="strategy-backtest">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>回測與參數測試</CardTitle>

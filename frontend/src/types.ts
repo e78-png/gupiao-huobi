@@ -1316,3 +1316,164 @@ export interface DailyReportPayload {
   digest: DailyReportDigest | null;
   history: DailyReportHistoryItem[];
 }
+
+/* ------------------------------------------------------------------ *
+ * 虛擬交易（紙上交易模擬；不連券商、不下真實委託）
+ * ------------------------------------------------------------------ */
+
+export type PaperSide = "buy" | "sell";
+export type PaperOrderType = "market" | "limit";
+export type PaperOrderStatus = "pending" | "filled" | "cancelled" | "rejected";
+
+export interface PaperAccount {
+  cash_twd: number;
+  cash_usd: number;
+  initial_twd: number;
+  initial_usd: number;
+  reserved_twd: number;
+  reserved_usd: number;
+  available_twd: number;
+  available_usd: number;
+  created_at: number;
+  reset_at: number;
+}
+
+export interface PaperFx {
+  usd_twd: number | null;
+  point: string | null;
+  source: string;
+}
+
+export interface PaperSummary {
+  cash_twd: number;
+  cash_usd: number;
+  market_value_twd: number;
+  market_value_usd: number;
+  equity_twd: number;
+  equity_usd: number;
+  equity_total_twd: number | null;
+  initial_total_twd: number | null;
+  total_return_twd: number | null;
+  total_return_pct: number | null;
+  unrealized_twd: number;
+  unrealized_usd: number;
+  realized_twd: number;
+  realized_usd: number;
+  fees_twd: number;
+  fees_usd: number;
+  taxes_twd: number;
+  taxes_usd: number;
+  missing_quotes: string[];
+}
+
+export interface PaperPosition {
+  symbol: string;
+  name: string;
+  market: string;
+  strategy: string;
+  strategy_name: string;
+  currency: string;
+  quantity: number;
+  avg_cost: number;
+  price: number | null;
+  cost_basis: number;
+  market_value: number | null;
+  unrealized_pnl: number | null;
+  unrealized_pct: number | null;
+  realized_pnl: number;
+  quote_as_of: string | null;
+  quote_source: string | null;
+  delayed: boolean;
+  change_pct: number | null;
+}
+
+export interface PaperOrder {
+  id: string;
+  ts: number;
+  updated_at: number | null;
+  market: string;
+  symbol: string;
+  name: string | null;
+  side: PaperSide;
+  order_type: PaperOrderType;
+  quantity: number;
+  limit_price: number | null;
+  status: PaperOrderStatus;
+  filled_price: number | null;
+  filled_qty: number;
+  gross: number | null;
+  fee: number;
+  tax: number;
+  currency: string;
+  strategy: string;
+  strategy_name: string | null;
+  realized_pnl: number | null;
+  note: string | null;
+  quote_price: number | null;
+  quote_ts: number | null;
+  quote_source: string | null;
+  quote_as_of: string | null;
+}
+
+export interface PaperStrategyStat {
+  strategy: string;
+  name: string;
+  buys: number;
+  sells: number;
+  filled_orders: number;
+  pending_orders: number;
+  open_positions: number;
+  fees_twd: number;
+  fees_usd: number;
+  taxes_twd: number;
+  taxes_usd: number;
+  realized_twd: number;
+  realized_usd: number;
+  unrealized_twd: number;
+  unrealized_usd: number;
+  realized_total_twd: number | null;
+  unrealized_total_twd: number | null;
+  total_pnl_twd: number | null;
+}
+
+export interface PaperFeeRule {
+  market: string;
+  label: string;
+  currency: string;
+  unit: string;
+  description: string;
+}
+
+export interface PaperPayload {
+  ok: boolean;
+  mode: string;
+  account: PaperAccount;
+  fx: PaperFx;
+  summary: PaperSummary;
+  positions: PaperPosition[];
+  orders: PaperOrder[];
+  strategy_stats: PaperStrategyStat[];
+  fee_schedule: PaperFeeRule[];
+  method: string;
+  disclaimer: string;
+  updated_at: number;
+  order?: PaperOrder;
+  message?: string;
+}
+
+export interface PaperOrderInput {
+  symbol: string;
+  market?: string;
+  name?: string;
+  side: PaperSide;
+  order_type: PaperOrderType;
+  quantity: number;
+  limit_price?: number | null;
+  strategy?: string;
+  strategy_name?: string;
+}
+
+export interface PaperResetInput {
+  initial_twd?: number;
+  initial_usd?: number;
+}

@@ -175,7 +175,7 @@ export function EventMapPanel({
 
   return (
     <>
-    <Card className="rise">
+    <Card className="rise" data-tour="events-map">
       <CardHeader className="px-4 py-2.5">
         <div className="flex min-w-0 flex-col">
           <CardTitle>全球事件地圖</CardTitle>

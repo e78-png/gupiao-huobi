@@ -118,7 +118,7 @@ export function PortfolioPanel({ refreshKey = 0 }: Props) {
   const computed = payload ? formatDateTime(payload.computed_at) : "—";
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="strategy-portfolio">
       <CardHeader className="flex-wrap items-start gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>跨市場配置</CardTitle>

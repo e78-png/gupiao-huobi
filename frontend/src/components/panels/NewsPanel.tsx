@@ -189,7 +189,7 @@ export function NewsPanel({
     const [hero, ...rest] = items;
     return (
       <>
-      <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
+      <section className="flex min-w-0 flex-col gap-3" aria-label={title} data-tour="news-board">
         <Card className="rise">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
             <div className="flex min-w-0 items-baseline gap-2">

@@ -84,7 +84,7 @@ export function SecFilingsPanel({ refreshKey = 0 }: Props) {
     : "尚未更新";
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="macro-filings">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>美股 SEC 申報（EDGAR）</CardTitle>

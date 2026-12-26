@@ -210,6 +210,57 @@ CREATE TABLE IF NOT EXISTS daily_reports (
     generated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_daily_reports_generated ON daily_reports(generated_at DESC);
+CREATE TABLE IF NOT EXISTS paper_account (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    cash_twd    REAL NOT NULL,
+    cash_usd    REAL NOT NULL,
+    initial_twd REAL NOT NULL,
+    initial_usd REAL NOT NULL,
+    created_at  INTEGER NOT NULL,
+    reset_at    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS paper_orders (
+    id            TEXT PRIMARY KEY,
+    ts            INTEGER NOT NULL,
+    updated_at    INTEGER,
+    market        TEXT NOT NULL,
+    symbol        TEXT NOT NULL,
+    name          TEXT,
+    side          TEXT NOT NULL,
+    order_type    TEXT NOT NULL,
+    quantity      REAL NOT NULL,
+    limit_price   REAL,
+    status        TEXT NOT NULL,
+    filled_price  REAL,
+    filled_qty    REAL NOT NULL DEFAULT 0,
+    gross         REAL,
+    fee           REAL NOT NULL DEFAULT 0,
+    tax           REAL NOT NULL DEFAULT 0,
+    currency      TEXT NOT NULL,
+    strategy      TEXT NOT NULL DEFAULT '',
+    strategy_name TEXT,
+    realized_pnl  REAL,
+    note          TEXT,
+    quote_price   REAL,
+    quote_ts      INTEGER,
+    quote_source  TEXT,
+    quote_as_of   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_paper_orders_ts ON paper_orders(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_paper_orders_status ON paper_orders(status);
+CREATE TABLE IF NOT EXISTS paper_positions (
+    symbol       TEXT NOT NULL,
+    strategy     TEXT NOT NULL DEFAULT '',
+    market       TEXT NOT NULL,
+    name         TEXT,
+    currency     TEXT NOT NULL,
+    quantity     REAL NOT NULL,
+    avg_cost     REAL NOT NULL,
+    realized_pnl REAL NOT NULL DEFAULT 0,
+    opened_at    INTEGER,
+    updated_at   INTEGER,
+    PRIMARY KEY (symbol, strategy)
+);
 """
 
 
@@ -227,7 +278,7 @@ def get_conn() -> sqlite3.Connection:
         return _conn
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str:
@@ -1283,3 +1334,161 @@ def list_daily_reports(limit: int = 14) -> list[dict]:
             }
         )
     return out
+
+
+# ---------- 虛擬交易（紙上交易模擬；與真實券商無關） ----------
+
+def paper_get_account() -> dict | None:
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM paper_account WHERE id = 1").fetchone()
+    return dict(row) if row else None
+
+
+def paper_reset_account(cash_twd: float, cash_usd: float) -> dict:
+    conn = get_conn()
+    now = int(time.time() * 1000)
+    with _lock:
+        existing = conn.execute("SELECT created_at FROM paper_account WHERE id = 1").fetchone()
+        created = int(existing["created_at"]) if existing else now
+        conn.execute(
+            "INSERT INTO paper_account (id, cash_twd, cash_usd, initial_twd, initial_usd, created_at, reset_at) "
+            "VALUES (1, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET cash_twd=excluded.cash_twd, cash_usd=excluded.cash_usd, "
+            "initial_twd=excluded.initial_twd, initial_usd=excluded.initial_usd, "
+            "reset_at=excluded.reset_at",
+            (cash_twd, cash_usd, cash_twd, cash_usd, created, now),
+        )
+        conn.execute("DELETE FROM paper_orders")
+        conn.execute("DELETE FROM paper_positions")
+        conn.commit()
+    return paper_get_account() or {}
+
+
+def paper_adjust_cash(twd_delta: float = 0.0, usd_delta: float = 0.0) -> dict:
+    conn = get_conn()
+    with _lock:
+        conn.execute(
+            "UPDATE paper_account SET cash_twd = cash_twd + ?, cash_usd = cash_usd + ? WHERE id = 1",
+            (twd_delta, usd_delta),
+        )
+        conn.commit()
+    return paper_get_account() or {}
+
+
+def paper_list_orders(limit: int = 200) -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM paper_orders ORDER BY ts DESC, id DESC LIMIT ?",
+        (max(1, min(int(limit), 500)),),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def paper_get_order(order_id: str) -> dict | None:
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM paper_orders WHERE id = ?", (order_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def paper_insert_order(order: dict) -> dict:
+    conn = get_conn()
+    columns = (
+        "id", "ts", "updated_at", "market", "symbol", "name", "side", "order_type",
+        "quantity", "limit_price", "status", "filled_price", "filled_qty", "gross",
+        "fee", "tax", "currency", "strategy", "strategy_name", "realized_pnl", "note",
+        "quote_price", "quote_ts", "quote_source", "quote_as_of",
+    )
+    clean: list = []
+    for col in columns:
+        value = order.get(col)
+        if value is None and col in ("fee", "tax", "filled_qty"):
+            value = 0
+        elif value is None and col == "strategy":
+            value = ""
+        clean.append(value)
+    with _lock:
+        conn.execute(
+            f"INSERT INTO paper_orders ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+            clean,
+        )
+        conn.commit()
+    return paper_get_order(order["id"]) or {}
+
+
+def paper_update_order(order_id: str, fields: dict) -> dict | None:
+    allowed = {
+        "updated_at", "status", "filled_price", "filled_qty", "gross", "fee", "tax",
+        "realized_pnl", "note", "quote_price", "quote_ts", "quote_source", "quote_as_of",
+    }
+    updates = {key: value for key, value in fields.items() if key in allowed}
+    if not updates:
+        return paper_get_order(order_id)
+    conn = get_conn()
+    sql = ", ".join(f"{key} = ?" for key in updates)
+    with _lock:
+        conn.execute(
+            f"UPDATE paper_orders SET {sql} WHERE id = ?",
+            [*updates.values(), order_id],
+        )
+        conn.commit()
+    return paper_get_order(order_id)
+
+
+def paper_list_positions() -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM paper_positions ORDER BY symbol, strategy"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def paper_get_position(symbol: str, strategy: str) -> dict | None:
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT * FROM paper_positions WHERE symbol = ? AND strategy = ?",
+        (symbol, strategy or ""),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def paper_upsert_position(position: dict) -> dict:
+    conn = get_conn()
+    now = int(time.time() * 1000)
+    with _lock:
+        conn.execute(
+            """
+            INSERT INTO paper_positions
+                (symbol, strategy, market, name, currency, quantity, avg_cost,
+                 realized_pnl, opened_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(symbol, strategy) DO UPDATE SET
+                market=excluded.market, name=excluded.name, currency=excluded.currency,
+                quantity=excluded.quantity, avg_cost=excluded.avg_cost,
+                realized_pnl=excluded.realized_pnl, updated_at=excluded.updated_at
+            """,
+            (
+                position["symbol"],
+                position.get("strategy") or "",
+                position["market"],
+                position.get("name"),
+                position["currency"],
+                position["quantity"],
+                position["avg_cost"],
+                position.get("realized_pnl") or 0.0,
+                position.get("opened_at") or now,
+                now,
+            ),
+        )
+        conn.commit()
+    return paper_get_position(position["symbol"], position.get("strategy") or "") or {}
+
+
+def paper_delete_position(symbol: str, strategy: str) -> bool:
+    conn = get_conn()
+    with _lock:
+        cur = conn.execute(
+            "DELETE FROM paper_positions WHERE symbol = ? AND strategy = ?",
+            (symbol, strategy or ""),
+        )
+        conn.commit()
+    return cur.rowcount > 0

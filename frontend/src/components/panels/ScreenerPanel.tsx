@@ -190,7 +190,7 @@ export function ScreenerPanel({ onOpen, refreshKey = 0 }: ScreenerPanelProps) {
   const generated = payload ? formatDateTime(payload.generated_at) : "—";
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="strategy-screener">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>機會雷達</CardTitle>

@@ -81,7 +81,7 @@ export function GlobalFlowCard({ refreshKey = 0 }: { refreshKey?: number }) {
   }, [refreshKey]);
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="flow-global">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>全球資金流</CardTitle>
@@ -156,9 +156,9 @@ function FlowTable({ rows, onPick }: { rows: TwFlowRow[]; onPick: (code: string)
           </tr>
         </thead>
         <tbody className="mono">
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <tr
-              key={row.code}
+              key={row.code + ":" + index}
               onClick={() => onPick(row.code)}
               className="t-fast cursor-pointer border-b border-line/60 hover:bg-muted/40"
             >
@@ -217,7 +217,7 @@ export function TwFlowCard({ refreshKey = 0, symbol, onPick = () => {} }: Props)
   const rows = payload?.rows ?? payload?.history ?? [];
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="flow-tw">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>

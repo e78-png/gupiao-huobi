@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { TopBar } from "./components/layout/TopBar";
 import { MarketMenu } from "./components/layout/MarketMenu";
 import { TabBar, TABS, type AppTab } from "./components/layout/TabBar";
+import { GuidedTour, TOUR_STEPS } from "./components/layout/GuidedTour";
+import { PaperTradingPanel } from "./components/panels/PaperTradingPanel";
 import { CandleChart, type ChartExtraSeries } from "./components/panels/CandleChart";
 import { EventMapPanel } from "./components/panels/EventMapPanel";
 import { NewsPanel } from "./components/panels/NewsPanel";
@@ -237,6 +239,8 @@ export function App() {
 
   /* 教學模式：獨立視圖，不動主圖的預設顯示 */
   const [tutorialStrategyId, setTutorialStrategyId] = useState<string | null>(null);
+  /* 手把手導覽：高光特寫＋黑色遮罩，逐步帶看每個重點 */
+  const [guidedOpen, setGuidedOpen] = useState(false);
 
   /* 手機標的底部面板：還能不能往下滑（只用來決定提示文字，不影響版面） */
   const [sheetHint, setSheetHint] = useState(false);
@@ -570,7 +574,7 @@ export function App() {
 
   /* 策略清單（靜態規則＋出處；不含任何績效數字） */
   useEffect(() => {
-    if (tab !== "strategy" && tab !== "tutorial") return;
+    if (tab !== "strategy" && tab !== "tutorial" && tab !== "paper") return;
     let alive = true;
     setStrategiesLoading(true);
     api
@@ -724,6 +728,16 @@ export function App() {
 
   const closeTutorial = useCallback(() => {
     setTutorialStrategyId(null);
+  }, []);
+
+  const openGuidedTour = useCallback(() => {
+    setTutorialStrategyId(null);
+    setSymbolSheetOpen(false);
+    setSettingsOpen(false);
+    setShortcutOpen(false);
+    setAgentOpen(false);
+    setGuidedOpen(true);
+    window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
 
   const toggleMotion = useCallback(() => {
@@ -888,6 +902,7 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (guidedOpen) return;
       const target = event.target as HTMLElement | null;
       if (target) {
         const tag = target.tagName;
@@ -904,13 +919,21 @@ export function App() {
         setShortcutOpen((prev) => !prev);
         return;
       }
+      const key = event.key.toLowerCase();
       const digit = "1234567890".indexOf(event.key);
       if (digit >= 0 && digit < TABS.length) {
         setTab(TABS[digit].key);
         event.preventDefault();
         return;
       }
-      const key = event.key.toLowerCase();
+      if (key === "t") {
+        setTab("tutorial");
+        return;
+      }
+      if (key === "m") {
+        setTab("paper");
+        return;
+      }
       if (key === "j" || event.key === "ArrowDown") {
         moveSymbol(1);
         return;
@@ -949,7 +972,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [moveSymbol, moveInterval, togglePanel]);
+  }, [moveSymbol, moveInterval, togglePanel, guidedOpen]);
 
   /* 主題與動效同時掛到 <html>：頁面層級的捲動條、背景與 focus 外框才會跟著換色 */
   useEffect(() => {
@@ -970,6 +993,7 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShortcuts={() => setShortcutOpen(true)}
         onOpenAgent={() => setAgentOpen((prev) => !prev)}
+        onOpenTour={openGuidedTour}
       />
 
       {STATIC_MODE ? (
@@ -1026,7 +1050,9 @@ export function App() {
         ) : null}
 
         {tab === "overview" ? (
-          <OverviewPanel symbols={symbols} onOpen={openMarketSymbol} />
+          <div data-tour="overview-root">
+            <OverviewPanel symbols={symbols} onOpen={openMarketSymbol} />
+          </div>
         ) : null}
 
         {tab === "quote" ? (
@@ -1036,7 +1062,7 @@ export function App() {
           >
             {/* 左欄：目前市場的標的清單（桌機看盤工作站）；收合後不佔欄位 */}
             {leftOpen ? (
-            <aside className="hidden xl:block">
+            <aside className="hidden xl:block" data-tour="quote-watchlist">
               <Panel
                 title="標的清單"
                 panelKey="watchlist"
@@ -1128,7 +1154,7 @@ export function App() {
               </div>
 
               {/* 桌機：報價＋明細一張卡；手機：只留精簡一行，明細移到圖表下方，首屏留給圖表 */}
-              <div className="hidden xl:block">
+              <div className="hidden xl:block" data-tour="quote-quote">
                 <QuoteCard
                   item={currentItem}
                   quote={quote}
@@ -1149,7 +1175,7 @@ export function App() {
                   }
                 />
               </div>
-              <div className="xl:hidden">
+              <div className="xl:hidden" data-tour="quote-quote">
                 <Card className="rise">
                   <CardContent className="px-3 py-2">
                     <QuoteSummary
@@ -1165,6 +1191,7 @@ export function App() {
                 </Card>
               </div>
 
+              <div data-tour="quote-chart">
               <Panel
                 title="走勢圖"
                 panelKey="chart"
@@ -1274,6 +1301,7 @@ export function App() {
                       "border-b border-line px-3 py-2",
                       mobileControlsOpen ? "" : "hidden xl:block",
                     )}
+                    data-tour="quote-controls"
                   >
                     <ChartControls
                       chartType={settings.chart.type}
@@ -1395,6 +1423,7 @@ export function App() {
                   </p>
                 ) : null}
               </Panel>
+              </div>
 
               {/* 手機：報價明細放到圖表下方，首屏留給圖表 */}
               <div className="xl:hidden">
@@ -1411,7 +1440,7 @@ export function App() {
 
             {/* 右欄：分析與新聞快訊；收合後不佔欄位 */}
             {rightOpen ? (
-            <aside className="flex min-w-0 flex-col gap-4">
+            <aside className="flex min-w-0 flex-col gap-4" data-tour="quote-analysis">
               <Panel
                 title="分析"
                 panelKey="analysis"
@@ -1452,7 +1481,7 @@ export function App() {
         ) : null}
 
         {tab === "strategy" ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4" data-tour="strategy-root">
             <ScreenerPanel onOpen={openMarketSymbol} refreshKey={refreshKey} />
 
             <PortfolioPanel refreshKey={refreshKey} />
@@ -1492,6 +1521,15 @@ export function App() {
               />
             ) : null}
           </div>
+        ) : null}
+
+        {tab === "paper" ? (
+          <PaperTradingPanel
+            symbols={symbols}
+            strategies={strategies}
+            currentSymbol={currentSymbol}
+            refreshKey={refreshKey}
+          />
         ) : null}
 
         {tab === "news" ? (
@@ -1534,7 +1572,7 @@ export function App() {
         {tab === "reading" ? <ReadingPanel onOpenSymbol={openMarketSymbol} /> : null}
 
         {tab === "events" ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4" data-tour="events-root">
             <WorldSummaryPanel query={eventCategory} refreshKey={refreshKey} />
             <EventMapPanel
               payload={events}
@@ -1550,20 +1588,20 @@ export function App() {
         ) : null}
 
         {tab === "macro" ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4" data-tour="macro-root">
             <MacroPanel refreshKey={refreshKey} />
             <SecFilingsPanel refreshKey={refreshKey} />
           </div>
         ) : null}
 
         {tab === "world" ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4" data-tour="world-root">
             <StickyNotesPanel refreshKey={refreshKey} />
           </div>
         ) : null}
 
         {tab === "flow" ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4" data-tour="flow-root">
             <GlobalFlowCard refreshKey={refreshKey} />
             <TwFlowCard
               refreshKey={refreshKey}
@@ -1576,7 +1614,37 @@ export function App() {
         ) : null}
 
         {tab === "tutorial" ? (
-          <Card className="rise">
+          <div className="flex flex-col gap-4">
+          <Card className="rise" data-tour="tutorial-guided">
+            <CardHeader className="flex-wrap gap-3">
+              <div className="flex min-w-0 flex-col">
+                <CardTitle>手把手導覽</CardTitle>
+                <CardDescription className="mono">
+                  逐步高光特寫整個系統 · 可隨時重播
+                </CardDescription>
+              </div>
+              <button
+                type="button"
+                onClick={openGuidedTour}
+                className="t-fast rounded-control border border-accent bg-accent px-3 py-1.5 text-label font-bold text-ink-950 hover:opacity-90"
+              >
+                重新播放導覽
+              </button>
+            </CardHeader>
+            <CardContent>
+              <p className="text-body leading-relaxed text-fg-2">
+                第一次使用或想複習某個功能？按「重新播放導覽」會用黑色遮罩壓暗其他區域、把目前要看的重點打光特寫，
+                每一步都有上下一步與進度，會自動切到對應分頁並捲到該區塊；每一步都寫了怎麼操作、會看到什麼。
+              </p>
+              <p className="mt-2 text-label leading-relaxed text-fg-3">
+                導覽共 {TOUR_STEPS.length} 步，涵蓋分頁列、總覽、行情與圖表指標、策略雷達／配置／回測、
+                虛擬交易完整下單流程與策略測試、新聞／閱讀／事件／總經／世界／資金流、AI 諮詢與教學。
+                想自己操作時直接按「略過導覽」即可。
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="rise" data-tour="tutorial-strategy-list">
             <CardHeader className="flex-wrap gap-3">
               <div className="flex min-w-0 flex-col">
                 <CardTitle>逐步教學</CardTitle>
@@ -1632,11 +1700,12 @@ export function App() {
               )}
             </CardContent>
           </Card>
+          </div>
         ) : null}
       </main>
 
       <p className="mono mx-auto hidden w-full max-w-[1600px] px-3 pt-3 text-label text-fg-3 sm:px-6 xl:block">
-        快捷鍵　1-0 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
+        快捷鍵　1-0 切換前 10 個分頁 · T 教學 · M 模擬交易 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
       </p>
 
       <footer className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-2 sm:px-6">
@@ -1788,6 +1857,13 @@ export function App() {
       />
 
       <ShortcutHelp open={shortcutOpen} onClose={() => setShortcutOpen(false)} />
+
+      <GuidedTour
+        open={guidedOpen}
+        onClose={() => setGuidedOpen(false)}
+        tab={tab}
+        onTabChange={setTab}
+      />
 
       {tutorialStrategyId ? (
         <TutorialWorkbench

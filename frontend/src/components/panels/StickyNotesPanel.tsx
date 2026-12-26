@@ -214,7 +214,7 @@ export function StickyNotesPanel({ refreshKey = 0 }: Props) {
 
   return (
     <>
-    <Card className="rise">
+    <Card className="rise" data-tour="world-notes">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>世界新聞便條紙</CardTitle>

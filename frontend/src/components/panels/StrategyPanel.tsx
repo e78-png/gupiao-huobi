@@ -246,7 +246,7 @@ export function StrategyPanel({
   const expandedBacktest = expanded ? backtests[expanded] : undefined;
 
   return (
-    <Card className="rise">
+    <Card className="rise" data-tour="strategy-list">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
           <CardTitle>投資策略</CardTitle>

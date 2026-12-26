@@ -625,6 +625,16 @@ class MarketScheduler:
                 f"{payload.get('date')} {report.get('engine') or '-'} {report.get('label') or ''}".strip(),
             )
 
+    # ---------- 虛擬交易掛單撮合 ----------
+    async def match_paper_orders(self) -> None:
+        """每 10 秒檢查一次限價掛單是否達價；DB 操作丟執行緒避免卡事件圈。"""
+        from . import paper
+
+        try:
+            await asyncio.to_thread(paper.match_pending)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("paper match failed: %r", exc)
+
     # ---------- 生命週期 ----------
     async def start(self) -> None:
         self.scheduler.add_job(
@@ -784,6 +794,15 @@ class MarketScheduler:
             max_instances=1,
             coalesce=True,
             next_run_time=datetime.now(ZoneInfo("Asia/Taipei")) + timedelta(seconds=90),
+        )
+        self.scheduler.add_job(
+            self.match_paper_orders,
+            "interval",
+            seconds=10,
+            id="paper_match",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now() + timedelta(seconds=8),
         )
         self.scheduler.start()
         self._ws_task = asyncio.create_task(self.crypto_ws())

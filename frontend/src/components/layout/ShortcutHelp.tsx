@@ -11,9 +11,11 @@ const GROUPS: { title: string; items: { keys: string; desc: string }[] }[] = [
     items: [
       {
         keys: "1 ～ 9、0",
-        desc: "切換分頁（總覽／行情／策略／新聞／閱讀／事件／總經／世界／資金流／教學）",
+        desc: "切換前 10 個分頁（總覽／行情／策略／模擬交易／新聞／閱讀／事件／總經／世界／資金流）",
       },
-      { keys: "Esc", desc: "關閉彈窗、面板或教學抽屜" },
+      { keys: "M", desc: "切換到模擬交易（虛擬下單）" },
+      { keys: "T", desc: "切換到教學分頁（含手把手導覽重播）" },
+      { keys: "Esc", desc: "關閉彈窗、面板、教學抽屜或導覽" },
     ],
   },
   {
@@ -98,7 +100,7 @@ export function ShortcutHelp({ open, onClose }: Props) {
         </div>
 
         <p className="mt-3 border-t border-line pt-2 text-label text-fg-3">
-          焦點在輸入框時快捷鍵不會觸發。快捷鍵只影響畫面，不會送出任何下單指令。
+          焦點在輸入框時快捷鍵不會觸發。快捷鍵只影響畫面，不會送出任何真實下單指令；模擬交易也只在送出表單後才會寫入模擬帳戶。
         </p>
       </div>
     </div>
