@@ -1,12 +1,13 @@
 import {
   ActivityLogIcon,
   BarChartIcon,
-  BookmarkIcon,
+  BookmarkFilledIcon,
   DashboardIcon,
   DrawingPinIcon,
   GlobeIcon,
   MixIcon,
   ReaderIcon,
+  RocketIcon,
   TargetIcon,
 } from "@radix-ui/react-icons";
 
@@ -24,6 +25,7 @@ export type AppTab =
   | "quote"
   | "strategy"
   | "news"
+  | "reading"
   | "events"
   | "macro"
   | "world"
@@ -35,19 +37,22 @@ export const TABS: { key: AppTab; label: string; icon: typeof DashboardIcon }[] 
   { key: "quote", label: "行情", icon: BarChartIcon },
   { key: "strategy", label: "策略", icon: TargetIcon },
   { key: "news", label: "新聞", icon: ReaderIcon },
+  { key: "reading", label: "閱讀", icon: BookmarkFilledIcon },
   { key: "events", label: "事件", icon: GlobeIcon },
   { key: "macro", label: "總經", icon: ActivityLogIcon },
   { key: "world", label: "世界", icon: DrawingPinIcon },
   { key: "flow", label: "資金流", icon: MixIcon },
-  { key: "tutorial", label: "教學", icon: BookmarkIcon },
+  { key: "tutorial", label: "教學", icon: RocketIcon },
 ];
 
 type Props = {
   value: AppTab;
   onChange: (tab: AppTab) => void;
+  /** 稍後閱讀收藏數：顯示在「閱讀」分頁上的小徽章 */
+  readLaterCount?: number;
 };
 
-export function TabBar({ value, onChange }: Props) {
+export function TabBar({ value, onChange, readLaterCount = 0 }: Props) {
   return (
     <>
       <nav
@@ -64,7 +69,7 @@ export function TabBar({ value, onChange }: Props) {
                 onClick={() => onChange(tab.key)}
                 aria-current={value === tab.key ? "page" : undefined}
                 className={cn(
-                  "t-fast -mb-px inline-flex h-full items-center gap-1.5 border-b-2 px-3 text-secondary",
+                  "t-fast -mb-px inline-flex h-full items-center gap-1.5 border-b-2 px-2.5 text-secondary",
                   value === tab.key
                     ? "border-accent font-semibold text-fg"
                     : "border-transparent text-fg-3 hover:text-fg-2",
@@ -72,6 +77,11 @@ export function TabBar({ value, onChange }: Props) {
               >
                 <Icon aria-hidden className="size-3.5 shrink-0" />
                 {tab.label}
+                {tab.key === "reading" && readLaterCount > 0 ? (
+                  <span className="mono rounded-key bg-accent-soft px-1.5 text-label leading-5 text-accent">
+                    {readLaterCount > 99 ? "99+" : readLaterCount}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -91,13 +101,23 @@ export function TabBar({ value, onChange }: Props) {
                 type="button"
                 onClick={() => onChange(tab.key)}
                 aria-current={value === tab.key ? "page" : undefined}
+                aria-label={
+                  tab.key === "reading" && readLaterCount > 0
+                    ? `${tab.label}，稍後閱讀 ${readLaterCount} 則`
+                    : undefined
+                }
                 className={cn(
-                  "t-fast flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 whitespace-nowrap px-0.5 py-1 text-label leading-tight",
+                  "t-fast relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 whitespace-nowrap px-0.5 py-1 text-label leading-tight",
                   value === tab.key ? "font-semibold text-accent" : "text-fg-3",
                 )}
               >
                 <Icon aria-hidden className="size-4 shrink-0" />
                 <span className="truncate">{tab.label}</span>
+                {tab.key === "reading" && readLaterCount > 0 ? (
+                  <span className="mono absolute right-0.5 top-0.5 min-w-[14px] rounded-key bg-accent-soft px-0.5 text-center text-[9px] leading-[14px] text-accent">
+                    {readLaterCount > 99 ? "99+" : readLaterCount}
+                  </span>
+                ) : null}
               </button>
             );
           })}

@@ -177,6 +177,11 @@ export function NewsPanel({
         contextTab: "news",
         contextSymbol: detail.symbols?.[0]?.symbol,
         contextMarket: detail.symbols?.[0]?.market,
+        bookmark: {
+          kind: "news",
+          market: detail.market,
+          symbols: detail.symbols ?? [],
+        },
       }
     : null;
 

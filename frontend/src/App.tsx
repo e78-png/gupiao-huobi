@@ -6,6 +6,7 @@ import { TabBar, TABS, type AppTab } from "./components/layout/TabBar";
 import { CandleChart, type ChartExtraSeries } from "./components/panels/CandleChart";
 import { EventMapPanel } from "./components/panels/EventMapPanel";
 import { NewsPanel } from "./components/panels/NewsPanel";
+import { ReadingPanel } from "./components/panels/ReadingPanel";
 import { OverlayList } from "./components/panels/OverlayList";
 import { QuoteCard, QuoteDetail, QuoteSummary } from "./components/panels/QuoteCard";
 import { SentimentPanel } from "./components/panels/SentimentPanel";
@@ -41,6 +42,7 @@ import { API_BASE, api } from "./lib/api";
 import { buildOverlayView } from "./lib/annotations";
 import { applyLiveQuote } from "./lib/realtime";
 import { STATIC_MODE, loadMeta, type StaticMeta } from "./lib/static";
+import { useReadLater } from "./lib/read-later";
 import { CURRENT_VERSION, checkLatestRelease, type VersionResult } from "./lib/version";
 import { cn } from "./lib/utils";
 import { formatDateTime } from "./lib/format";
@@ -154,6 +156,7 @@ export function App() {
   const [agentOpen, setAgentOpen] = useState(true);
   /* 主要分頁：一次只顯示一頁，預設先看四個市場的總覽 */
   const [tab, setTab] = useState<AppTab>("overview");
+  const readLater = useReadLater();
   /* 手機：標的清單改由底部面板開啟（拇指可及） */
   const [symbolSheetOpen, setSymbolSheetOpen] = useState(false);
   /* 手機：圖表控制列預設收合，避免長控制列把圖表擠出首屏 */
@@ -901,7 +904,7 @@ export function App() {
         setShortcutOpen((prev) => !prev);
         return;
       }
-      const digit = "123456789".indexOf(event.key);
+      const digit = "1234567890".indexOf(event.key);
       if (digit >= 0 && digit < TABS.length) {
         setTab(TABS[digit].key);
         event.preventDefault();
@@ -1005,7 +1008,7 @@ export function App() {
         </div>
       ) : null}
 
-      <TabBar value={tab} onChange={setTab} />
+      <TabBar value={tab} onChange={setTab} readLaterCount={readLater.items.length} />
 
       <main className="grid-field mx-auto w-full max-w-[1600px] px-3 pb-24 pt-2 sm:px-6 sm:pt-4 md:pb-10">
         {fatal ? (
@@ -1528,6 +1531,8 @@ export function App() {
           </div>
         ) : null}
 
+        {tab === "reading" ? <ReadingPanel onOpenSymbol={openMarketSymbol} /> : null}
+
         {tab === "events" ? (
           <div className="flex flex-col gap-4">
             <WorldSummaryPanel query={eventCategory} refreshKey={refreshKey} />
@@ -1631,7 +1636,7 @@ export function App() {
       </main>
 
       <p className="mono mx-auto hidden w-full max-w-[1600px] px-3 pt-3 text-label text-fg-3 sm:px-6 xl:block">
-        快捷鍵　1-9 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
+        快捷鍵　1-0 切分頁 · J/K 或 ↑↓ 切標的 · [ ] 切週期 · I 指標列 · A 分析 · N 新聞 · S 設定 · ? 完整說明
       </p>
 
       <footer className="mx-auto w-full max-w-[1600px] px-3 pb-8 pt-2 sm:px-6">

@@ -1174,3 +1174,145 @@ export interface AgentTestResult {
   error?: string;
   kind?: string;
 }
+
+/* ---------- 閱讀分頁：稍後閱讀與每日日報 ---------- */
+
+export type ReadLaterKind = "news" | "world" | "event";
+
+export interface ReadLaterSymbol {
+  symbol: string;
+  name?: string;
+  market?: string;
+}
+
+export interface ReadLaterInput {
+  id: string;
+  kind?: ReadLaterKind;
+  title: string;
+  original_title?: string | null;
+  summary?: string | null;
+  source?: string | null;
+  published_at?: number | null;
+  link?: string | null;
+  market?: string | null;
+  meta?: string[];
+  symbols?: ReadLaterSymbol[];
+}
+
+export interface ReadLaterItem extends ReadLaterInput {
+  kind: ReadLaterKind;
+  meta: string[];
+  symbols: ReadLaterSymbol[];
+  saved_at: number;
+}
+
+export interface ReadLaterPayload {
+  count: number;
+  items: ReadLaterItem[];
+}
+
+export interface DailyReportMarketRow {
+  symbol: string;
+  name: string;
+  price: number | null;
+  change_pct: number | null;
+  as_of?: string | null;
+  delayed?: boolean;
+}
+
+export interface DailyReportSymbolCount {
+  symbol: string;
+  name: string;
+  market: string;
+  count: number;
+}
+
+export interface DailyReportNewsRow {
+  id: string;
+  title: string;
+  summary?: string | null;
+  source?: string | null;
+  published_at?: number | null;
+  link?: string | null;
+  cluster_size?: number;
+  also_sources?: string[];
+  symbols?: ReadLaterSymbol[];
+}
+
+export interface DailyReportWorldRow {
+  id: string;
+  title: string;
+  original_title?: string | null;
+  source?: string | null;
+  category?: string | null;
+  published_at?: number | null;
+  link?: string | null;
+  cluster_size?: number;
+  also_sources?: string[];
+}
+
+export interface DailyReportSecRow {
+  accession: string;
+  symbol: string;
+  company?: string | null;
+  form: string;
+  filing_date: string;
+  description?: string | null;
+  link?: string | null;
+}
+
+export interface DailyReportDigest {
+  date: string;
+  window_start: number;
+  window_end: number;
+  window_label: string;
+  generated_at: number;
+  counts: {
+    tw: { raw: number; events: number; merged: number };
+    us: { raw: number; events: number; merged: number };
+    world: { raw: number; events: number };
+    sec: number;
+  };
+  symbols: {
+    tw: DailyReportSymbolCount[];
+    us: DailyReportSymbolCount[];
+  };
+  tw: DailyReportNewsRow[];
+  us: DailyReportNewsRow[];
+  world: DailyReportWorldRow[];
+  world_categories: { category: string; count: number }[];
+  sec: DailyReportSecRow[];
+  indices: DailyReportMarketRow[];
+  movers: Record<string, DailyReportMarketRow[]>;
+}
+
+export interface DailyReport {
+  report_date: string;
+  generated_at: number;
+  engine: "llm" | "rules" | string;
+  label: string;
+  provider?: string | null;
+  model?: string | null;
+  answer: string;
+  sources: AgentSource[];
+  notice?: string | null;
+  disclaimer: string;
+  digest: DailyReportDigest | null;
+}
+
+export interface DailyReportHistoryItem {
+  date: string;
+  generated_at: number;
+  engine?: string | null;
+  label?: string | null;
+  preview: string;
+}
+
+export interface DailyReportPayload {
+  date: string;
+  is_today: boolean;
+  generated: boolean;
+  report: DailyReport | null;
+  digest: DailyReportDigest | null;
+  history: DailyReportHistoryItem[];
+}

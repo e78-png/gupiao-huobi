@@ -7,6 +7,7 @@ import type {
   AgentTestResult,
   AnalysisPayload,
   CandlesPayload,
+  DailyReportPayload,
   EventsPayload,
   FundamentalsPayload,
   GoldPayload,
@@ -23,6 +24,9 @@ import type {
   OverviewMarket,
   OverviewPayload,
   ParamTestPayload,
+  ReadLaterInput,
+  ReadLaterItem,
+  ReadLaterPayload,
   SecFilingsPayload,
   SentimentPayload,
   SymbolsPayload,
@@ -40,6 +44,7 @@ import {
 import { STATIC_MODE, loadMeta, loadSymbolFile } from "./static";
 import { fetchData } from "./static-data";
 import { staticAgentApi } from "./agent-static";
+import { staticDailyReport, staticGenerateDailyReport } from "./daily-static";
 
 /** 後端 base；留空＝同源（dev 由 Vite proxy 轉發到 127.0.0.1:8000） */
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
@@ -120,6 +125,23 @@ async function sendJson<T>(
       method,
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new ApiError("無法連線到後端：" + String(error), 0);
+  }
+  if (!response.ok) {
+    throw new ApiError(await readErrorMessage(response), response.status);
+  }
+  return (await response.json()) as T;
+}
+
+async function deleteJson<T>(path: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + path, {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
       cache: "no-store",
     });
   } catch (error) {
@@ -319,7 +341,75 @@ const liveApi = {
     sendJson<AgentModelsResult>("POST", "/api/agent/models", payload),
   agentChat: (payload: AgentChatPayload) =>
     sendJson<AgentChatResponse>("POST", "/api/agent/chat", payload),
+
+  /* 閱讀分頁：稍後閱讀與每日日報 */
+  readLater: () => getJson<ReadLaterPayload>("/api/read-later"),
+  saveReadLater: (item: ReadLaterInput) =>
+    sendJson<{ ok: boolean; item: ReadLaterItem; count: number }>(
+      "POST",
+      "/api/read-later",
+      item,
+    ),
+  deleteReadLater: (id: string) =>
+    deleteJson<{ ok: boolean; deleted: boolean; count: number }>(
+      "/api/read-later/" + encodeURIComponent(id),
+    ),
+  dailyReport: (date = "") =>
+    getJson<DailyReportPayload>(
+      "/api/daily-report" + (date ? "?date=" + encodeURIComponent(date) : ""),
+    ),
+  generateDailyReport: () =>
+    sendJson<DailyReportPayload>("POST", "/api/daily-report/generate", {}),
 };
+
+const READ_LATER_STORAGE_KEY = "gupiao-read-later-v1";
+
+function readLocalReadLater(): ReadLaterItem[] {
+  try {
+    const raw = localStorage.getItem(READ_LATER_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Record<string, unknown>[])
+      .filter((row) => row && typeof row.id === "string" && typeof row.title === "string")
+      .map((row): ReadLaterItem => {
+        const kind =
+          row.kind === "world" || row.kind === "event" || row.kind === "news"
+            ? row.kind
+            : "news";
+        return {
+          id: String(row.id),
+          kind,
+          title: String(row.title),
+          original_title: typeof row.original_title === "string" ? row.original_title : null,
+          summary: typeof row.summary === "string" ? row.summary : null,
+          source: typeof row.source === "string" ? row.source : null,
+          published_at: typeof row.published_at === "number" ? row.published_at : null,
+          link:
+            typeof row.link === "string" && /^https?:\/\//i.test(row.link)
+              ? row.link
+              : null,
+          market: typeof row.market === "string" ? row.market : null,
+          meta: Array.isArray(row.meta) ? (row.meta as string[]).map(String) : [],
+          symbols: Array.isArray(row.symbols)
+            ? (row.symbols as ReadLaterItem["symbols"])
+            : [],
+          saved_at: typeof row.saved_at === "number" ? row.saved_at : 0,
+        };
+      })
+      .sort((a, b) => b.saved_at - a.saved_at || a.id.localeCompare(b.id));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalReadLater(items: ReadLaterItem[]): void {
+  try {
+    localStorage.setItem(READ_LATER_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    throw new ApiError("無法寫入瀏覽器 localStorage（可能處於私密模式或空間不足）。", 0);
+  }
+}
 
 /**
  * Pages 靜態版：讀 GitHub Actions 產出的 JSON 快照。
@@ -627,6 +717,37 @@ const staticApi = {
   testAgent: (payload: AgentConfigUpdate) => staticAgentApi.testAgent(payload),
   agentModels: (payload: AgentConfigUpdate) => staticAgentApi.agentModels(payload),
   agentChat: (payload: AgentChatPayload) => staticAgentApi.agentChat(payload),
+
+  /* 靜態版稍後閱讀存在瀏覽器 localStorage；日報由快照 JSON 規則彙整 */
+  readLater: async (): Promise<ReadLaterPayload> => {
+    const items = readLocalReadLater();
+    return { count: items.length, items };
+  },
+  saveReadLater: async (input: ReadLaterInput) => {
+    const items = readLocalReadLater();
+    const existing = items.find((item) => item.id === input.id);
+    const item: ReadLaterItem = {
+      ...input,
+      kind: input.kind ?? "news",
+      link: input.link && /^https?:\/\//i.test(input.link) ? input.link : null,
+      meta: input.meta ?? [],
+      symbols: input.symbols ?? [],
+      saved_at: existing?.saved_at ?? Date.now(),
+    };
+    const next = [item, ...items.filter((row) => row.id !== item.id)].sort(
+      (a, b) => b.saved_at - a.saved_at || a.id.localeCompare(b.id),
+    );
+    writeLocalReadLater(next);
+    return { ok: true, item, count: next.length };
+  },
+  deleteReadLater: async (id: string) => {
+    const items = readLocalReadLater();
+    const next = items.filter((row) => row.id !== id);
+    writeLocalReadLater(next);
+    return { ok: true, deleted: next.length !== items.length, count: next.length };
+  },
+  dailyReport: (date = "") => staticDailyReport(date || undefined),
+  generateDailyReport: () => staticGenerateDailyReport(),
 };
 
 export const api = (STATIC_MODE ? staticApi : liveApi) as typeof liveApi;

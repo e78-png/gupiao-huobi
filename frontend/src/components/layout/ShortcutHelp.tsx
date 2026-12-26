@@ -10,8 +10,8 @@ const GROUPS: { title: string; items: { keys: string; desc: string }[] }[] = [
     title: "分頁",
     items: [
       {
-        keys: "1 ～ 9",
-        desc: "切換分頁（總覽／行情／策略／新聞／事件／總經／世界／資金流／教學）",
+        keys: "1 ～ 9、0",
+        desc: "切換分頁（總覽／行情／策略／新聞／閱讀／事件／總經／世界／資金流／教學）",
       },
       { keys: "Esc", desc: "關閉彈窗、面板或教學抽屜" },
     ],

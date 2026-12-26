@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -386,6 +387,109 @@ async def sec_filings(
     from . import query
 
     return query.get_sec_filings(symbol or None, form or None, limit)
+
+
+@app.get("/api/read-later")
+async def read_later_get() -> dict:
+    """稍後閱讀清單（本機 SQLite；靜態版改存瀏覽器 localStorage）。"""
+    items = db.list_read_later()
+    return {"count": len(items), "items": items}
+
+
+def _clean_read_later(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="body 必須是 JSON 物件")
+    raw_id = str(payload.get("id") or "").strip()
+    title = str(payload.get("title") or "").strip()
+    if not raw_id or not title:
+        raise HTTPException(status_code=400, detail="收藏需要 id 與 title")
+    if len(raw_id) > 300 or len(title) > 500:
+        raise HTTPException(status_code=400, detail="收藏內容過長")
+
+    def text(key: str, limit: int) -> str | None:
+        value = payload.get(key)
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        return cleaned[:limit] if cleaned else None
+
+    link = text("link", 2000)
+    if link and not re.match(r"^https?://", link, re.IGNORECASE):
+        link = None
+    published_at = payload.get("published_at")
+    if published_at is not None:
+        try:
+            published_at = int(published_at)
+        except (TypeError, ValueError):
+            published_at = None
+    meta_raw = payload.get("meta") if isinstance(payload.get("meta"), list) else []
+    meta = [str(item).strip()[:300] for item in meta_raw if str(item).strip()][:20]
+    symbols_raw = payload.get("symbols") if isinstance(payload.get("symbols"), list) else []
+    symbols = []
+    for item in symbols_raw[:20]:
+        if not isinstance(item, dict):
+            continue
+        symbol = str(item.get("symbol") or "").strip()
+        if not symbol:
+            continue
+        symbols.append(
+            {
+                "symbol": symbol[:40],
+                "name": str(item.get("name") or symbol).strip()[:120],
+                "market": str(item.get("market") or "").strip()[:20],
+            }
+        )
+    kind = str(payload.get("kind") or "news").strip().lower()
+    if kind not in ("news", "world", "event"):
+        kind = "news"
+    return {
+        "id": raw_id,
+        "kind": kind,
+        "title": title,
+        "original_title": text("original_title", 500),
+        "summary": text("summary", 5000),
+        "source": text("source", 200),
+        "published_at": published_at,
+        "link": link,
+        "market": text("market", 80),
+        "meta": meta,
+        "symbols": symbols,
+    }
+
+
+@app.post("/api/read-later")
+async def read_later_post(payload: dict) -> dict:
+    """加入稍後閱讀；同一 id 重複送出時更新內容、保留原收藏順序。"""
+    item = db.upsert_read_later(_clean_read_later(payload))
+    return {"ok": True, "item": item, "count": len(db.list_read_later())}
+
+
+@app.delete("/api/read-later/{item_id:path}")
+async def read_later_delete(item_id: str) -> dict:
+    """從稍後閱讀移除。"""
+    deleted = db.delete_read_later(item_id.strip())
+    return {"ok": True, "deleted": deleted, "count": len(db.list_read_later())}
+
+
+@app.get("/api/daily-report")
+async def daily_report_get(
+    date: str = Query("", description="YYYY-MM-DD；留空＝今日"),
+) -> dict:
+    """每日日報：今日 SQL 彙整摘要＋已產生日報；可指定日期查看歷史。"""
+    from . import daily_report
+
+    try:
+        return daily_report.get_payload(date or None)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.post("/api/daily-report/generate")
+async def daily_report_generate() -> dict:
+    """重新產生今日日報：SQL 彙整後交給 Agent，失敗時退回規則式日報。"""
+    from . import daily_report
+
+    return await daily_report.generate(force=True)
 
 
 @app.get("/api/sentiment")

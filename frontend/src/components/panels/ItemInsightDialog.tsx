@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  BookmarkFilledIcon,
+  BookmarkIcon,
   ChatBubbleIcon,
   Cross2Icon,
   ExternalLinkIcon,
@@ -8,8 +10,13 @@ import {
 
 import { api } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
+import { toggleReadLater, useReadLater } from "../../lib/read-later";
 import { cn } from "../../lib/utils";
-import type { AgentChatResponse } from "../../types";
+import type {
+  AgentChatResponse,
+  ReadLaterKind,
+  ReadLaterSymbol,
+} from "../../types";
 import { Badge } from "../ui/badge";
 import { MarkdownLite } from "./AgentPanel";
 
@@ -18,6 +25,13 @@ export type InsightRelated = {
   label: string;
   hint?: string;
   onClick?: () => void;
+};
+
+export type InsightBookmark = {
+  kind?: ReadLaterKind;
+  market?: string | null;
+  meta?: string[];
+  symbols?: ReadLaterSymbol[];
 };
 
 export type InsightItem = {
@@ -35,6 +49,8 @@ export type InsightItem = {
   contextTab?: string;
   contextSymbol?: string;
   contextMarket?: string;
+  /** 有提供時，詳情視窗可把這則內容收藏到「稍後閱讀」 */
+  bookmark?: InsightBookmark;
 };
 
 type Props = {
@@ -45,6 +61,15 @@ type Props = {
 function timeText(value: string | number | null | undefined): string {
   const text = formatDateTime(value);
   return text === "—" ? "" : text;
+}
+
+function numericTime(value: string | number | null | undefined): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function buildPrompt(item: InsightItem): string {
@@ -84,13 +109,16 @@ export function ItemInsightDialog({ item, onClose }: Props) {
   const [insight, setInsight] = useState<AgentChatResponse | null>(null);
   const [insightError, setInsightError] = useState<string | null>(null);
   const [loadingInsight, setLoadingInsight] = useState(false);
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  const readLater = useReadLater();
 
   useEffect(() => {
     requestSeq.current += 1;
     setInsight(null);
     setInsightError(null);
     setLoadingInsight(false);
+    setBookmarkError(null);
   }, [item?.id]);
 
   useEffect(() => {
@@ -136,6 +164,27 @@ export function ItemInsightDialog({ item, onClose }: Props) {
 
   const time = timeText(item.time);
   const related = item.related ?? [];
+  const bookmarkPending = Boolean(readLater.pending[item.id]);
+  const bookmarkSaved = readLater.items.some((row) => row.id === item.id);
+
+  const toggleBookmark = async () => {
+    if (!item.bookmark || bookmarkPending) return;
+    setBookmarkError(null);
+    const detail = await toggleReadLater({
+      id: item.id,
+      kind: item.bookmark.kind ?? "news",
+      title: item.title,
+      original_title: item.originalTitle ?? null,
+      summary: item.summary ?? null,
+      source: item.source ?? null,
+      published_at: numericTime(item.time),
+      link: item.link ?? null,
+      market: item.bookmark.market ?? null,
+      meta: item.bookmark.meta ?? item.meta ?? [],
+      symbols: item.bookmark.symbols ?? [],
+    });
+    if (detail) setBookmarkError(detail);
+  };
 
   return (
     <div
@@ -290,8 +339,35 @@ export function ItemInsightDialog({ item, onClose }: Props) {
         </div>
 
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 sm:px-5">
-          <span className="text-label text-fg-3">留在站內閱讀；需要核對細節再開原文。</span>
-          <div className="flex items-center gap-2">
+          <span className={cn("min-w-0 text-label", bookmarkError ? "text-up" : "text-fg-3")}>
+            {bookmarkError
+              ? "無法更新稍後閱讀：" + bookmarkError
+              : "留在站內閱讀；需要核對細節再開原文。"}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {item.bookmark ? (
+              <button
+                type="button"
+                onClick={() => void toggleBookmark()}
+                disabled={bookmarkPending}
+                aria-pressed={bookmarkSaved}
+                title={bookmarkSaved ? "從稍後閱讀移除" : "收藏到稍後閱讀"}
+                className={cn(
+                  "t-fast inline-flex items-center gap-1.5 rounded-control border px-2.5 py-1.5 text-label font-medium",
+                  bookmarkSaved
+                    ? "border-accent/60 bg-accent-soft text-accent hover:border-accent hover:text-fg"
+                    : "border-line text-fg-2 hover:border-accent/50 hover:bg-accent-soft/40 hover:text-fg",
+                  bookmarkPending && "cursor-wait opacity-70",
+                )}
+              >
+                {bookmarkSaved ? (
+                  <BookmarkFilledIcon aria-hidden className="size-3" />
+                ) : (
+                  <BookmarkIcon aria-hidden className="size-3" />
+                )}
+                {bookmarkPending ? "處理中…" : bookmarkSaved ? "已收藏" : "稍後閱讀"}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onClose}

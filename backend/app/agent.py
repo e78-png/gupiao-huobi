@@ -3116,6 +3116,62 @@ def _cache_put(key: tuple, payload: dict) -> None:
         _CHAT_CACHE.popitem(last=False)
 
 
+async def generate_text(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    timeout: float = 60.0,
+    max_tokens: int = 1600,
+) -> dict:
+    """固定格式任務（例如每日日報）直接呼叫模型，失敗時丟 AgentError、不退回內建知識。"""
+    cfg = _effective_config()
+    provider = cfg.get("provider") or "auto"
+    try:
+        candidates, mode = await _resolve_chat_candidates(cfg)
+    except AgentError:
+        if provider in ("auto", "free", "local"):
+            raise AgentError("provider_unreachable", "目前沒有可用的免費模型端點")
+        raise
+    attempts = _auto_attempts(candidates) if mode == "auto" else candidates[:1]
+    if not attempts:
+        raise AgentError("provider_timeout", "免費模型端點剛剛限流或逾時，暫時無法產生")
+    errors: list[str] = []
+    for candidate in attempts:
+        wait = (
+            AUTO_LOCAL_TIMEOUT
+            if mode == "auto" and _is_local_candidate(candidate)
+            else (max(timeout, 55.0) if mode == "auto" else timeout)
+        )
+        try:
+            reply = await _chat_completion(
+                candidate,
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                timeout=wait,
+                max_tokens=max_tokens,
+            )
+            answer = _content_text(reply.get("content")).strip()
+            if not answer:
+                raise AgentError("provider_error", "模型服務回傳空白回答")
+            _mark_success(candidate)
+            return {
+                "answer": answer,
+                "engine": "llm",
+                "provider": candidate.get("provider"),
+                "model": candidate.get("model"),
+                "label": candidate.get("label") or candidate.get("model") or "LLM",
+            }
+        except AgentError as exc:
+            if mode == "auto":
+                _mark_failure(candidate, exc)
+            errors.append(f"{candidate.get('label')}：{exc.message}")
+            if mode != "auto":
+                raise
+    raise AgentError("provider_unreachable", "；".join(errors)[:400] or "模型服務暫時不可用")
+
+
 async def chat(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise AgentError("invalid_argument", "請求必須是 JSON 物件")

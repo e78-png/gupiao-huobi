@@ -189,6 +189,27 @@ CREATE TABLE IF NOT EXISTS sec_filings (
 );
 CREATE INDEX IF NOT EXISTS idx_sec_filings_date ON sec_filings(filing_date DESC);
 CREATE INDEX IF NOT EXISTS idx_sec_filings_symbol ON sec_filings(symbol, filing_date DESC);
+CREATE TABLE IF NOT EXISTS read_later (
+    id             TEXT PRIMARY KEY,
+    kind           TEXT NOT NULL DEFAULT 'news',
+    title          TEXT NOT NULL,
+    original_title TEXT,
+    summary        TEXT,
+    source         TEXT,
+    published_at   INTEGER,
+    link           TEXT,
+    market         TEXT,
+    meta           TEXT,
+    symbols        TEXT,
+    saved_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_read_later_saved ON read_later(saved_at DESC);
+CREATE TABLE IF NOT EXISTS daily_reports (
+    report_date  TEXT PRIMARY KEY,
+    payload      TEXT NOT NULL,
+    generated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_daily_reports_generated ON daily_reports(generated_at DESC);
 """
 
 
@@ -206,7 +227,7 @@ def get_conn() -> sqlite3.Connection:
         return _conn
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str:
@@ -1084,3 +1105,181 @@ def world_news_updated_at() -> int | None:
     conn = get_conn()
     row = conn.execute("SELECT MAX(fetched_at) AS t FROM world_news").fetchone()
     return int(row["t"]) if row and row["t"] else None
+
+
+def _json_list(raw) -> list:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+# ---------- 新聞：日報用的時間範圍查詢 ----------
+
+def list_news_since(since_ms: int, market: str | None = None, limit: int = 400) -> list[dict]:
+    """取某個時間點之後的新聞（SQL 過濾，供每日日報彙整用）。"""
+    conn = get_conn()
+    params: list = [int(since_ms)]
+    sql = (
+        "SELECT id, market, source, title, summary, link, published_at FROM news "
+        "WHERE COALESCE(CAST(published_at AS INTEGER), fetched_at, 0) >= ?"
+    )
+    if market:
+        sql += " AND market = ?"
+        params.append(market)
+    sql += " ORDER BY COALESCE(CAST(published_at AS INTEGER), fetched_at, 0) DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 1000)))
+    rows = conn.execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def list_world_news_since(since_ms: int, limit: int = 400) -> list[dict]:
+    """取某個時間點之後的國際新聞（SQL 過濾，供每日日報彙整用）。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM world_news "
+        "WHERE COALESCE(CAST(published_at AS INTEGER), fetched_at, 0) >= ? "
+        "ORDER BY weight DESC, COALESCE(CAST(published_at AS INTEGER), fetched_at, 0) DESC "
+        "LIMIT ?",
+        (int(since_ms), max(1, min(int(limit), 1000))),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+# ---------- 稍後閱讀（收藏新聞，存本機 SQLite；靜態版改存 localStorage） ----------
+
+def list_read_later() -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT id, kind, title, original_title, summary, source, published_at, link, "
+        "market, meta, symbols, saved_at FROM read_later "
+        "ORDER BY saved_at DESC, id ASC"
+    ).fetchall()
+    items: list[dict] = []
+    for row in rows:
+        item = dict(row)
+        item["meta"] = _json_list(item.get("meta"))
+        item["symbols"] = _json_list(item.get("symbols"))
+        items.append(item)
+    return items
+
+
+def get_read_later(item_id: str) -> dict | None:
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT id, kind, title, original_title, summary, source, published_at, link, "
+        "market, meta, symbols, saved_at FROM read_later WHERE id = ?",
+        (item_id,),
+    ).fetchone()
+    if not row:
+        return None
+    item = dict(row)
+    item["meta"] = _json_list(item.get("meta"))
+    item["symbols"] = _json_list(item.get("symbols"))
+    return item
+
+
+def upsert_read_later(item: dict) -> dict:
+    """新增收藏；已存在時更新內容但保留原本的收藏時間與排序。"""
+    now = int(item.get("saved_at") or time.time() * 1000)
+    conn = get_conn()
+    with _lock:
+        conn.execute(
+            """
+            INSERT INTO read_later (id, kind, title, original_title, summary, source,
+                                    published_at, link, market, meta, symbols, saved_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                kind=excluded.kind, title=excluded.title,
+                original_title=excluded.original_title, summary=excluded.summary,
+                source=excluded.source, published_at=excluded.published_at,
+                link=excluded.link, market=excluded.market, meta=excluded.meta,
+                symbols=excluded.symbols
+            """,
+            (
+                item["id"],
+                item.get("kind") or "news",
+                item["title"],
+                item.get("original_title"),
+                item.get("summary"),
+                item.get("source"),
+                item.get("published_at"),
+                item.get("link"),
+                item.get("market"),
+                json.dumps(item.get("meta") or [], ensure_ascii=False),
+                json.dumps(item.get("symbols") or [], ensure_ascii=False),
+                now,
+            ),
+        )
+        conn.commit()
+    return get_read_later(item["id"]) or {}
+
+
+def delete_read_later(item_id: str) -> bool:
+    conn = get_conn()
+    with _lock:
+        cur = conn.execute("DELETE FROM read_later WHERE id = ?", (item_id,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+# ---------- 每日日報（SQL 彙整＋Agent 產出，依日期快取） ----------
+
+def get_daily_report(report_date: str) -> dict | None:
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT payload, generated_at FROM daily_reports WHERE report_date = ?",
+        (report_date,),
+    ).fetchone()
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["payload"])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    payload.setdefault("report_date", report_date)
+    payload.setdefault("generated_at", int(row["generated_at"] or 0))
+    return payload
+
+
+def save_daily_report(report_date: str, payload: dict) -> None:
+    now = int(payload.get("generated_at") or time.time() * 1000)
+    conn = get_conn()
+    with _lock:
+        conn.execute(
+            "INSERT INTO daily_reports (report_date, payload, generated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(report_date) DO UPDATE SET "
+            "payload = excluded.payload, generated_at = excluded.generated_at",
+            (report_date, json.dumps(payload, ensure_ascii=False), now),
+        )
+        conn.commit()
+
+
+def list_daily_reports(limit: int = 14) -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT report_date, payload, generated_at FROM daily_reports "
+        "ORDER BY report_date DESC LIMIT ?",
+        (max(1, min(int(limit), 60)),),
+    ).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError):
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        out.append(
+            {
+                "report_date": row["report_date"],
+                "generated_at": int(row["generated_at"] or 0),
+                "payload": payload,
+            }
+        )
+    return out

@@ -107,6 +107,7 @@ class MarketScheduler:
         self._tw_flow_lock = asyncio.Lock()
         self._fundamentals_lock = asyncio.Lock()
         self._sec_lock = asyncio.Lock()
+        self._daily_report_lock = asyncio.Lock()
         self._last_publish = 0.0
         # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
         self._ws_last: dict[str, float] = {}
@@ -603,6 +604,27 @@ class MarketScheduler:
             if ok:
                 await broadcaster.publish("tw_flow", {"count": count})
 
+    # ---------- 每日日報（SQL 彙整＋Agent，每日 07:00 後自動產生一次） ----------
+    async def refresh_daily_report(self, force: bool = False) -> None:
+        if self._daily_report_lock.locked():
+            return
+        async with self._daily_report_lock:
+            if not force and datetime.now(TAIPEI).hour < 7:
+                return
+            from . import daily_report
+
+            try:
+                payload = await daily_report.generate(force=force)
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("daily_report", False, repr(exc))
+                return
+            report = payload.get("report") or {}
+            db.log_fetch(
+                "daily_report",
+                True,
+                f"{payload.get('date')} {report.get('engine') or '-'} {report.get('label') or ''}".strip(),
+            )
+
     # ---------- 生命週期 ----------
     async def start(self) -> None:
         self.scheduler.add_job(
@@ -751,6 +773,17 @@ class MarketScheduler:
             max_instances=1,
             coalesce=True,
             next_run_time=datetime.now(),
+        )
+        # 每日日報：每 30 分鐘檢查一次，07:00 後當日還沒有日報就自動產生；
+        # 已有日報（或 07:00 前）直接跳過，不會重複呼叫模型。
+        self.scheduler.add_job(
+            self.refresh_daily_report,
+            "interval",
+            minutes=30,
+            id="daily_report",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")) + timedelta(seconds=90),
         )
         self.scheduler.start()
         self._ws_task = asyncio.create_task(self.crypto_ws())

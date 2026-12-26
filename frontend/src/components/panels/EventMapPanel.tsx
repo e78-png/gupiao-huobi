@@ -161,6 +161,11 @@ export function EventMapPanel({
         link: detail.link,
         meta: ["國家：" + detail.country_name, "同國事件 " + detail.count + " 則"],
         contextTab: "events",
+        bookmark: {
+          kind: "event",
+          market: detail.country,
+          meta: ["國家：" + detail.country_name],
+        },
         supplemental: [
           "國家：" + detail.country_name,
           "該國事件筆數：" + detail.count + " 則",

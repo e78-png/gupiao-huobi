@@ -203,6 +203,11 @@ export function StickyNotesPanel({ refreshKey = 0 }: Props) {
             : []),
         ],
         contextTab: "world",
+        bookmark: {
+          kind: "world",
+          market: detail.category,
+          meta: ["類別：" + detailLabel],
+        },
         supplemental: ["類別：" + detailLabel],
       }
     : null;
