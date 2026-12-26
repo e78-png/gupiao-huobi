@@ -63,13 +63,36 @@ Invoke-WebRequest http://127.0.0.1:8000/healthz      # 健康檢查
 
 ### Windows
 
+**一口令／一鍵啟動視窗（原始碼模式）**
+
 ```bat
 :: 第一次：檢查前置並安裝套件（Python venv + 後端 + MCP + npm）
 scripts\install-deps.bat
 
-:: 之後每次：一鍵啟動（缺前端建置時會先建置，再啟動後端並一併提供前端）
-scripts\start-all.bat
+:: 之後每次：雙擊「啟動股鰾.bat」開啟一鍵啟動視窗
+啟動股鰾.bat
 ```
+
+「啟動股鰾.bat」會開啟 WinForms 深色啟動視窗，自動啟動後端、等待 `/healthz`
+就緒後開啟預設瀏覽器；視窗可查看狀態與日誌、停止本次啟動的服務、開啟資料夾，
+並可改通訊埠。若該埠已有股鰾服務，會沿用既有服務而不重複啟動；若被其他程式占用，
+會顯示占用者 PID 並提示換埠。關閉視窗只會停止它自己啟動的服務。
+原本的 `scripts\start-all.bat` 仍保留（終端機模式）。
+
+**Windows 自包含發布包（給其他使用者，免安裝 Python／Node）**
+
+```bat
+:: 建置前端 → PyInstaller 打包後端與前端 → 產生 ZIP（需要 .venv 內有 PyInstaller）
+.venv\Scripts\python.exe -m pip install -r backend\requirements-build.txt
+.venv\Scripts\python.exe scripts\build-windows-release.py
+```
+
+產物在 `release\gupiao-huobi-windows-x64-<build>.zip`（與 `.sha256.txt`），
+解壓後雙擊 `啟動股鰾.bat` 即可使用，內含 Python 執行環境、前端靜態檔、
+啟動視窗與 `使用說明.txt`／`版本資訊.txt`。適用 Windows 10／11 x64，
+首次啟動需連網下載公開行情資料，資料預設存在程式旁的 `data\`（不可寫時改用
+`%LOCALAPPDATA%\GupiaoHuobi\data`），只監聽 `127.0.0.1`，不需任何 API Key。
+未簽章執行檔可能觸發 SmartScreen／防毒提示，處理方式見包內 `使用說明.txt`。
 
 ### macOS / Linux（或 Windows 的 Git Bash）
 
@@ -335,6 +358,10 @@ macOS／Linux 請把 command 改為 `.venv/bin/python`、`PYTHONPATH` 改為 `ba
 │                        元件為 shadcn/ui 風格（自寫）＋ Kibo UI（MIT，vendored）；
 │                        K 線 lightweight-charts（Apache-2.0）、圖表 ECharts（Apache-2.0）
 ├─ scripts/              install-deps.bat / start-backend.bat / start-all.bat / start-frontend-dev.bat / cli.bat
+│                        windows_launcher.ps1（一鍵啟動視窗）/ build-windows-release.py（發布包建置）
+├─ 啟動股鰾.bat           Windows 一鍵啟動視窗入口
+├─ packaging/windows/    Windows 發布包用的「使用說明.txt」範本
+├─ backend/server_entry.py  原始碼與打包版共用的後端啟動入口
 ├─ data/market.db        SQLite（執行時產生）
 └─ docs/
 ```

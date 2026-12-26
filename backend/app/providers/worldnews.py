@@ -15,12 +15,13 @@ import json
 import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 from xml.etree import ElementTree
 
 import httpx
 
-FEEDS_FILE = Path(__file__).resolve().parent.parent / "data" / "feeds.json"
+from ..config import APP_DIR
+
+FEEDS_FILE = APP_DIR / "data" / "feeds.json"
 
 _UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) guba-market/1.0"}
 _TAG = re.compile(r"<[^>]+>")

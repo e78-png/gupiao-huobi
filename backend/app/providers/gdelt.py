@@ -23,6 +23,8 @@ from pathlib import Path
 
 import httpx
 
+from ..config import APP_DIR
+
 TAIPEI = timezone(timedelta(hours=8))
 DOC_API = "https://api.gdeltproject.org/api/v2/doc/doc"
 MIN_INTERVAL_SECONDS = 30.0
@@ -31,7 +33,7 @@ MIN_INTERVAL_SECONDS = 30.0
 class GdeltThrottled(RuntimeError):
     """GDELT 回 429：同一 IP 被節流，本輪不必再試其他分類。"""
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = APP_DIR / "data"
 COUNTRIES_PATH = DATA_DIR / "countries.json"
 COUNTRY_NAMES_PATH = DATA_DIR / "country_names.json"
 

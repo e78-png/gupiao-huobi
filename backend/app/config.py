@@ -3,7 +3,8 @@
 部署到外部平台時，路徑與連接埠全部用環境變數覆寫，
 所以同一份程式碼可以在本機、容器、任何 PaaS 上跑，不需要改程式碼：
 
-* ``GUP_DATA_DIR``       SQLite 與資料檔的目錄（預設 ``<專案根>/data``）
+* ``GUP_DATA_DIR``       SQLite 與資料檔的目錄（原始碼模式預設 ``<專案根>/data``；
+  打包版預設執行檔旁 ``data/``，不可寫時退回 ``%LOCALAPPDATA%/GupiaoHuobi/data``）
 * ``GUP_DB_PATH``        SQLite 檔案路徑（預設 ``$GUP_DATA_DIR/market.db``）
 * ``GUP_FRONTEND_DIST``  前端靜態檔目錄（預設 ``<專案根>/frontend/dist``）
 * ``GUP_HOST`` / ``GUP_PORT``  API 監聽位址與埠
@@ -13,9 +14,16 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+FROZEN = bool(getattr(sys, "frozen", False))
+if FROZEN:
+    # PyInstaller：唯讀資源在 _MEIPASS（as-dir 預設 _internal），資料庫要放在可寫位置。
+    ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    ROOT = Path(__file__).resolve().parents[2]
+APP_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = ROOT / "backend"
 
 
@@ -25,7 +33,26 @@ def _env_path(name: str, default: Path) -> Path:
     return Path(raw).expanduser() if raw else default
 
 
-DATA_DIR = _env_path("GUP_DATA_DIR", ROOT / "data")
+def _default_data_dir() -> Path:
+    """打包版（EXE）預設把資料放在執行檔旁的 data/；不可寫時退回 %LOCALAPPDATA%。"""
+    if not FROZEN:
+        return ROOT / "data"
+    exe_dir = Path(sys.executable).resolve().parent
+    candidate = exe_dir / "data"
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / ".write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return candidate
+    except OSError:
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        fallback = Path(base) / "GupiaoHuobi" / "data"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+DATA_DIR = _env_path("GUP_DATA_DIR", _default_data_dir())
 FRONTEND_DIST = _env_path("GUP_FRONTEND_DIST", ROOT / "frontend" / "dist")
 SYMBOLS_FILE = BACKEND_DIR / "config" / "symbols.json"
 DB_PATH = _env_path("GUP_DB_PATH", DATA_DIR / "market.db")
