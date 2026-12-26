@@ -9,7 +9,8 @@
     meta.json                 市場狀態、各來源狀態、資料時間、更新頻率、策略目錄、自選清單
     symbol/<symbol>.json      單一標的：報價、K 線、指標、策略訊號、圖表疊加、回測、教學步驟
     screener.json             機會雷達：跨市場多因子評分排名（快照版不含基本面）
-    news-tw.json / news-us.json
+    news-tw.json / news-us.json / news-sources.json
+    sec-filings.json           美股 SEC EDGAR 最新重要申報（免金鑰官方 API）
     sentiment.json
     events.json
 
@@ -31,13 +32,14 @@ from pathlib import Path
 from typing import Any
 
 from . import backtest as backtest_mod
-from . import engine, indicators, overlays, screener, tech
+from . import engine, indicators, news_intel, overlays, screener, tech
 from . import tutorial as tutorial_mod
-from .config import load_symbols
+from .config import SEC_FILINGS_REFRESH_MINUTES, load_symbols
 from .knowledge import teaching_fields
 from .net import make_client
 from .providers import binance, crypto, crypto_news, gdelt
 from .providers import news as news_provider
+from .providers import sec_edgar as sec_edgar_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse as twse_provider
 from .providers import us as us_provider
@@ -300,11 +302,33 @@ async def run(args: argparse.Namespace) -> int:
 
         # 新聞（每個來源各自 try/except，provider 內部已處理單一來源失敗）
         news_rows: list[dict] = []
+        news_statuses: list[dict] = []
         try:
-            news_rows = await news_provider.fetch_all()
-            sources["news_rss"] = _ok(f"{len(news_rows)} 則（{len(news_provider.FEEDS)} 個來源）")
+            news_rows, news_statuses = await news_provider.fetch_all(with_status=True)
+            ok_feeds = sum(1 for item in news_statuses if item.get("ok"))
+            sources["news_rss"] = _ok(
+                f"{len(news_rows)} 則（{ok_feeds}/{len(news_statuses)} 個來源正常）"
+            )
         except Exception as exc:  # noqa: BLE001
             sources["news_rss"] = _fail(f"{type(exc).__name__}: {exc}")
+
+        # 美股 SEC EDGAR 申報（免金鑰官方公開 API；只收重要表單與中繼資料）
+        sec_rows: list[dict] = []
+        try:
+            us_symbols = [row["code"] for row in cfg.get("us", [])[: args.us] if row.get("code")]
+            sec_payload = await sec_edgar_provider.fetch_filings(client, us_symbols)
+            sec_rows = sec_payload.get("rows") or []
+            if sec_rows:
+                sources["sec_edgar"] = _ok(
+                    f"{len(sec_rows)} 筆申報（{sec_payload.get('matched', 0)}/"
+                    f"{sec_payload.get('symbols', 0)} 檔）"
+                )
+            else:
+                sources["sec_edgar"] = _fail(
+                    "；".join(sec_payload.get("errors") or [])[:300] or "沒有申報資料"
+                )
+        except Exception as exc:  # noqa: BLE001
+            sources["sec_edgar"] = _fail(f"{type(exc).__name__}: {exc}")
 
         # 社群情緒（Stocktwits，美股）
         sentiment_rows: list[dict] = []
@@ -404,19 +428,92 @@ async def run(args: argparse.Namespace) -> int:
     )
     _write(out_dir / "screener.json", screener_payload)
 
-    # 新聞（分市場）
+    # 新聞來源健康（與 /api/news/sources 同形狀）
+    feed_keys = (
+        "market", "source", "url", "ok", "items", "latency_ms", "http_status",
+        "error", "not_modified", "checked_at", "last_success_at",
+    )
+    feeds_out = [{key: item.get(key) for key in feed_keys} for item in news_statuses]
+    ok_feeds = sum(1 for item in feeds_out if item.get("ok"))
+    checked_times = [item["checked_at"] for item in feeds_out if item.get("checked_at")]
+    _write(
+        out_dir / "news-sources.json",
+        {
+            "updated_at": max(checked_times) if checked_times else None,
+            "summary": {
+                "total": len(feeds_out),
+                "ok": ok_feeds,
+                "failed": len(feeds_out) - ok_feeds,
+                "not_modified": sum(1 for item in feeds_out if item.get("not_modified")),
+            },
+            "feeds": feeds_out,
+        },
+    )
+
+    # 新聞（分市場；後端先合併跨來源近似重複並標記個股）
     for market in ("tw", "us"):
         rows = [row for row in news_rows if (row.get("market") or "").lower() == market]
+        annotated = news_intel.annotate_news(rows, market=market)
+        shown = annotated["items"][:200]
         _write(
             out_dir / f"news-{market}.json",
             {
                 "market": market,
-                "count": len(rows),
+                "count": len(shown),
+                "raw_count": len(rows),
+                "duplicates_merged": annotated["duplicates_merged"],
                 "sources": sorted({row.get("source", "") for row in rows if row.get("source")}),
-                "items": rows[:200],
+                "items": shown,
                 "generated_at": int(time.time() * 1000),
             },
         )
+
+    # 美股 SEC 申報（與 /api/sec-filings 同形狀）
+    sec_sorted = sorted(
+        sec_rows,
+        key=lambda row: (str(row.get("filing_date") or ""), str(row.get("symbol") or "")),
+        reverse=True,
+    )[:200]
+    symbol_counts: dict[str, dict] = {}
+    form_counts: dict[str, int] = {}
+    for row in sec_rows:
+        symbol = str(row.get("symbol") or "")
+        if symbol:
+            entry = symbol_counts.setdefault(
+                symbol, {"symbol": symbol, "company": row.get("company"), "count": 0, "latest_date": ""}
+            )
+            entry["count"] += 1
+            entry["latest_date"] = max(entry["latest_date"], str(row.get("filing_date") or ""))
+        form = str(row.get("form") or "")
+        if form:
+            form_counts[form] = form_counts.get(form, 0) + 1
+    _write(
+        out_dir / "sec-filings.json",
+        {
+            "count": len(sec_sorted),
+            "total": len(sec_rows),
+            "updated_at": int(time.time() * 1000),
+            "symbol": None,
+            "form": None,
+            "symbols": sorted(symbol_counts.values(), key=lambda item: (-item["count"], item["symbol"])),
+            "forms": [
+                {"form": name, "count": count}
+                for name, count in sorted(form_counts.items(), key=lambda item: (-item[1], item[0]))
+            ],
+            "items": sec_sorted,
+            "note": (
+                "只收錄重要表單（10-K／10-Q／8-K／20-F／6-K／40-F／S-1／DEF 14A／13F-HR 等），"
+                "不含 4／144 日常 Insider 申報；只存中繼資料與官方連結，不下載申報全文。"
+            ),
+            "sources": [
+                {
+                    "id": "sec_edgar",
+                    "label": "美國 SEC EDGAR submissions API（免金鑰，需可辨識 User-Agent）",
+                    "key_required": False,
+                }
+            ],
+        },
+    )
 
     # 社群情緒
     sentiment_items = []
@@ -554,6 +651,7 @@ async def run(args: argparse.Namespace) -> int:
             "events": len(event_rows),
             "symbols": len(symbol_files),
             "screener": len(screener_items),
+            "sec_filings": len(sec_rows),
         },
         "symbols": {
             "twse": [
@@ -586,6 +684,12 @@ async def run(args: argparse.Namespace) -> int:
             "stores": ["title", "summary", "source", "published_at", "link"],
             "note": "只存標題、摘要、來源、發布時間與原文連結，不存全文。",
         },
+        "sec_filings": {
+            "provider": "SEC EDGAR submissions API",
+            "refresh_minutes": SEC_FILINGS_REFRESH_MINUTES,
+            "forms": "10-K／10-Q／8-K／20-F／6-K／40-F／S-1／DEF 14A／13F-HR 等",
+            "note": "免金鑰官方公開 API；只存申報中繼資料與官方連結，不下載全文。",
+        },
         "sentiment": {
             "provider": "stocktwits",
             "refresh_minutes": UPDATE_INTERVAL_MINUTES,
@@ -603,7 +707,7 @@ async def run(args: argparse.Namespace) -> int:
 
     print(f"[snapshot] 輸出於 {out_dir}")
     print(f"[snapshot] 標的 {len(symbol_files)} 檔、新聞 {len(news_rows)} 則、"
-          f"情緒 {len(sentiment_items)} 則、事件 {len(event_rows)} 則")
+          f"情緒 {len(sentiment_items)} 則、事件 {len(event_rows)} 則、SEC 申報 {len(sec_rows)} 筆")
     for name, status in sources.items():
         print(f"[snapshot]   {name}: {status.get('status')} {status.get('detail')}")
     return 0

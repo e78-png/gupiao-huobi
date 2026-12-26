@@ -89,7 +89,22 @@ function StickyNote({ item }: { item: WorldNewsItem }) {
       />
 
       <div className="mb-2 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wide opacity-70">
-        <span>{CATEGORY_LABELS[item.category] ?? item.category}</span>
+        <span className="inline-flex items-center gap-1.5">
+          {CATEGORY_LABELS[item.category] ?? item.category}
+          {item.cluster_size && item.cluster_size > 1 ? (
+            <span
+              className="rounded-key px-1 py-0.5 font-semibold"
+              style={{ background: "rgba(0,0,0,.12)" }}
+              title={
+                (item.also_sources ?? []).length
+                  ? "另有 " + (item.also_sources ?? []).join("、") + " 報導同一事件"
+                  : "多家來源報導同一事件"
+              }
+            >
+              {item.cluster_size} 家
+            </span>
+          ) : null}
+        </span>
         <span className="mono">{relativeTime(item.published_at)}</span>
       </div>
 

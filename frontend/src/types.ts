@@ -91,6 +91,12 @@ export interface CandlesPayload {
   quote: Quote | null;
 }
 
+export interface NewsSymbolTag {
+  symbol: string;
+  name: string;
+  market: "twse" | "us" | string;
+}
+
 export interface NewsItem {
   id: string;
   title: string;
@@ -99,6 +105,12 @@ export interface NewsItem {
   published_at: string | number;
   link: string;
   market: string;
+  /** 同事件跨來源合併數（1＝僅單一來源） */
+  cluster_size?: number;
+  /** 代表列以外仍有報導的來源名稱 */
+  also_sources?: string[];
+  /** 標題／摘要命中的自選清單個股 */
+  symbols?: NewsSymbolTag[];
 }
 
 export interface NewsPayload {
@@ -106,7 +118,64 @@ export interface NewsPayload {
   count: number;
   /** 後端實際使用的來源清單 */
   sources?: string[];
+  /** 合併前的原始則數與被合併的重複數 */
+  raw_count?: number;
+  duplicates_merged?: number;
   items: NewsItem[];
+}
+
+/** 新聞 RSS 單一來源最近一次抓取狀態 */
+export interface NewsFeedHealth {
+  market: string;
+  source: string;
+  url: string;
+  ok: boolean;
+  items: number;
+  latency_ms: number | null;
+  http_status: number | null;
+  error: string | null;
+  not_modified: boolean;
+  checked_at: number | null;
+  last_success_at: number | null;
+}
+
+export interface NewsSourcesPayload {
+  updated_at: number | null;
+  summary: {
+    total: number;
+    ok: number;
+    failed: number;
+    not_modified: number;
+  };
+  feeds: NewsFeedHealth[];
+}
+
+/* ---------- 美股 SEC EDGAR 申報 ---------- */
+
+export interface SecFilingItem {
+  accession: string;
+  symbol: string;
+  cik: string | null;
+  company: string | null;
+  form: string;
+  filing_date: string;
+  report_date: string | null;
+  description: string | null;
+  link: string;
+  fetched_at: number | null;
+}
+
+export interface SecFilingsPayload {
+  count: number;
+  total: number;
+  updated_at: number | null;
+  symbol: string | null;
+  form: string | null;
+  symbols: { symbol: string; company: string | null; count: number; latest_date: string }[];
+  forms: { form: string; count: number }[];
+  items: SecFilingItem[];
+  note: string;
+  sources?: { id: string; label: string; key_required: boolean }[];
 }
 
 export type SentimentKind = "bullish" | "bearish" | "neutral";
@@ -892,6 +961,9 @@ export interface WorldNewsItem {
   style?: string | null;
   lang: string;
   published_at?: number | null;
+  /** 同事件跨來源合併數與其他來源（後端近似重複合併） */
+  cluster_size?: number;
+  also_sources?: string[];
 }
 
 export interface WorldNewsCategory {

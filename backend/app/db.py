@@ -158,6 +158,37 @@ CREATE TABLE IF NOT EXISTS fetch_log (
     ok     INTEGER,
     detail TEXT
 );
+CREATE TABLE IF NOT EXISTS feed_health (
+    task            TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    market          TEXT,
+    source          TEXT,
+    ok              INTEGER,
+    items           INTEGER DEFAULT 0,
+    latency_ms      INTEGER,
+    http_status     INTEGER,
+    error           TEXT,
+    not_modified    INTEGER DEFAULT 0,
+    checked_at      INTEGER,
+    last_success_at INTEGER,
+    etag            TEXT,
+    last_modified   TEXT,
+    PRIMARY KEY (task, url)
+);
+CREATE TABLE IF NOT EXISTS sec_filings (
+    accession   TEXT PRIMARY KEY,
+    symbol      TEXT NOT NULL,
+    cik         TEXT,
+    company     TEXT,
+    form        TEXT,
+    filing_date TEXT,
+    report_date TEXT,
+    description TEXT,
+    link        TEXT,
+    fetched_at  INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_sec_filings_date ON sec_filings(filing_date DESC);
+CREATE INDEX IF NOT EXISTS idx_sec_filings_symbol ON sec_filings(symbol, filing_date DESC);
 """
 
 
@@ -175,7 +206,7 @@ def get_conn() -> sqlite3.Connection:
         return _conn
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str:
@@ -383,6 +414,152 @@ def news_count(market: str | None = None) -> int:
         row = conn.execute("SELECT COUNT(*) AS c FROM news WHERE market = ?", (market,)).fetchone()
     else:
         row = conn.execute("SELECT COUNT(*) AS c FROM news").fetchone()
+    return int(row["c"])
+
+
+# ---------- 新聞來源健康 ----------
+
+def upsert_feed_health(task: str, rows: Iterable[dict]) -> int:
+    """寫入各 RSS 來源的抓取狀態（成功、延遲、HTTP 碼、ETag／Last-Modified）。"""
+    payload = [
+        (
+            task,
+            r["url"],
+            r.get("market"),
+            r.get("source"),
+            1 if r.get("ok") else 0,
+            int(r.get("items") or 0),
+            r.get("latency_ms"),
+            r.get("http_status"),
+            (r.get("error") or None),
+            1 if r.get("not_modified") else 0,
+            r.get("checked_at") or int(time.time() * 1000),
+            r.get("last_success_at"),
+            r.get("etag"),
+            r.get("last_modified"),
+        )
+        for r in rows
+        if r.get("url")
+    ]
+    if not payload:
+        return 0
+    conn = get_conn()
+    with _lock:
+        conn.executemany(
+            """
+            INSERT INTO feed_health (task, url, market, source, ok, items, latency_ms,
+                                     http_status, error, not_modified, checked_at,
+                                     last_success_at, etag, last_modified)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(task, url) DO UPDATE SET
+                market=excluded.market, source=excluded.source, ok=excluded.ok,
+                items=excluded.items, latency_ms=excluded.latency_ms,
+                http_status=excluded.http_status, error=excluded.error,
+                not_modified=excluded.not_modified, checked_at=excluded.checked_at,
+                last_success_at=COALESCE(excluded.last_success_at, feed_health.last_success_at),
+                etag=COALESCE(excluded.etag, feed_health.etag),
+                last_modified=COALESCE(excluded.last_modified, feed_health.last_modified)
+            """,
+            payload,
+        )
+        conn.commit()
+    return len(payload)
+
+
+def list_feed_health(task: str = "news", market: str | None = None) -> list[dict]:
+    conn = get_conn()
+    if market:
+        rows = conn.execute(
+            "SELECT * FROM feed_health WHERE task = ? AND market = ? ORDER BY market, source",
+            (task, market),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM feed_health WHERE task = ? ORDER BY market, source", (task,)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def feed_health_map(task: str = "news") -> dict[str, dict]:
+    """以 URL 為鍵的來源狀態，供下一輪條件式 GET 帶 ETag／Last-Modified。"""
+    return {row["url"]: row for row in list_feed_health(task)}
+
+
+# ---------- 美股 SEC EDGAR 申報 ----------
+
+def upsert_sec_filings(rows: Iterable[dict]) -> int:
+    now = int(time.time() * 1000)
+    payload = [
+        (
+            r["accession"], r["symbol"], r.get("cik"), r.get("company"), r.get("form"),
+            r.get("filing_date"), r.get("report_date"), r.get("description"),
+            r.get("link"), r.get("fetched_at") or now,
+        )
+        for r in rows
+        if r.get("accession") and r.get("symbol")
+    ]
+    if not payload:
+        return 0
+    conn = get_conn()
+    with _lock:
+        conn.executemany(
+            """
+            INSERT INTO sec_filings (accession, symbol, cik, company, form, filing_date,
+                                     report_date, description, link, fetched_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(accession) DO UPDATE SET
+                symbol=excluded.symbol, cik=excluded.cik, company=excluded.company,
+                form=excluded.form, filing_date=excluded.filing_date,
+                report_date=excluded.report_date, description=excluded.description,
+                link=excluded.link, fetched_at=excluded.fetched_at
+            """,
+            payload,
+        )
+        conn.commit()
+    return len(payload)
+
+
+def list_sec_filings(
+    symbol: str | None = None, form: str | None = None, limit: int = 60
+) -> list[dict]:
+    conn = get_conn()
+    clauses: list[str] = []
+    params: list = []
+    if symbol:
+        clauses.append("UPPER(symbol) = ?")
+        params.append(symbol.upper())
+    if form:
+        clauses.append("UPPER(form) = ?")
+        params.append(form.upper())
+    where = ("WHERE " + " AND ".join(clauses) + " ") if clauses else ""
+    params.append(limit)
+    rows = conn.execute(
+        "SELECT accession, symbol, cik, company, form, filing_date, report_date, "
+        "description, link, fetched_at FROM sec_filings "
+        f"{where}ORDER BY filing_date DESC, symbol ASC, accession DESC LIMIT ?",
+        params,
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def sec_filings_symbols() -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT symbol, MAX(company) AS company, COUNT(*) AS count, MAX(filing_date) AS latest_date "
+        "FROM sec_filings GROUP BY symbol ORDER BY latest_date DESC, symbol ASC"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def sec_filings_updated_at() -> int | None:
+    conn = get_conn()
+    row = conn.execute("SELECT MAX(fetched_at) AS t FROM sec_filings").fetchone()
+    return int(row["t"]) if row and row["t"] else None
+
+
+def sec_filings_total() -> int:
+    conn = get_conn()
+    row = conn.execute("SELECT COUNT(*) AS c FROM sec_filings").fetchone()
     return int(row["c"])
 
 

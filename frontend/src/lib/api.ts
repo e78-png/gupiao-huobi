@@ -17,11 +17,13 @@ import type {
   ScreenerPayload,
   NewsMarket,
   NewsPayload,
+  NewsSourcesPayload,
   OverviewBrief,
   OverviewItem,
   OverviewMarket,
   OverviewPayload,
   ParamTestPayload,
+  SecFilingsPayload,
   SentimentPayload,
   SymbolsPayload,
   TwFlowPayload,
@@ -157,6 +159,16 @@ const liveApi = {
     getJson<NewsPayload>(
       "/api/news?market=" + encodeURIComponent(market) + "&limit=" + limit,
     ),
+  newsSources: (market = "") =>
+    getJson<NewsSourcesPayload>(
+      "/api/news/sources" + (market ? "?market=" + encodeURIComponent(market) : ""),
+    ),
+  secFilings: (symbol = "", form = "", limit = 60) => {
+    const parts = ["limit=" + limit];
+    if (symbol) parts.push("symbol=" + encodeURIComponent(symbol));
+    if (form) parts.push("form=" + encodeURIComponent(form));
+    return getJson<SecFilingsPayload>("/api/sec-filings?" + parts.join("&"));
+  },
   sentiment: (symbol: string, limit = 30) =>
     getJson<SentimentPayload>(
       "/api/sentiment?symbol=" + encodeURIComponent(symbol) + "&limit=" + limit,
@@ -454,9 +466,33 @@ const staticApi = {
     return {
       market,
       count: items.length,
+      raw_count: data.raw_count,
+      duplicates_merged: data.duplicates_merged,
       sources: (data.sources ?? []) as string[],
       items,
     } as unknown as NewsPayload;
+  },
+  newsSources: async () => {
+    const data = await fetchData("/news-sources.json");
+    return data as unknown as NewsSourcesPayload;
+  },
+  secFilings: async (symbol = "", form = "", limit = 60) => {
+    const data = (await fetchData("/sec-filings.json")) as unknown as SecFilingsPayload;
+    const all = (data.items ?? []) as SecFilingsPayload["items"];
+    const items = all
+      .filter(
+        (item) =>
+          (!symbol || item.symbol.toUpperCase() === symbol.toUpperCase()) &&
+          (!form || item.form.toUpperCase() === form.toUpperCase()),
+      )
+      .slice(0, limit);
+    return {
+      ...data,
+      count: items.length,
+      symbol: symbol || null,
+      form: form || null,
+      items,
+    };
   },
   sentiment: async (symbol: string, limit = 30) => {
     const data = await fetchData("/sentiment.json");

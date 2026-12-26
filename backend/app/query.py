@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import db
+from . import db, news_intel
 from .config import API_HOST, API_PORT, load_symbols
 
 import pandas as pd
@@ -313,7 +313,11 @@ def get_indicators(symbol: str, interval: str = "1d", limit: int = 120) -> dict:
 
 
 def get_news(market: str = "tw", limit: int = 50) -> dict:
-    """新聞列表（只存標題、摘要、來源、發布時間、連結，不存全文）。"""
+    """新聞列表（只存標題、摘要、來源、發布時間、連結，不存全文）。
+
+    回傳前會做跨來源近似重複合併與個股標記，代表列附帶 cluster_size／
+    also_sources／symbols，讓前端能顯示「N 家來源」與相關標的。
+    """
     key = (market or "tw").strip().lower()
     if key not in ("tw", "us"):
         raise QueryError(
@@ -321,7 +325,8 @@ def get_news(market: str = "tw", limit: int = 50) -> dict:
             f"未知新聞市場 {market}；可用：tw（台股）、us（美股）",
             {"market": market},
         )
-    rows = db.list_news(key, max(1, min(limit, 200)))
+    limit = max(1, min(limit, 200))
+    rows = db.list_news(key, min(600, max(limit * 2, limit + 30)))
     if not rows:
         raise QueryError(
             "data_not_available",
@@ -329,12 +334,98 @@ def get_news(market: str = "tw", limit: int = 50) -> dict:
             f"排程器會定期抓取 RSS。",
             {"market": key},
         )
-    sources = sorted({r["source"] for r in rows})
+    annotated = news_intel.annotate_news(rows, market=key)
+    items = annotated["items"][:limit]
+    sources = sorted({r["source"] for r in rows if r.get("source")})
     return {
         "market": key,
-        "count": len(rows),
+        "count": len(items),
+        "raw_count": len(rows),
+        "duplicates_merged": annotated["duplicates_merged"],
         "sources": sources,
+        "items": items,
+    }
+
+
+def get_news_sources(market: str | None = None) -> dict:
+    """各 RSS 來源最近一次抓取的健康狀態（供新聞面板顯示與診斷）。"""
+    key = (market or "").strip().lower()
+    if key and key not in ("tw", "us"):
+        raise QueryError(
+            "invalid_argument",
+            f"未知新聞市場 {market}；可用：tw（台股）、us（美股）",
+            {"market": market},
+        )
+    rows = db.list_feed_health("news", key or None)
+    feeds = [
+        {
+            "market": row.get("market"),
+            "source": row.get("source"),
+            "url": row.get("url"),
+            "ok": bool(row.get("ok")),
+            "items": int(row.get("items") or 0),
+            "latency_ms": row.get("latency_ms"),
+            "http_status": row.get("http_status"),
+            "error": row.get("error"),
+            "not_modified": bool(row.get("not_modified")),
+            "checked_at": row.get("checked_at"),
+            "last_success_at": row.get("last_success_at"),
+        }
+        for row in rows
+    ]
+    ok_count = sum(1 for feed in feeds if feed["ok"])
+    checked = [feed["checked_at"] for feed in feeds if feed.get("checked_at")]
+    return {
+        "updated_at": max(checked) if checked else None,
+        "summary": {
+            "total": len(feeds),
+            "ok": ok_count,
+            "failed": len(feeds) - ok_count,
+            "not_modified": sum(1 for feed in feeds if feed["not_modified"]),
+        },
+        "feeds": feeds,
+    }
+
+
+def get_sec_filings(
+    symbol: str | None = None,
+    form: str | None = None,
+    limit: int = 60,
+) -> dict:
+    """美股 SEC EDGAR 申報中繼資料（免金鑰官方公開 API）。"""
+    ticker = (symbol or "").strip().upper() or None
+    form_key = (form or "").strip().upper() or None
+    bounded = max(1, min(int(limit), 200))
+    rows = db.list_sec_filings(ticker, form_key, bounded)
+    symbols = db.sec_filings_symbols()
+    forms: dict[str, int] = {}
+    for row in db.list_sec_filings(None, None, 500):
+        form_name = str(row.get("form") or "")
+        if form_name:
+            forms[form_name] = forms.get(form_name, 0) + 1
+    return {
+        "count": len(rows),
+        "total": db.sec_filings_total(),
+        "updated_at": db.sec_filings_updated_at(),
+        "symbol": ticker,
+        "form": form_key,
+        "symbols": symbols,
+        "forms": [
+            {"form": name, "count": count}
+            for name, count in sorted(forms.items(), key=lambda item: (-item[1], item[0]))
+        ],
         "items": rows,
+        "note": (
+            "只收錄重要表單（10-K／10-Q／8-K／20-F／6-K／40-F／S-1／DEF 14A／13F-HR 等），"
+            "不含 4／144 日常 Insider 申報；只存中繼資料與官方連結，不下載申報全文。"
+        ),
+        "sources": [
+            {
+                "id": "sec_edgar",
+                "label": "美國 SEC EDGAR submissions API（免金鑰，需可辨識 User-Agent）",
+                "key_required": False,
+            }
+        ],
     }
 
 

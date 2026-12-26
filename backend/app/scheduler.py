@@ -35,6 +35,7 @@ from .config import (
     SENTIMENT_REFRESH_MINUTES,
     FUNDAMENTALS_REFRESH_MINUTES,
     INDICES_REFRESH_MINUTES,
+    SEC_FILINGS_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
@@ -48,6 +49,7 @@ from .providers import macro as macro_provider
 from .providers import global_flow as global_flow_provider
 from .providers import tw_flow as tw_flow_provider
 from .providers import news as news_provider
+from .providers import sec_edgar as sec_edgar_provider
 from .providers import sentiment as sentiment_provider
 from .providers import twse, us
 from .sse import broadcaster
@@ -104,6 +106,7 @@ class MarketScheduler:
         self._global_flow_lock = asyncio.Lock()
         self._tw_flow_lock = asyncio.Lock()
         self._fundamentals_lock = asyncio.Lock()
+        self._sec_lock = asyncio.Lock()
         self._last_publish = 0.0
         # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
         self._ws_last: dict[str, float] = {}
@@ -291,19 +294,31 @@ class MarketScheduler:
         if self._news_lock.locked():
             return
         async with self._news_lock:
+            prior = db.feed_health_map("news")
             try:
-                rows = await news_provider.fetch_all()
+                rows, statuses = await news_provider.fetch_all(
+                    prior=prior, with_status=True
+                )
             except Exception as exc:
                 db.log_fetch("news", False, repr(exc))
                 return
+            if statuses:
+                db.upsert_feed_health("news", statuses)
+            ok_feeds = [item for item in statuses if item.get("ok")]
+            failed = [item for item in statuses if not item.get("ok")]
+            feed_note = f"feeds {len(ok_feeds)}/{len(statuses)} ok"
+            if failed:
+                feed_note += "；失敗：" + "、".join(str(item.get("source")) for item in failed[:4])
             if not rows:
-                db.log_fetch("news", False, "empty payload")
+                # 全部來源都回 304（或空 feed）代表來源正常但沒有新內容，不算失敗。
+                all_ok = bool(statuses) and not failed
+                db.log_fetch("news", all_ok, ("0 new items; " if all_ok else "empty payload; ") + feed_note)
                 return
             db.upsert_news(rows)
             counts = {"tw": 0, "us": 0}
             for row in rows:
                 counts[row["market"]] = counts.get(row["market"], 0) + 1
-            db.log_fetch("news", True, f"{len(rows)} items {counts}")
+            db.log_fetch("news", True, f"{len(rows)} items {counts}; {feed_note}")
             for market, count in counts.items():
                 await broadcaster.publish("news", {"market": market, "count": count})
 
@@ -522,6 +537,25 @@ class MarketScheduler:
             if ok:
                 await broadcaster.publish("fundamentals", {"count": count})
 
+    # ---------- 美股 SEC EDGAR 申報（免金鑰官方公開 API） ----------
+    async def refresh_sec_filings(self) -> None:
+        if self._sec_lock.locked():
+            return
+        async with self._sec_lock:
+            cfg = load_symbols()
+            symbols = [item.get("code", "") for item in cfg.get("us", []) if item.get("code")]
+            try:
+                payload = await sec_edgar_provider.fetch_filings(self.client, symbols)
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("sec_filings", False, repr(exc))
+                return
+            count = db.upsert_sec_filings(payload.get("rows") or [])
+            ok = count > 0
+            detail = f"{count} filings／{payload.get('matched', 0)}/{payload.get('symbols', 0)} symbols"
+            if payload.get("errors"):
+                detail += "；" + "；".join(payload["errors"][:4])
+            db.log_fetch("sec_filings", ok, detail)
+
     # ---------- 全球資金流（FRED／恐慌貪婪／資金費率） ----------
     async def refresh_global_flow(self) -> None:
         if self._global_flow_lock.locked():
@@ -661,6 +695,15 @@ class MarketScheduler:
             "interval",
             minutes=30,
             id="global_flow",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
+        )
+        self.scheduler.add_job(
+            self.refresh_sec_filings,
+            "interval",
+            minutes=SEC_FILINGS_REFRESH_MINUTES,
+            id="sec_filings",
             max_instances=1,
             coalesce=True,
             next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),

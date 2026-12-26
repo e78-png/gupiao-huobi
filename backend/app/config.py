@@ -84,6 +84,14 @@ EVENTS_REFRESH_MINUTES = 5
 GDELT_MIN_INTERVAL_SECONDS = 30
 # 基本面（本益比／殖利率）變動慢：6 小時抓一次；來源是 TWSE OpenAPI 與 yfinance
 FUNDAMENTALS_REFRESH_MINUTES = 360
+# 美股 SEC EDGAR 申報（免金鑰官方公開資料）：4 小時抓一次
+SEC_FILINGS_REFRESH_MINUTES = 240
+# SEC 要求可辨識的 User-Agent（含應用與聯絡方式）；可用環境變數覆寫
+# 例：GUP_SEC_USER_AGENT="MyApp/1.0 (me@example.com)"
+SEC_USER_AGENT = os.environ.get(
+    "GUP_SEC_USER_AGENT",
+    "gupiao-huobi/1.0 contact@example.com",
+).strip()
 
 INDICATORS = ("ma", "macd", "kdj", "rsi")
 

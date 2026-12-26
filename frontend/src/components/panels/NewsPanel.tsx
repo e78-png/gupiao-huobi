@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ExternalLinkIcon } from "@radix-ui/react-icons";
 
 import { Badge } from "../ui/badge";
@@ -9,8 +9,9 @@ import {
   RelativeTimeZoneDate,
   RelativeTimeZoneDisplay,
 } from "../kibo/relative-time";
+import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
-import type { NewsItem, NewsPayload } from "../../types";
+import type { NewsItem, NewsPayload, NewsSourcesPayload } from "../../types";
 
 const MISSING = "尚未提供";
 
@@ -47,6 +48,34 @@ function NewsTime({ value }: { value: string | number }) {
   );
 }
 
+function NewsBadges({ item }: { item: NewsItem }) {
+  const clusterSize = item.cluster_size ?? 1;
+  const tags = item.symbols ?? [];
+  if (clusterSize <= 1 && tags.length === 0) return null;
+  const others = (item.also_sources ?? []).join("、");
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {clusterSize > 1 ? (
+        <Badge
+          variant="outline"
+          title={others ? "另有 " + others + " 報導同一事件" : "多家來源報導同一事件"}
+        >
+          多家來源 {clusterSize}
+        </Badge>
+      ) : null}
+      {tags.map((tag) => (
+        <span
+          key={tag.market + ":" + tag.symbol}
+          title={tag.name}
+          className="rounded-key bg-accent-soft px-1.5 py-0.5 text-label font-medium leading-5 text-accent"
+        >
+          {tag.symbol}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 type Props = {
   payload: NewsPayload | null;
   error: string | null;
@@ -60,8 +89,26 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
   const rawItems = payload?.items ?? [];
   const sources = payload?.sources ?? [];
   const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [health, setHealth] = useState<NewsSourcesPayload | null>(null);
+  const [healthOpen, setHealthOpen] = useState(false);
 
-  /* 同一則標題常被多個來源轉載，版面去重後比較好讀（來源保留第一個） */
+  useEffect(() => {
+    let alive = true;
+    api
+      .newsSources()
+      .then((data) => {
+        if (alive) setHealth(data);
+      })
+      .catch(() => {
+        if (alive) setHealth(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [payload]);
+
+  /* 後端已做跨來源近似合併；這裡再保險做一次精確標題去重（舊快照也適用）。
+     來源篩選也會把「同事件的其他來源」算進來。 */
   const items = useMemo(() => {
     const seen = new Set<string>();
     const out: NewsItem[] = [];
@@ -71,8 +118,20 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
       seen.add(key);
       out.push(item);
     }
-    return sourceFilter === "all" ? out : out.filter((item) => item.source === sourceFilter);
+    return sourceFilter === "all"
+      ? out
+      : out.filter(
+          (item) =>
+            item.source === sourceFilter || (item.also_sources ?? []).includes(sourceFilter),
+        );
   }, [rawItems, sourceFilter]);
+
+  const marketHealth = useMemo(() => {
+    const feeds = health?.feeds ?? [];
+    return payload?.market ? feeds.filter((feed) => feed.market === payload.market) : feeds;
+  }, [health, payload?.market]);
+  const healthOk = marketHealth.filter((feed) => feed.ok).length;
+  const healthFailed = marketHealth.filter((feed) => !feed.ok);
 
   if (variant === "board") {
     const [hero, ...rest] = items;
@@ -88,9 +147,34 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                   : loading && items.length === 0
                     ? "載入中"
                     : items.length + " 則"
+                    + (payload?.duplicates_merged
+                      ? " · 併 " + payload.duplicates_merged + " 則重複"
+                      : "")
                     + (sourceFilter === "all" ? "" : " · " + sourceFilter)}
               </span>
             </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+            {marketHealth.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setHealthOpen((value) => !value)}
+                aria-expanded={healthOpen}
+                className={cn(
+                  "t-fast inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-label",
+                  healthOpen
+                    ? "border-accent/60 bg-accent-soft text-accent"
+                    : "border-line text-fg-3 hover:border-line-strong hover:text-fg-2",
+                )}
+                title="展開各 RSS 來源最近一次抓取狀態"
+              >
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full"
+                  style={{ background: healthFailed.length ? "#d9a441" : "#4cc38a" }}
+                />
+                來源 {healthOk}/{marketHealth.length}
+              </button>
+            ) : null}
             {sources.length > 1 ? (
               <div
                 className="flex flex-wrap items-center gap-1"
@@ -125,8 +209,58 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                 })}
               </div>
             ) : null}
+            </div>
           </div>
         </Card>
+
+        {healthOpen && marketHealth.length > 0 ? (
+          <Card className="rise">
+            <CardContent className="flex flex-col gap-1.5 py-3 text-label">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-fg-3">
+                <span className="font-medium text-fg-2">新聞來源健康（最近一次抓取）</span>
+                <span className="mono">
+                  {health?.updated_at ? <NewsTime value={health.updated_at} /> : null}
+                </span>
+              </div>
+              <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {marketHealth.map((feed) => (
+                  <li
+                    key={feed.url}
+                    className="flex min-w-0 items-center justify-between gap-2 rounded-control bg-ink-800/60 px-2 py-1"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        aria-hidden
+                        className="size-1.5 shrink-0 rounded-full"
+                        style={{ background: feed.ok ? "#4cc38a" : "#e5484d" }}
+                      />
+                      <span className="truncate text-fg-2">{feed.source}</span>
+                    </span>
+                    <span
+                      className="mono shrink-0 text-fg-3"
+                      title={feed.error ?? (feed.not_modified ? "304 未更新" : undefined)}
+                    >
+                      {feed.ok
+                        ? feed.not_modified
+                          ? "304 未更新"
+                          : String(feed.items) + " 則"
+                        : "失敗" + (feed.http_status ? " " + feed.http_status : "")}
+                      {feed.latency_ms != null ? " · " + feed.latency_ms + "ms" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {healthFailed.length > 0 ? (
+                <p className="text-fg-3">
+                  失敗原因：
+                  {healthFailed
+                    .map((feed) => feed.source + "（" + (feed.error ?? "未知錯誤") + "）")
+                    .join("；")}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+        ) : null}
 
         {error ? (
           <Card className="rise">
@@ -165,6 +299,7 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                     <NewsTime value={hero.published_at} />
                   </span>
                   <Badge variant="accent">頭條</Badge>
+                  <NewsBadges item={hero} />
                 </div>
                 <h3 className="text-title font-bold leading-snug text-fg group-hover:text-accent sm:text-[22px]">
                   {hero.title}
@@ -206,6 +341,7 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                           {item.summary}
                         </p>
                       ) : null}
+                      <NewsBadges item={item} />
                       <span className="mono mt-auto inline-flex items-center gap-1 pt-1 text-label text-fg-3 group-hover:text-accent">
                         閱讀原文 <ExternalLinkIcon aria-hidden className="size-3" />
                       </span>
@@ -248,6 +384,25 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
           </p>
         ) : null}
 
+        {marketHealth.length > 0 ? (
+          <p
+            className="mb-3 flex items-center gap-1.5 text-label text-fg-3"
+            title={
+              healthFailed.length
+                ? "失敗：" + healthFailed.map((feed) => feed.source + "（" + (feed.error ?? "未知錯誤") + "）").join("；")
+                : "全部來源最近一次抓取成功"
+            }
+          >
+            <span
+              aria-hidden
+              className="size-1.5 rounded-full"
+              style={{ background: healthFailed.length ? "#d9a441" : "#4cc38a" }}
+            />
+            來源健康 {healthOk}/{marketHealth.length} 正常
+            {healthFailed.length ? "（" + healthFailed.map((feed) => feed.source).join("、") + "失敗）" : ""}
+          </p>
+        ) : null}
+
         {error ? (
           <p className="py-4 text-label text-fg-3">{error}</p>
         ) : items.length === 0 ? (
@@ -274,6 +429,7 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-label text-fg-3">
                   <Badge variant="outline">{item.source}</Badge>
                   <NewsTime value={item.published_at} />
+                  <NewsBadges item={item} />
                 </div>
               </li>
             ))}

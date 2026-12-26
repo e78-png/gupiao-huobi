@@ -19,6 +19,7 @@ import { BacktestPanel } from "./components/panels/BacktestPanel";
 import { ChartControls } from "./components/panels/ChartControls";
 import { IndicatorDetailTable } from "./components/panels/IndicatorDetailTable";
 import { MacroPanel } from "./components/panels/MacroPanel";
+import { SecFilingsPanel } from "./components/panels/SecFilingsPanel";
 import { OverviewPanel } from "./components/panels/OverviewPanel";
 import { GlobalFlowCard, TwFlowCard } from "./components/panels/FlowPanel";
 import { SettingsPanel } from "./components/panels/SettingsPanel";
@@ -1544,6 +1545,7 @@ export function App() {
         {tab === "macro" ? (
           <div className="flex flex-col gap-4">
             <MacroPanel refreshKey={refreshKey} />
+            <SecFilingsPanel refreshKey={refreshKey} />
           </div>
         ) : null}
 

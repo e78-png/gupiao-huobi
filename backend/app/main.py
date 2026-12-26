@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, indicators
+from . import db, indicators, news_intel
 from .providers import translate, worldnews
 from .config import (
     BINANCE_REST_INTERVAL_SECONDS,
@@ -22,6 +22,7 @@ from .config import (
     FRONTEND_DIST,
     NEWS_REFRESH_MINUTES,
     REALTIME_INTERVAL_SECONDS,
+    SEC_FILINGS_REFRESH_MINUTES,
     SENTIMENT_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
@@ -153,6 +154,9 @@ async def health() -> dict:
             "news_by_market": {"tw": db.news_count("tw"), "us": db.news_count("us")},
             "sentiment": db.sentiment_total(),
             "events": db.event_total(),
+            "sec_filings": db.sec_filings_total(),
+            "news_feeds_healthy": len([row for row in db.list_feed_health("news") if row.get("ok")]),
+            "news_feeds_total": len(db.list_feed_health("news")),
         },
         "sse_clients": broadcaster.subscriber_count,
         "recent_fetches": db.recent_logs(8),
@@ -225,6 +229,12 @@ async def meta() -> dict:
             ],
             "stores": ["title", "summary", "source", "published_at", "link"],
             "note": "只存標題、摘要、來源、發布時間與原文連結，不存全文。",
+        },
+        "sec_filings": {
+            "provider": "SEC EDGAR submissions API",
+            "refresh_minutes": SEC_FILINGS_REFRESH_MINUTES,
+            "forms": "10-K／10-Q／8-K／20-F／6-K／40-F／S-1／DEF 14A／13F-HR 等",
+            "note": "免金鑰官方公開 API；只存申報中繼資料與官方連結，不下載全文。",
         },
         "sentiment": {
             "provider": "stocktwits",
@@ -338,13 +348,44 @@ async def news(
     limit: int = Query(50, ge=1, le=200),
 ) -> dict:
     key = market.strip().lower()
-    rows = db.list_news(key, limit)
+    if key not in ("tw", "us"):
+        raise HTTPException(status_code=400, detail=f"未知新聞市場 {market}；可用：tw、us")
+    rows = db.list_news(key, min(600, max(limit * 2, limit + 30)))
+    annotated = news_intel.annotate_news(rows, market=key)
+    items = annotated["items"][:limit]
     return {
         "market": key,
-        "count": len(rows),
-        "sources": sorted({r["source"] for r in rows}),
-        "items": rows,
+        "count": len(items),
+        "raw_count": len(rows),
+        "duplicates_merged": annotated["duplicates_merged"],
+        "sources": sorted({r["source"] for r in rows if r.get("source")}),
+        "items": items,
     }
+
+
+@app.get("/api/news/sources")
+async def news_sources(
+    market: str = Query("", description="空字串＝全部；tw｜us"),
+) -> dict:
+    """新聞 RSS 來源健康：最近一次成功／延遲／HTTP 狀態／錯誤訊息。"""
+    from . import query
+
+    try:
+        return query.get_news_sources(market)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
+
+
+@app.get("/api/sec-filings")
+async def sec_filings(
+    symbol: str = Query("", description="美股代號，例如 AAPL"),
+    form: str = Query("", description="表單類型，例如 8-K"),
+    limit: int = Query(60, ge=1, le=200),
+) -> dict:
+    """美股 SEC EDGAR 最新重要申報（免金鑰官方公開 API）。"""
+    from . import query
+
+    return query.get_sec_filings(symbol or None, form or None, limit)
 
 
 @app.get("/api/sentiment")
@@ -416,14 +457,16 @@ async def world_news(
     """國外／美國新聞便條紙：原文＋譯文，13 個類別。"""
     key = category.strip()
     rows = db.list_world_news(key or None, limit, offset)
+    items = news_intel.annotate_world(rows)
     return {
-        "count": len(rows),
+        "count": len(items),
+        "raw_count": len(rows),
         "category": key or "all",
         "engine": translate.engine(),
         "updated_at": db.world_news_updated_at(),
         "categories": db.world_news_categories(),
         "available_categories": worldnews.categories(),
-        "items": rows,
+        "items": items,
     }
 
 
