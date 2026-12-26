@@ -103,7 +103,7 @@ function InlineFormat({ text }: { text: string }) {
 }
 
 /** 輕量 Markdown 渲染（只支援模型實際會用到的標題、清單、粗體與行內程式碼）。 */
-function MarkdownLite({ text }: { text: string }) {
+export function MarkdownLite({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let codeLines: string[] | null = null;

@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import { formatDateTime } from "../../lib/format";
 import { CHART_TOOLTIP } from "../../lib/chartTooltip";
 import type { EventItem, EventsPayload } from "../../types";
+import { ItemInsightDialog, type InsightItem } from "./ItemInsightDialog";
 
 echarts.use([MapChart, ScatterChart, GeoComponent, TooltipComponent, CanvasRenderer]);
 
@@ -44,6 +45,7 @@ export function EventMapPanel({
   onCategoryChange,
 }: Props) {
   const [ready, setReady] = useState(mapReady);
+  const [detail, setDetail] = useState<EventItem | null>(null);
 
   useEffect(() => {
     if (mapReady) {
@@ -68,7 +70,18 @@ export function EventMapPanel({
 
   const items: EventItem[] = payload?.items ?? [];
   const categories = payload?.categories ?? [];
-  const articles = (payload?.articles ?? []).slice(0, 12);
+  const articles = useMemo(() => {
+    const seen = new Set<string>();
+    const out: EventItem[] = [];
+    for (const article of payload?.articles ?? []) {
+      const key = article.link || article.title;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(article);
+      if (out.length >= 12) break;
+    }
+    return out;
+  }, [payload?.articles]);
 
   const option = useMemo(
     () => ({
@@ -81,11 +94,6 @@ export function EventMapPanel({
           const data = params as { data?: { item?: EventItem } };
           const item = data?.data?.item;
           if (!item) return "";
-          const link = item.link
-            ? '<a href="' +
-              escapeHtml(item.link) +
-              '" target="_blank" rel="noopener noreferrer" style="color:var(--color-accent)">原文</a>'
-            : "";
           return (
             '<div style="display:flex;flex-direction:column;gap:2px">' +
             '<div style="font-weight:600">' +
@@ -96,7 +104,7 @@ export function EventMapPanel({
             "<div>" +
             escapeHtml(item.title) +
             "</div>" +
-            link +
+            '<div style="color:var(--color-fg-3)">點擊圓點在站內檢視</div>' +
             "</div>"
           );
         },
@@ -143,8 +151,25 @@ export function EventMapPanel({
   );
 
   const updated = formatDateTime(payload?.updated_at ?? null);
+  const insightItem: InsightItem | null = detail
+    ? {
+        id: "event:" + (detail.link || detail.title + detail.country_name),
+        title: detail.title,
+        summary: null,
+        source: detail.country_name,
+        time: detail.published_at,
+        link: detail.link,
+        meta: ["國家：" + detail.country_name, "同國事件 " + detail.count + " 則"],
+        contextTab: "events",
+        supplemental: [
+          "國家：" + detail.country_name,
+          "該國事件筆數：" + detail.count + " 則",
+        ],
+      }
+    : null;
 
   return (
+    <>
     <Card className="rise">
       <CardHeader className="px-4 py-2.5">
         <div className="flex min-w-0 flex-col">
@@ -211,10 +236,8 @@ export function EventMapPanel({
               onEvents={{
                 click: (params: unknown) => {
                   const data = params as { data?: { item?: EventItem } };
-                  const link = data?.data?.item?.link;
-                  if (link) {
-                    window.open(link, "_blank", "noopener,noreferrer");
-                  }
+                  const item = data?.data?.item;
+                  if (item) setDetail(item);
                 },
               }}
             />
@@ -222,7 +245,7 @@ export function EventMapPanel({
         )}
 
         <p className="mt-2 text-label text-fg-3">
-          圓點大小＝該國事件筆數，點圓點可開啟原文；國名與筆數可在地圖上停留查看。
+          圓點大小＝該國事件筆數；點圓點或事件卡在站內檢視摘要與 AI 觀點，需要時再開原文。
         </p>
 
         {articles.length > 0 && (
@@ -231,11 +254,10 @@ export function EventMapPanel({
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {articles.map((article) => (
                 <li key={article.link || article.title} className="min-w-0">
-                  <a
-                    href={article.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="t-fast group flex h-full min-w-0 flex-col gap-1.5 rounded-key border border-line bg-ink-950/50 px-3 py-2 hover:border-accent/50"
+                  <button
+                    type="button"
+                    onClick={() => setDetail(article)}
+                    className="t-fast group flex h-full w-full min-w-0 flex-col gap-1.5 rounded-key border border-line bg-ink-950/50 px-3 py-2 text-left hover:border-accent/50"
                   >
                     <div className="flex items-center justify-between gap-2 text-label text-fg-3">
                       <span className="truncate">{article.country_name}</span>
@@ -249,7 +271,7 @@ export function EventMapPanel({
                         ? MISSING
                         : formatDateTime(article.published_at)}
                     </span>
-                  </a>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -257,5 +279,7 @@ export function EventMapPanel({
         )}
       </CardContent>
     </Card>
+    <ItemInsightDialog item={insightItem} onClose={() => setDetail(null)} />
+    </>
   );
 }

@@ -1440,6 +1440,7 @@ export function App() {
                   error={newsError}
                   loading={news === null && newsError === null}
                   title={newsMarket ? NEWS_TITLE[newsMarket] : "新聞"}
+                  onOpenSymbol={openMarketSymbol}
                 />
               </Panel>
             </aside>
@@ -1504,6 +1505,7 @@ export function App() {
                 loading={news === null && newsError === null}
                 title={NEWS_TITLE[newsMarket]}
                 variant="board"
+                onOpenSymbol={openMarketSymbol}
               />
             ) : (
               <Card>

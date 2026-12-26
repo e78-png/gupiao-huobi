@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
 import type { WorldNewsItem, WorldNewsPayload } from "../../types";
+import { ItemInsightDialog, type InsightItem } from "./ItemInsightDialog";
 
 type Props = {
   refreshKey?: number;
@@ -64,16 +65,22 @@ function relativeTime(ms?: number | null): string {
   return `${Math.round(hours / 24)} 天前`;
 }
 
-function StickyNote({ item }: { item: WorldNewsItem }) {
+function StickyNote({
+  item,
+  onOpen,
+}: {
+  item: WorldNewsItem;
+  onOpen: (item: WorldNewsItem) => void;
+}) {
   const paper = PAPER_COLORS[item.category] ?? FALLBACK_PAPER;
   const showOriginal = Boolean(item.title_zh && item.title_zh !== item.title);
 
   return (
-    <a
-      href={item.link}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="group relative block min-h-[168px] p-4 pt-5 transition-transform hover:z-10 hover:-translate-y-1 hover:rotate-0"
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      title="在站內檢視摘要與 AI 觀點"
+      className="group relative block min-h-[168px] w-full p-4 pt-5 text-left transition-transform hover:z-10 hover:-translate-y-1 hover:rotate-0"
       style={{
         background: paper.bg,
         color: paper.ink,
@@ -119,10 +126,11 @@ function StickyNote({ item }: { item: WorldNewsItem }) {
         </div>
       ) : null}
 
-      <div className="mono absolute bottom-3 left-4 right-4 truncate text-[10px] opacity-55">
-        {item.source}
+      <div className="mono absolute bottom-3 left-4 right-4 flex items-center justify-between gap-2 text-[10px] opacity-55">
+        <span className="truncate">{item.source}</span>
+        <span className="shrink-0">站內看觀點</span>
       </div>
-    </a>
+    </button>
   );
 }
 
@@ -136,6 +144,7 @@ export function StickyNotesPanel({ refreshKey = 0 }: Props) {
   const [payload, setPayload] = useState<WorldNewsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState("");
+  const [detail, setDetail] = useState<WorldNewsItem | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -169,7 +178,37 @@ export function StickyNotesPanel({ refreshKey = 0 }: Props) {
     })),
   ];
 
+  const detailLabel = detail ? CATEGORY_LABELS[detail.category] ?? detail.category : "";
+  const insightItem: InsightItem | null = detail
+    ? {
+        id: "world:" + detail.id,
+        title: detail.title_zh || detail.title,
+        originalTitle:
+          detail.title_zh && detail.title_zh !== detail.title ? detail.title : null,
+        summary: detail.summary,
+        source: detail.source,
+        time: detail.published_at,
+        link: detail.link,
+        meta: [
+          "類別：" + detailLabel,
+          ...(detail.cluster_size && detail.cluster_size > 1
+            ? [
+                "同事件 " +
+                  detail.cluster_size +
+                  " 家來源" +
+                  ((detail.also_sources ?? []).length
+                    ? "（另含 " + (detail.also_sources ?? []).join("、") + "）"
+                    : ""),
+              ]
+            : []),
+        ],
+        contextTab: "world",
+        supplemental: ["類別：" + detailLabel],
+      }
+    : null;
+
   return (
+    <>
     <Card className="rise">
       <CardHeader className="flex-wrap gap-3">
         <div className="flex min-w-0 flex-col">
@@ -215,11 +254,13 @@ export function StickyNotesPanel({ refreshKey = 0 }: Props) {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {(payload?.items ?? []).map((item) => (
-              <StickyNote key={item.id} item={item} />
+              <StickyNote key={item.id} item={item} onOpen={setDetail} />
             ))}
           </div>
         )}
       </CardContent>
     </Card>
+    <ItemInsightDialog item={insightItem} onClose={() => setDetail(null)} />
+    </>
   );
 }

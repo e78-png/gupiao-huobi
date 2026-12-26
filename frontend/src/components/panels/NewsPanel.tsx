@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLinkIcon } from "@radix-ui/react-icons";
+import { ChatBubbleIcon } from "@radix-ui/react-icons";
 
 import { Badge } from "../ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
@@ -11,7 +11,8 @@ import {
 } from "../kibo/relative-time";
 import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
-import type { NewsItem, NewsPayload, NewsSourcesPayload } from "../../types";
+import type { MarketKey, NewsItem, NewsPayload, NewsSourcesPayload } from "../../types";
+import { ItemInsightDialog, type InsightItem } from "./ItemInsightDialog";
 
 const MISSING = "尚未提供";
 
@@ -83,14 +84,23 @@ type Props = {
   title: string;
   /** compact＝行情側欄用窄清單；board＝新聞分頁用圖卡版面 */
   variant?: "compact" | "board";
+  onOpenSymbol?: (market: MarketKey, symbol: string) => void;
 };
 
-export function NewsPanel({ payload, error, loading, title, variant = "compact" }: Props) {
+export function NewsPanel({
+  payload,
+  error,
+  loading,
+  title,
+  variant = "compact",
+  onOpenSymbol,
+}: Props) {
   const rawItems = payload?.items ?? [];
   const sources = payload?.sources ?? [];
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [health, setHealth] = useState<NewsSourcesPayload | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [detail, setDetail] = useState<NewsItem | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -133,9 +143,47 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
   const healthOk = marketHealth.filter((feed) => feed.ok).length;
   const healthFailed = marketHealth.filter((feed) => !feed.ok);
 
+  const insightItem: InsightItem | null = detail
+    ? {
+        id: "news:" + detail.id,
+        title: detail.title,
+        summary: detail.summary,
+        source: detail.source,
+        time: detail.published_at,
+        link: detail.link,
+        badges: <NewsBadges item={detail} />,
+        meta:
+          detail.cluster_size && detail.cluster_size > 1
+            ? [
+                "同事件 " +
+                  detail.cluster_size +
+                  " 家來源" +
+                  ((detail.also_sources ?? []).length
+                    ? "（另含 " + (detail.also_sources ?? []).join("、") + "）"
+                    : ""),
+              ]
+            : undefined,
+        related: (detail.symbols ?? []).map((tag) => ({
+          key: tag.market + ":" + tag.symbol,
+          label: tag.symbol,
+          hint: tag.name + "・" + (tag.market === "us" ? "美股" : "台股"),
+          onClick: onOpenSymbol
+            ? () => {
+                setDetail(null);
+                onOpenSymbol(tag.market as MarketKey, tag.symbol);
+              }
+            : undefined,
+        })),
+        contextTab: "news",
+        contextSymbol: detail.symbols?.[0]?.symbol,
+        contextMarket: detail.symbols?.[0]?.market,
+      }
+    : null;
+
   if (variant === "board") {
     const [hero, ...rest] = items;
     return (
+      <>
       <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
         <Card className="rise">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
@@ -275,11 +323,10 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
         ) : (
           <>
             {hero ? (
-              <a
-                href={hero.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rise t-fast group flex min-w-0 flex-col gap-2 rounded-panel border border-line bg-ink-900 p-4 hover:border-accent/60 sm:p-5"
+              <button
+                type="button"
+                onClick={() => setDetail(hero)}
+                className="rise t-fast group flex w-full min-w-0 flex-col gap-2 rounded-panel border border-line bg-ink-900 p-4 text-left hover:border-accent/60 sm:p-5"
               >
                 <div className="flex flex-wrap items-center gap-2 text-label text-fg-3">
                   <span
@@ -308,20 +355,20 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                   <p className="line-clamp-4 text-body leading-relaxed text-fg-2">{hero.summary}</p>
                 ) : null}
                 <span className="mono mt-1 inline-flex items-center gap-1 text-label text-accent">
-                  閱讀原文 <ExternalLinkIcon aria-hidden className="size-3" />
+                  <ChatBubbleIcon aria-hidden className="size-3" />
+                  站內看整理與 AI 觀點
                 </span>
-              </a>
+              </button>
             ) : null}
 
             {rest.length > 0 ? (
               <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                 {rest.map((item) => (
                   <li key={item.id} className="min-w-0">
-                    <a
-                      href={item.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="t-fast group flex h-full min-w-0 flex-col gap-1.5 rounded-panel border border-line bg-ink-900 p-3 hover:border-accent/50"
+                    <button
+                      type="button"
+                      onClick={() => setDetail(item)}
+                      className="t-fast group flex h-full w-full min-w-0 flex-col gap-1.5 rounded-panel border border-line bg-ink-900 p-3 text-left hover:border-accent/50"
                       style={{
                         borderLeftWidth: 2,
                         borderLeftColor: sourceColor(item.source),
@@ -343,9 +390,10 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                       ) : null}
                       <NewsBadges item={item} />
                       <span className="mono mt-auto inline-flex items-center gap-1 pt-1 text-label text-fg-3 group-hover:text-accent">
-                        閱讀原文 <ExternalLinkIcon aria-hidden className="size-3" />
+                        <ChatBubbleIcon aria-hidden className="size-3" />
+                        站內看整理與 AI 觀點
                       </span>
-                    </a>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -353,10 +401,13 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
           </>
         )}
       </section>
+      <ItemInsightDialog item={insightItem} onClose={() => setDetail(null)} />
+      </>
     );
   }
 
   return (
+    <>
     <Card className="rise flex min-h-0 flex-col">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
@@ -411,14 +462,14 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
           <ul className="flex flex-col">
             {items.map((item) => (
               <li key={item.id} className="border-b border-line py-3 last:border-b-0">
-                <a
-                  href={item.link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="t-fast block text-body font-medium leading-snug text-fg hover:text-accent"
+                <button
+                  type="button"
+                  onClick={() => setDetail(item)}
+                  className="t-fast block w-full text-left text-body font-medium leading-snug text-fg hover:text-accent"
+                  title="在站內檢視摘要與 AI 觀點"
                 >
                   {item.title}
-                </a>
+                </button>
 
                 {item.summary ? (
                   <p className="mt-1 line-clamp-2 text-label leading-relaxed text-fg-2">
@@ -430,6 +481,14 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
                   <Badge variant="outline">{item.source}</Badge>
                   <NewsTime value={item.published_at} />
                   <NewsBadges item={item} />
+                  <button
+                    type="button"
+                    onClick={() => setDetail(item)}
+                    className="t-fast ml-auto inline-flex items-center gap-1 text-label text-fg-3 hover:text-accent"
+                  >
+                    <ChatBubbleIcon aria-hidden className="size-3" />
+                    站內看觀點
+                  </button>
                 </div>
               </li>
             ))}
@@ -437,5 +496,7 @@ export function NewsPanel({ payload, error, loading, title, variant = "compact" 
         )}
       </CardContent>
     </Card>
+    <ItemInsightDialog item={insightItem} onClose={() => setDetail(null)} />
+    </>
   );
 }
