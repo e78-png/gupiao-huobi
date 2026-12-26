@@ -166,6 +166,14 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     keywords: ["資產配置", "配置", "再平衡", "rebalance", "權重", "組合", "偏離", "門檻", "目標比例"],
   },
   {
+    id: "faq_screener",
+    title: "機會雷達（多因子篩選）怎麼看",
+    tab: "策略",
+    text:
+      "機會雷達是跨市場（台股、美股、加密貨幣、黃金）的規則式多因子排名，分數 0–100。因子權重：趨勢 30%、動能 30%、量能 15%、風險 15%、基本面 10%；缺資料的因子不計入並把其餘權重重新歸一化。每檔會標出燈號（例如強勢趨勢、偏多整理、區間整理、偏弱、超賣觀察、強勢高波動）、亮點與風險提醒。評分只是研究排序，不是預測，也不構成投資建議；靜態快照版不含基本面與黃金標的。",
+    keywords: ["機會雷達", "多因子", "選股", "篩選", "強勢股", "評分", "排名", "screener"],
+  },
+  {
     id: "faq_fundamentals",
     title: "基本面資料來源與欄位",
     tab: "策略",
@@ -300,6 +308,24 @@ const SIGNAL_HINT = /(訊號|signal|進場|出場|持倉|空手|該買|可以買
 const ANALYSIS_HINT = /(技術分析|技術面|綜合分析|支撐|壓力|量價|atr|macd|analy|trend|momentum)/i;
 const BACKTEST_HINT = /(回測|backtest|績效|年化|cagr|夏普|sharpe|sortino|勝率|最大回撤)/i;
 const OVERVIEW_HINT = /(總覽|大盤|市場如何|市場狀況|市場概況|漲跌家數|風向球|overview|盤勢|市場廣度)/i;
+const SCREENER_HINT = /(機會雷達|多因子|選股|篩選|強勢股|弱勢股|強勢標的|潛力股|評分最高|分數最高|綜合評分|掃描市場|觀察名單|選股名單)/i;
+
+function screenerHint(message: string): boolean {
+  return SCREENER_HINT.test(message) || /(排名|排行)/.test(message) && /(評分|分數|標的|股票|強勢|多因子)/.test(message);
+}
+
+function detectScreenerMarket(message: string): string {
+  const hits: string[] = [];
+  if (/(台股|台積電|台灣|上市櫃|上市|上櫃|twse|taiwan)/i.test(message)) hits.push("twse");
+  if (/(美股|美國|nasdaq|s&p|道瓊|那斯達克|nyse)/i.test(message)) hits.push("us");
+  if (/(加密|虛擬貨幣|比特幣|比特|btc|eth|crypto)/i.test(message)) hits.push("crypto");
+  if (/(黃金|gold|xau|paxg)/i.test(message)) hits.push("gold");
+  return hits.length === 1 ? hits[0] : "all";
+}
+
+function screenerMarketLabel(market: string): string {
+  return market === "twse" ? "台股" : market === "us" ? "美股" : market === "crypto" ? "加密" : market === "gold" ? "黃金" : "跨市場";
+}
 
 const STRATEGY_ALIASES: Record<string, string[]> = {
   sma_cross: ["均線交叉", "均線", "移動平均", "sma", "sma_cross", "黃金交叉", "死亡交叉", "ma20", "ma60"],
@@ -782,6 +808,7 @@ type SnapshotContext = {
   quotes: SnapshotQuote[];
   strategyLines: string[];
   newsLines: string[];
+  screenerLines: string[];
 };
 
 function detectSymbols(message: string, meta: StaticMeta | null): string[] {
@@ -820,6 +847,7 @@ async function loadSnapshotContext(
   const quotes: SnapshotQuote[] = [];
   const strategyLines: string[] = [];
   const newsLines: string[] = [];
+  const screenerLines: string[] = [];
   let meta: StaticMeta | null = null;
   try {
     meta = await loadMeta();
@@ -851,7 +879,8 @@ async function loadSnapshotContext(
       sources.push({ label, kind: "strategy", tab: "策略" });
     }
   }
-  const hasLiveData = symbols.length > 0 || NEWS_HINT.test(message) || EVENTS_HINT.test(message);
+  const hasLiveData =
+    symbols.length > 0 || NEWS_HINT.test(message) || EVENTS_HINT.test(message) || screenerHint(message);
   if (meta?.generated_at && hasLiveData) {
     textLines.push(`靜態快照產生時間：${formatTime(meta.generated_at)}（每 15 分鐘更新，非逐筆即時）`);
   }
@@ -958,7 +987,60 @@ async function loadSnapshotContext(
       // 沒有事件快照
     }
   }
-  return { textLines, sources, quotes, strategyLines, newsLines };
+  if (screenerHint(message)) {
+    const market = detectScreenerMarket(message);
+    try {
+      const payload = await fetchData("/screener.json");
+      const rawItems = Array.isArray(payload.items) ? payload.items : [];
+      const items = rawItems.filter((item): item is Record<string, unknown> => {
+        if (!item || typeof item !== "object") return false;
+        const rec = item as Record<string, unknown>;
+        return market === "all" || String(rec.market || "") === market;
+      });
+      if (items.length) {
+        const top = items.slice(0, 5).map((rec, index) => {
+          const factors = rec.factors && typeof rec.factors === "object" ? (rec.factors as Record<string, unknown>) : {};
+          const factorNames: Record<string, string> = {
+            trend: "趨勢",
+            momentum: "動能",
+            volume: "量能",
+            risk: "風險",
+            fundamentals: "基本面",
+          };
+          const factorBits = Object.entries(factors)
+            .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
+            .map(([key, value]) => `${factorNames[key] || key} ${Math.round(Number(value))}`);
+          const highlights = Array.isArray(rec.highlights) ? rec.highlights.map(String).slice(0, 2) : [];
+          const risks = Array.isArray(rec.risk_flags) ? rec.risk_flags.map(String).slice(0, 2) : [];
+          return (
+            `#${index + 1} ${String(rec.symbol || "")}${rec.name ? ` ${String(rec.name)}` : ""}` +
+            `（${String(rec.market_label || rec.market || "")}）分數 ${typeof rec.score === "number" ? rec.score.toFixed(1) : "—"}｜${String(rec.setup || "—")}` +
+            `${factorBits.length ? `｜因子 ${factorBits.join("、")}` : ""}` +
+            `${highlights.length ? `｜亮點 ${highlights.join("、")}` : ""}` +
+            `${risks.length ? `｜風險 ${risks.join("、")}` : ""}`
+          );
+        });
+        const label = screenerMarketLabel(market);
+        const generated = payload.generated_at ? formatTime(payload.generated_at) : "—";
+        const warnings = Array.isArray(payload.warnings) ? payload.warnings.map(String).slice(0, 2) : [];
+        const totalCount = market === "all" ? Number(payload.total ?? items.length) : items.length;
+        const header =
+          `機會雷達（${label}，共 ${totalCount} 檔，快照時間 ${generated}，非即時）` +
+          `${warnings.length ? `；提醒：${warnings.join("；")}` : ""}：`;
+        screenerLines.push(header + top.join("；"));
+        if (typeof payload.method === "string" && payload.method.trim()) {
+          screenerLines.push(`評分方法：${payload.method.trim().slice(0, 260)}`);
+        }
+        const sourceLabel = `靜態快照機會雷達（${label}）`;
+        if (!sources.some((source) => source.label === sourceLabel)) {
+          sources.push({ label: sourceLabel, kind: "data", tab: "策略" });
+        }
+      }
+    } catch {
+      // 沒有機會雷達快照
+    }
+  }
+  return { textLines, sources, quotes, strategyLines, newsLines, screenerLines };
 }
 
 function scoreFaq(message: string): { faq: (typeof STATIC_FAQS)[number]; score: number }[] {
@@ -1033,8 +1115,11 @@ function buildSystemPrompt(
     if (context.tab) bits.push(`分頁 ${context.tab}`);
     parts.push(`【使用者目前畫面】${bits.join("、")}`);
   }
-  if (snapshot.textLines.length || snapshot.newsLines.length) {
-    parts.push("【預載快照資料】\n" + [...snapshot.textLines, ...snapshot.newsLines].join("\n"));
+  if (snapshot.textLines.length || snapshot.newsLines.length || snapshot.screenerLines.length) {
+    parts.push(
+      "【預載快照資料】\n" +
+        [...snapshot.textLines, ...snapshot.newsLines, ...snapshot.screenerLines].join("\n"),
+    );
   }
   if (snapshot.strategyLines.length) {
     parts.push("【策略摘要】\n" + snapshot.strategyLines.join("\n"));
@@ -1088,6 +1173,14 @@ function buildBuiltinAnswer(
   }
   if (NEWS_HINT.test(message) && snapshot.newsLines.length) {
     sections.push("**快照新聞**\n" + snapshot.newsLines.map((line) => `・${line}`).join("\n"));
+  }
+  if (screenerHint(message)) {
+    if (snapshot.screenerLines.length) {
+      sections.push("**機會雷達（靜態快照）**\n" + snapshot.screenerLines.map((line) => `・${line}`).join("\n"));
+      sections.push("此為多因子規則排序的靜態名單，非即時、非預測，也不構成投資建議；完整因子與排序請看「策略」分頁的機會雷達。");
+    } else {
+      sections.push("靜態版目前沒有機會雷達快照（screener.json）；請改看「策略」分頁，或改用本機後端版的即時機會雷達。");
+    }
   }
   const matched = scoreFaq(message).slice(0, 3);
   for (const item of matched) {
@@ -1229,7 +1322,11 @@ export const staticAgentApi = {
       }
     }
     if (!sources.length) sources.push({ ...FALLBACK_SOURCE });
-    const knowledgeOnly = snapshot.textLines.length === 0 && snapshot.newsLines.length === 0 && snapshot.quotes.length === 0;
+    const knowledgeOnly =
+      snapshot.textLines.length === 0 &&
+      snapshot.newsLines.length === 0 &&
+      snapshot.quotes.length === 0 &&
+      snapshot.screenerLines.length === 0;
 
     const errors: string[] = [];
     if (!eff.autoScope && eff.needsKey && !eff.apiKey) {
@@ -1262,6 +1359,7 @@ export const staticAgentApi = {
                 history,
                 matchedFaqs.map((faq) => faq.id),
                 snapshot.strategyLines,
+                snapshot.screenerLines,
               ])
             : "";
           if (cacheKey) {

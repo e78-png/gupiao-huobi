@@ -484,9 +484,83 @@ export function normalizeTutorial(raw: unknown): import("../types").StrategyTuto
   };
 }
 
+function pickNullableBoolean(rec: Rec, keys: string[]): boolean | null {
+  for (const key of keys) {
+    const value = rec[key];
+    if (typeof value === "boolean") return value;
+    if (value === 1 || value === "1" || value === "true") return true;
+    if (value === 0 || value === "0" || value === "false") return false;
+  }
+  return null;
+}
+
+function pickList(rec: Rec, keys: string[]): unknown[] {
+  for (const key of keys) {
+    const value = rec[key];
+    if (Array.isArray(value)) return value;
+  }
+  return [];
+}
+
 export function normalizeBacktest(raw: unknown): import("../types").BacktestPayload {
   const rec = asRecord(raw) ?? {};
   const statsRec = asRecord(rec.stats) ?? asRecord(rec.metrics) ?? asRecord(rec.performance) ?? rec;
+  const monthlyReturns = pickList(rec, ["monthly_returns", "monthlyReturns"])
+    .map((item): import("../types").BacktestMonthlyReturn | null => {
+      const row = asRecord(item);
+      if (!row) return null;
+      const month = pickString(row, ["month", "period"]);
+      if (!month) return null;
+      const pctValue = pickNumber(row, ["return_pct", "returnPct"]);
+      const fraction = pickNumber(row, ["return"]);
+      const returnPct = pctValue ?? (fraction === null ? null : fraction * 100);
+      return returnPct === null ? null : { month, returnPct };
+    })
+    .filter((item): item is import("../types").BacktestMonthlyReturn => item !== null);
+  const equityCurve = pickList(rec, ["equity_curve", "equityCurve"])
+    .map((item): import("../types").BacktestCurvePoint | null => {
+      const point = asRecord(item);
+      if (!point) return null;
+      const ts = toMillis(pickRaw(point, ["ts", "time", "timestamp"]));
+      const equity = pickNumber(point, ["equity", "value"]);
+      if (ts === null || equity === null) return null;
+      return {
+        ts,
+        equity,
+        benchmark: pickNumber(point, ["benchmark", "bench"]),
+        drawdown: pickNumber(point, ["drawdown"]),
+      };
+    })
+    .filter((item): item is import("../types").BacktestCurvePoint => item !== null);
+  const trades = pickList(rec, ["trades"])
+    .map((item): import("../types").BacktestTrade | null => {
+      const trade = asRecord(item);
+      if (!trade) return null;
+      const entryTs = toMillis(pickRaw(trade, ["entry_ts", "entryTs"]));
+      const exitTs = toMillis(pickRaw(trade, ["exit_ts", "exitTs"]));
+      const entryPrice = pickNumber(trade, ["entry_price", "entryPrice"]);
+      const exitPrice = pickNumber(trade, ["exit_price", "exitPrice"]);
+      const returnPct = pickNumber(trade, ["return_pct", "returnPct"]);
+      const barsHeld = pickNumber(trade, ["bars_held", "barsHeld"]);
+      if (
+        entryTs === null ||
+        exitTs === null ||
+        entryPrice === null ||
+        exitPrice === null ||
+        returnPct === null
+      ) {
+        return null;
+      }
+      return {
+        entry_ts: entryTs,
+        entry_price: entryPrice,
+        exit_ts: exitTs,
+        exit_price: exitPrice,
+        return_pct: returnPct,
+        bars_held: barsHeld ?? 0,
+      };
+    })
+    .filter((item): item is import("../types").BacktestTrade => item !== null);
   return {
     symbol: pickString(rec, ["symbol"]),
     strategy: pickString(rec, ["strategy", "strategy_id"]),
@@ -497,13 +571,37 @@ export function normalizeBacktest(raw: unknown): import("../types").BacktestPayl
     computedAt: toMillis(pickRaw(rec, ["computed_at", "calculated_at", "generated_at"])),
     stats: {
       totalReturn: pickRatio(statsRec, ["total_return", "cumulative_return", "return"], ["return_pct", "total_return_pct"]),
+      cagr: pickRatio(statsRec, ["cagr"], ["cagr_pct"]),
       sharpe: pickNumber(statsRec, ["sharpe", "sharpe_ratio"]),
+      sortino: pickNumber(statsRec, ["sortino"]),
+      volatility: pickRatio(statsRec, ["volatility"], ["volatility_pct"]),
+      calmar: pickNumber(statsRec, ["calmar"]),
       maxDrawdown: pickRatio(statsRec, ["max_drawdown", "max_dd", "drawdown"], ["max_drawdown_pct"]),
+      maxDrawdownDurationBars: pickNumber(statsRec, ["max_drawdown_duration_bars", "maxDrawdownDurationBars"]),
+      maxDrawdownRecovered: pickNullableBoolean(statsRec, ["max_drawdown_recovered", "maxDrawdownRecovered"]),
+      benchmarkReturn: pickRatio(statsRec, ["benchmark_return", "benchmarkReturn"], ["benchmark_return_pct"]),
+      benchmarkMaxDrawdown: pickRatio(statsRec, ["benchmark_max_drawdown", "benchmarkMaxDrawdown"], ["benchmark_max_drawdown_pct"]),
+      excessReturn: pickRatio(statsRec, ["excess_return", "excessReturn"], ["excess_return_pct"]),
+      beta: pickNumber(statsRec, ["beta"]),
       winRate: pickRatio(statsRec, ["win_rate", "winning_rate"], ["win_rate_pct"]),
       trades: pickNumber(statsRec, ["trades", "trade_count", "n_trades", "num_trades"]),
+      avgTradeReturn: pickRatio(statsRec, ["avg_trade_return", "avgTradeReturn"], ["avg_trade_return_pct"]),
       realizedReturn: pickRatio(statsRec, ["realized_return"], ["realized_return_pct"]),
       unrealizedReturn: pickRatio(statsRec, ["unrealized_return"], ["unrealized_return_pct"]),
+      profitFactor: pickNumber(statsRec, ["profit_factor", "profitFactor"]),
+      payoffRatio: pickNumber(statsRec, ["payoff_ratio", "payoffRatio"]),
+      avgWin: pickRatio(statsRec, ["avg_win", "avgWin"], ["avg_win_pct", "avg_win_return_pct"]),
+      avgLoss: pickRatio(statsRec, ["avg_loss", "avgLoss"], ["avg_loss_pct", "avg_loss_return_pct"]),
+      bestTrade: pickRatio(statsRec, ["best_trade", "bestTrade"], ["best_trade_pct", "best_trade_return_pct"]),
+      worstTrade: pickRatio(statsRec, ["worst_trade", "worstTrade"], ["worst_trade_pct", "worst_trade_return_pct"]),
+      maxConsecutiveWins: pickNumber(statsRec, ["max_consecutive_wins", "maxConsecutiveWins"]),
+      maxConsecutiveLosses: pickNumber(statsRec, ["max_consecutive_losses", "maxConsecutiveLosses"]),
+      var95: pickRatio(statsRec, ["var_95", "var95"], ["var_95_pct", "var95_pct"]),
+      cvar95: pickRatio(statsRec, ["cvar_95", "cvar95"], ["cvar_95_pct", "cvar95_pct"]),
     },
+    monthlyReturns,
+    equityCurve,
+    trades,
     hasOpenPosition: pickBoolean(rec, ["has_open_position"]),
     position: normalizeBacktestPosition(rec),
     method: pickString(rec, ["method", "formula", "note", "notes", "basis"]),

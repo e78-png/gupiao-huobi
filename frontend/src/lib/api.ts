@@ -14,6 +14,7 @@ import type {
   Health,
   PortfolioPayload,
   MacroPayload,
+  ScreenerPayload,
   NewsMarket,
   NewsPayload,
   OverviewBrief,
@@ -192,6 +193,13 @@ const liveApi = {
         encodeURIComponent(symbol) +
         "&interval=" +
         encodeURIComponent(interval) +
+        "&limit=" +
+        limit,
+    ),
+  screener: (market = "all", limit = 60) =>
+    getJson<ScreenerPayload>(
+      "/api/screener?market=" +
+        encodeURIComponent(market) +
         "&limit=" +
         limit,
     ),
@@ -493,6 +501,30 @@ const staticApi = {
   },
   paramTest: async () => {
     throw new ApiError("靜態版沒有參數測試（需本機後端）。", 404);
+  },
+  screener: async (market = "all", limit = 60): Promise<ScreenerPayload> => {
+    const data = await fetchData("/screener.json");
+    const all = Array.isArray(data.items) ? (data.items as Record<string, unknown>[]) : [];
+    const filtered =
+      market && market !== "all"
+        ? all.filter((item) => item.market === market)
+        : all;
+    const shown = filtered.slice(0, limit);
+    return {
+      generated_at: Number(data.generated_at ?? 0),
+      source: typeof data.source === "string" ? data.source : "snapshot",
+      universe: market,
+      total: filtered.length,
+      showing: shown.length,
+      counts: (data.counts ?? {}) as Record<string, number>,
+      factors: Array.isArray(data.factors)
+        ? (data.factors as ScreenerPayload["factors"])
+        : [],
+      items: shown as unknown as ScreenerPayload["items"],
+      method: typeof data.method === "string" ? data.method : "",
+      warnings: Array.isArray(data.warnings) ? (data.warnings as string[]) : [],
+      disclaimer: typeof data.disclaimer === "string" ? data.disclaimer : "",
+    };
   },
   worldSummary: async () => {
     throw new ApiError("靜態版沒有世界局勢摘要（需本機後端）。", 404);

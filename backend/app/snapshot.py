@@ -8,6 +8,7 @@
 
     meta.json                 市場狀態、各來源狀態、資料時間、更新頻率、策略目錄、自選清單
     symbol/<symbol>.json      單一標的：報價、K 線、指標、策略訊號、圖表疊加、回測、教學步驟
+    screener.json             機會雷達：跨市場多因子評分排名（快照版不含基本面）
     news-tw.json / news-us.json
     sentiment.json
     events.json
@@ -30,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from . import backtest as backtest_mod
-from . import engine, indicators, overlays, tech
+from . import engine, indicators, overlays, screener, tech
 from . import tutorial as tutorial_mod
 from .config import load_symbols
 from .knowledge import teaching_fields
@@ -368,6 +369,41 @@ async def run(args: argparse.Namespace) -> int:
         _write(out_dir / "symbol" / f"{row['symbol']}.json", payload)
         symbol_files.append(row["symbol"])
 
+    # 機會雷達（與 live API 同一套評分；快照未含基本面，該因子自動不計入）
+    screener_names = {
+        row["symbol"]: row["name"]
+        for rows in screener.symbol_catalog().values()
+        for row in rows
+    }
+    screener_items: list[dict] = []
+    screener_warnings = ["靜態快照未含基本面資料，基本面因子不計入並已重新歸一化。"]
+    for market, rows in (("twse", twse_rows), ("us", us_rows), ("crypto", crypto_rows)):
+        skipped = 0
+        for row in rows:
+            item = screener.evaluate_symbol(
+                row["symbol"],
+                screener_names.get(row["symbol"], row["symbol"]),
+                market,
+                row["bars"],
+                quote=quote_by_symbol.get(row["symbol"]),
+                fundamentals=None,
+            )
+            if item is None:
+                skipped += 1
+                continue
+            screener_items.append(item)
+        if skipped:
+            screener_warnings.append(f"{screener.MARKET_LABELS.get(market, market)}：{skipped} 檔日線不足未納入。")
+    screener_payload = screener.build_payload(
+        screener_items,
+        universe="all",
+        generated_at=int(time.time() * 1000),
+        source="snapshot",
+        warnings=screener_warnings,
+        limit=200,
+    )
+    _write(out_dir / "screener.json", screener_payload)
+
     # 新聞（分市場）
     for market in ("tw", "us"):
         rows = [row for row in news_rows if (row.get("market") or "").lower() == market]
@@ -517,6 +553,7 @@ async def run(args: argparse.Namespace) -> int:
             "sentiment": len(sentiment_items),
             "events": len(event_rows),
             "symbols": len(symbol_files),
+            "screener": len(screener_items),
         },
         "symbols": {
             "twse": [

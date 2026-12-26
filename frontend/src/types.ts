@@ -395,17 +395,62 @@ export interface OverlaysPayload {
 export interface BacktestStats {
   /** 累積報酬（%，含未平倉部位的浮動損益） */
   totalReturn: number | null;
+  cagr: number | null;
   sharpe: number | null;
+  sortino: number | null;
+  volatility: number | null;
+  /** 年化報酬／最大回撤（倍數） */
+  calmar: number | null;
   /** 最大回撤（%） */
   maxDrawdown: number | null;
+  /** 最大回撤最長水下期間（K 線根數） */
+  maxDrawdownDurationBars: number | null;
+  maxDrawdownRecovered: boolean | null;
+  /** 買進持有基準報酬（%） */
+  benchmarkReturn: number | null;
+  benchmarkMaxDrawdown: number | null;
+  /** 策略報酬 − 買進持有報酬（百分點） */
+  excessReturn: number | null;
+  beta: number | null;
   /** 勝率（%）；沒有已平倉交易時為 null */
   winRate: number | null;
   /** 已平倉交易筆數 */
   trades: number | null;
+  /** 平均每筆已平倉交易報酬（%） */
+  avgTradeReturn: number | null;
   /** 已平倉部分的報酬（%） */
   realizedReturn: number | null;
   /** 未平倉部位的浮動損益（%） */
   unrealizedReturn: number | null;
+  /** 已平倉交易品質（報酬為 %） */
+  profitFactor: number | null;
+  payoffRatio: number | null;
+  avgWin: number | null;
+  avgLoss: number | null;
+  bestTrade: number | null;
+  worstTrade: number | null;
+  maxConsecutiveWins: number | null;
+  maxConsecutiveLosses: number | null;
+  /** 歷史模擬 95% VaR／CVaR（單根報酬，%） */
+  var95: number | null;
+  cvar95: number | null;
+}
+
+export interface BacktestCurvePoint {
+  ts: number;
+  /** 策略正規化權益（起始 1.0） */
+  equity: number;
+  /** 買進持有基準（起始 1.0）；後端未提供時為 null */
+  benchmark: number | null;
+  /** 策略回撤（小數，-0.1 = -10%）；後端未提供時為 null */
+  drawdown: number | null;
+}
+
+export interface BacktestMonthlyReturn {
+  /** YYYY-MM（台北時間月結） */
+  month: string;
+  /** 月報酬（%） */
+  returnPct: number;
 }
 
 export interface BacktestPosition {
@@ -430,6 +475,10 @@ export interface BacktestPayload {
   dataTo: number | null;
   computedAt: number | null;
   stats: BacktestStats;
+  monthlyReturns: BacktestMonthlyReturn[];
+  equityCurve: BacktestCurvePoint[];
+  /** 已平倉交易明細（最多最近 20 筆） */
+  trades: BacktestTrade[];
   /** 資料期間結束時是否還有未平倉部位 */
   hasOpenPosition: boolean;
   position: BacktestPosition | null;
@@ -697,6 +746,71 @@ export interface BacktestTrade {
   exit_price: number;
   return_pct: number;
   bars_held: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * 機會雷達：跨市場多因子透明評分
+ * ------------------------------------------------------------------ */
+
+export interface ScreenerFactorDef {
+  key: string;
+  label: string;
+  weight: number;
+}
+
+export interface ScreenerMetrics {
+  price: number | null;
+  change_pct: number | null;
+  ret5_pct: number | null;
+  ret20_pct: number | null;
+  ret60_pct: number | null;
+  rsi14: number | null;
+  macd_hist: number | null;
+  ma20: number | null;
+  ma60: number | null;
+  atr_pct: number | null;
+  vol_ratio: number | null;
+  vol_trend: number | null;
+  max_drawdown_60_pct: number | null;
+  distance_from_high_60_pct: number | null;
+  realized_vol_annual_pct: number | null;
+  volume: number | null;
+  pe: number | null;
+  pb: number | null;
+  dividend_yield_pct: number | null;
+}
+
+export interface ScreenerItem {
+  symbol: string;
+  name: string;
+  market: string;
+  market_label: string;
+  /** 綜合分數 0–100 */
+  score: number;
+  setup: string;
+  /** 五個因子分數（缺資料為 null） */
+  factors: Record<string, number | null>;
+  /** 實際採用的歸一化權重 */
+  weights: Record<string, number>;
+  highlights: string[];
+  risk_flags: string[];
+  metrics: ScreenerMetrics;
+  as_of: number | null;
+  bars: number;
+}
+
+export interface ScreenerPayload {
+  generated_at: number;
+  source: string;
+  universe: string;
+  total: number;
+  showing: number;
+  counts: Record<string, number>;
+  factors: ScreenerFactorDef[];
+  items: ScreenerItem[];
+  method: string;
+  warnings: string[];
+  disclaimer: string;
 }
 
 /** 全球資金流：FRED 序列最新值＋歷史 */

@@ -128,6 +128,19 @@ type TradeRow = {
   barsHeld: number | null;
 };
 
+type CurveRow = {
+  ts: number;
+  equity: number;
+  benchmark: number | null;
+  drawdown: number | null;
+};
+
+type MonthlyRow = {
+  month: string;
+  /** 小數比率（0.05 = 5%） */
+  returnPct: number | null;
+};
+
 type BacktestRow = {
   symbol: string | null;
   name: string | null;
@@ -141,13 +154,30 @@ type BacktestRow = {
   cagr: number | null;
   sharpe: number | null;
   sortino: number | null;
+  calmar: number | null;
   maxDrawdown: number | null;
+  maxDrawdownDurationBars: number | null;
+  maxDrawdownRecovered: boolean | null;
   volatility: number | null;
+  benchmarkReturn: number | null;
+  benchmarkMaxDrawdown: number | null;
+  excessReturn: number | null;
+  beta: number | null;
   tradeCount: number | null;
   winRate: number | null;
   avgTradeReturn: number | null;
   realizedReturn: number | null;
   unrealizedReturn: number | null;
+  profitFactor: number | null;
+  payoffRatio: number | null;
+  avgWin: number | null;
+  avgLoss: number | null;
+  bestTrade: number | null;
+  worstTrade: number | null;
+  maxConsecutiveWins: number | null;
+  maxConsecutiveLosses: number | null;
+  var95: number | null;
+  cvar95: number | null;
   hasOpenPosition: boolean;
   position: Rec | null;
   note: string | null;
@@ -155,6 +185,8 @@ type BacktestRow = {
   disclaimer: string | null;
   method: string | null;
   trades: TradeRow[];
+  monthlyReturns: MonthlyRow[];
+  equityCurve: CurveRow[];
 };
 
 function emptyBacktestRow(): BacktestRow {
@@ -171,13 +203,30 @@ function emptyBacktestRow(): BacktestRow {
     cagr: null,
     sharpe: null,
     sortino: null,
+    calmar: null,
     maxDrawdown: null,
+    maxDrawdownDurationBars: null,
+    maxDrawdownRecovered: null,
     volatility: null,
+    benchmarkReturn: null,
+    benchmarkMaxDrawdown: null,
+    excessReturn: null,
+    beta: null,
     tradeCount: null,
     winRate: null,
     avgTradeReturn: null,
     realizedReturn: null,
     unrealizedReturn: null,
+    profitFactor: null,
+    payoffRatio: null,
+    avgWin: null,
+    avgLoss: null,
+    bestTrade: null,
+    worstTrade: null,
+    maxConsecutiveWins: null,
+    maxConsecutiveLosses: null,
+    var95: null,
+    cvar95: null,
     hasOpenPosition: false,
     position: null,
     note: null,
@@ -185,6 +234,8 @@ function emptyBacktestRow(): BacktestRow {
     disclaimer: null,
     method: null,
     trades: [],
+    monthlyReturns: [],
+    equityCurve: [],
   };
 }
 
@@ -204,6 +255,65 @@ function readTrades(rec: Rec): TradeRow[] {
     });
   }
   return rows;
+}
+
+function readMonthly(rec: Rec, scaled: boolean): MonthlyRow[] {
+  const list = Array.isArray(rec.monthlyReturns)
+    ? rec.monthlyReturns
+    : Array.isArray(rec.monthly_returns)
+      ? rec.monthly_returns
+      : [];
+  const rows: MonthlyRow[] = [];
+  for (const item of list) {
+    const row = asRec(item);
+    if (!row) continue;
+    const month = pickStr(row, ["month", "period"]);
+    if (!month) continue;
+    let value: number | null;
+    if (scaled) {
+      const pctValue = pickNum(row, ["returnPct"]);
+      value = pctValue === null ? null : pctValue / 100;
+    } else {
+      const fraction = pickNum(row, ["return"]);
+      const pctValue = pickNum(row, ["return_pct", "returnPct"]);
+      value = fraction ?? (pctValue === null ? null : pctValue / 100);
+    }
+    rows.push({ month, returnPct: value });
+  }
+  return rows;
+}
+
+function readCurve(rec: Rec): CurveRow[] {
+  const list = Array.isArray(rec.equityCurve)
+    ? rec.equityCurve
+    : Array.isArray(rec.equity_curve)
+      ? rec.equity_curve
+      : [];
+  const rows: CurveRow[] = [];
+  for (const item of list) {
+    const point = asRec(item);
+    if (!point) continue;
+    const ts = toMillis(point.ts ?? point.time ?? null);
+    const equity = pickNum(point, ["equity", "value"]);
+    if (ts === null || equity === null) continue;
+    rows.push({
+      ts,
+      equity,
+      benchmark: pickNum(point, ["benchmark", "bench"]),
+      drawdown: pickNum(point, ["drawdown"]),
+    });
+  }
+  return rows;
+}
+
+function pickBoolOrNull(rec: Rec, keys: string[]): boolean | null {
+  for (const key of keys) {
+    const value = rec[key];
+    if (typeof value === "boolean") return value;
+    if (value === 1 || value === "1" || value === "true") return true;
+    if (value === 0 || value === "0" || value === "false") return false;
+  }
+  return null;
 }
 
 /** 把兩種 payload 形狀都讀成同一個結構（比率一律小數） */
@@ -234,8 +344,27 @@ function normalizeBacktestRow(raw: unknown): BacktestRow {
   row.cagr = ratio(["cagr"], ["cagr_pct"]);
   row.sharpe = pickNum(source, ["sharpe", "sharpe_ratio"]);
   row.sortino = pickNum(source, ["sortino"]);
+  row.calmar = pickNum(source, ["calmar"]);
   row.maxDrawdown = ratio(["max_drawdown", "maxDrawdown"], ["max_drawdown_pct"]);
+  row.maxDrawdownDurationBars = pickNum(source, [
+    "max_drawdown_duration_bars",
+    "maxDrawdownDurationBars",
+  ]);
+  row.maxDrawdownRecovered = pickBoolOrNull(source, [
+    "max_drawdown_recovered",
+    "maxDrawdownRecovered",
+  ]);
   row.volatility = ratio(["volatility"], ["volatility_pct"]);
+  row.benchmarkReturn = ratio(
+    ["benchmark_return", "benchmarkReturn"],
+    ["benchmark_return_pct"],
+  );
+  row.benchmarkMaxDrawdown = ratio(
+    ["benchmark_max_drawdown", "benchmarkMaxDrawdown"],
+    ["benchmark_max_drawdown_pct"],
+  );
+  row.excessReturn = ratio(["excess_return", "excessReturn"], ["excess_return_pct"]);
+  row.beta = pickNum(source, ["beta"]);
   row.tradeCount = pickNum(source, ["trade_count", "tradeCount", "trades"]);
   row.winRate = ratio(["win_rate", "winRate"], ["win_rate_pct"]);
   row.avgTradeReturn = ratio(["avg_trade_return", "avgTradeReturn"], ["avg_trade_return_pct"]);
@@ -244,6 +373,28 @@ function normalizeBacktestRow(raw: unknown): BacktestRow {
     ["unrealized_return", "unrealizedReturn"],
     ["unrealized_return_pct"],
   );
+  row.profitFactor = pickNum(source, ["profit_factor", "profitFactor"]);
+  row.payoffRatio = pickNum(source, ["payoff_ratio", "payoffRatio"]);
+  row.avgWin = ratio(["avg_win", "avgWin"], ["avg_win_pct", "avg_win_return_pct"]);
+  row.avgLoss = ratio(["avg_loss", "avgLoss"], ["avg_loss_pct", "avg_loss_return_pct"]);
+  row.bestTrade = ratio(
+    ["best_trade", "bestTrade"],
+    ["best_trade_pct", "best_trade_return_pct"],
+  );
+  row.worstTrade = ratio(
+    ["worst_trade", "worstTrade"],
+    ["worst_trade_pct", "worst_trade_return_pct"],
+  );
+  row.maxConsecutiveWins = pickNum(source, [
+    "max_consecutive_wins",
+    "maxConsecutiveWins",
+  ]);
+  row.maxConsecutiveLosses = pickNum(source, [
+    "max_consecutive_losses",
+    "maxConsecutiveLosses",
+  ]);
+  row.var95 = ratio(["var_95", "var95"], ["var_95_pct", "var95_pct"]);
+  row.cvar95 = ratio(["cvar_95", "cvar95"], ["cvar_95_pct", "cvar95_pct"]);
   row.hasOpenPosition =
     rec.has_open_position === true ||
     rec.hasOpenPosition === true ||
@@ -254,6 +405,8 @@ function normalizeBacktestRow(raw: unknown): BacktestRow {
   row.disclaimer = pickStr(rec, ["disclaimer"]);
   row.method = pickStr(rec, ["method"]);
   row.trades = readTrades(rec);
+  row.monthlyReturns = readMonthly(rec, scaled);
+  row.equityCurve = readCurve(rec);
   return row;
 }
 
@@ -272,13 +425,31 @@ function mergeBacktestRow(primary: BacktestRow, fallback: BacktestRow): Backtest
     cagr: primary.cagr ?? fallback.cagr,
     sharpe: primary.sharpe ?? fallback.sharpe,
     sortino: primary.sortino ?? fallback.sortino,
+    calmar: primary.calmar ?? fallback.calmar,
     maxDrawdown: primary.maxDrawdown ?? fallback.maxDrawdown,
+    maxDrawdownDurationBars:
+      primary.maxDrawdownDurationBars ?? fallback.maxDrawdownDurationBars,
+    maxDrawdownRecovered: primary.maxDrawdownRecovered ?? fallback.maxDrawdownRecovered,
     volatility: primary.volatility ?? fallback.volatility,
+    benchmarkReturn: primary.benchmarkReturn ?? fallback.benchmarkReturn,
+    benchmarkMaxDrawdown: primary.benchmarkMaxDrawdown ?? fallback.benchmarkMaxDrawdown,
+    excessReturn: primary.excessReturn ?? fallback.excessReturn,
+    beta: primary.beta ?? fallback.beta,
     tradeCount: primary.tradeCount ?? fallback.tradeCount,
     winRate: primary.winRate ?? fallback.winRate,
     avgTradeReturn: primary.avgTradeReturn ?? fallback.avgTradeReturn,
     realizedReturn: primary.realizedReturn ?? fallback.realizedReturn,
     unrealizedReturn: primary.unrealizedReturn ?? fallback.unrealizedReturn,
+    profitFactor: primary.profitFactor ?? fallback.profitFactor,
+    payoffRatio: primary.payoffRatio ?? fallback.payoffRatio,
+    avgWin: primary.avgWin ?? fallback.avgWin,
+    avgLoss: primary.avgLoss ?? fallback.avgLoss,
+    bestTrade: primary.bestTrade ?? fallback.bestTrade,
+    worstTrade: primary.worstTrade ?? fallback.worstTrade,
+    maxConsecutiveWins: primary.maxConsecutiveWins ?? fallback.maxConsecutiveWins,
+    maxConsecutiveLosses: primary.maxConsecutiveLosses ?? fallback.maxConsecutiveLosses,
+    var95: primary.var95 ?? fallback.var95,
+    cvar95: primary.cvar95 ?? fallback.cvar95,
     hasOpenPosition: primary.hasOpenPosition || fallback.hasOpenPosition,
     position: primary.position ?? fallback.position,
     note: primary.note ?? fallback.note,
@@ -286,6 +457,9 @@ function mergeBacktestRow(primary: BacktestRow, fallback: BacktestRow): Backtest
     disclaimer: primary.disclaimer ?? fallback.disclaimer,
     method: primary.method ?? fallback.method,
     trades: primary.trades.length > 0 ? primary.trades : fallback.trades,
+    monthlyReturns:
+      primary.monthlyReturns.length > 0 ? primary.monthlyReturns : fallback.monthlyReturns,
+    equityCurve: primary.equityCurve.length > 0 ? primary.equityCurve : fallback.equityCurve,
   };
   return merged;
 }
@@ -384,6 +558,223 @@ function pct(value: number | null): string {
 function pctTone(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "text-fg-3";
   return toneClass(value);
+}
+
+const CURVE_STRATEGY = "#d9a441";
+const CURVE_BENCHMARK = "#7c6cf0";
+const CURVE_DOWN = "#4cc38a";
+const CURVE_GRID = "#2a3140";
+
+function linePath(
+  values: (number | null)[],
+  yOf: (value: number) => number,
+  width: number,
+  padX: number,
+): string {
+  const n = values.length;
+  if (n < 2) return "";
+  let d = "";
+  let pen = false;
+  values.forEach((value, index) => {
+    if (value === null || !Number.isFinite(value)) {
+      pen = false;
+      return;
+    }
+    const x = padX + (index / (n - 1)) * (width - padX * 2);
+    const y = yOf(value);
+    d += (pen ? " L " : " M ") + x.toFixed(1) + " " + y.toFixed(1);
+    pen = true;
+  });
+  return d.trim();
+}
+
+function EquityCurveChart({ points }: { points: CurveRow[] }) {
+  if (points.length < 2) {
+    return (
+      <p className="mt-3 text-label text-fg-3">權益曲線 {MISSING}（資料點不足）</p>
+    );
+  }
+  const width = 640;
+  const height = 170;
+  const ddHeight = 46;
+  const padX = 6;
+  const padY = 10;
+  const strategy = points.map((point) => point.equity);
+  const benchmarkRaw = points.map((point) => point.benchmark);
+  const benchmarkValues = benchmarkRaw.filter(
+    (value): value is number => value !== null && Number.isFinite(value),
+  );
+  const all = [...strategy, ...benchmarkValues].filter((value) => Number.isFinite(value));
+  if (all.length === 0) {
+    return (
+      <p className="mt-3 text-label text-fg-3">權益曲線 {MISSING}</p>
+    );
+  }
+  const actualMin = Math.min(...all);
+  const actualMax = Math.max(...all);
+  const span = Math.max(1e-6, actualMax - actualMin);
+  const min = actualMin - span * 0.08;
+  const max = actualMax + span * 0.08;
+  const yOf = (value: number) =>
+    padY + ((max - value) / (max - min)) * (height - padY * 2);
+  const strategyPath = linePath(strategy, yOf, width, padX);
+  const benchmarkPath = linePath(benchmarkRaw, yOf, width, padX);
+
+  const ddRaw = points.map((point) => point.drawdown);
+  const ddValues = ddRaw.filter(
+    (value): value is number => value !== null && Number.isFinite(value),
+  );
+  const hasDd = ddValues.length > 1;
+  const ddMin = hasDd ? Math.min(-0.001, Math.min(...ddValues)) : -0.001;
+  const ddY = (value: number) =>
+    padY + (value / ddMin) * (ddHeight - padY * 2);
+  const ddPath = hasDd ? linePath(ddRaw, ddY, width, padX) : "";
+  const ddArea =
+    hasDd && ddPath
+      ? `${ddPath} L ${(width - padX).toFixed(1)} ${padY} L ${padX} ${padY} Z`
+      : "";
+
+  return (
+    <div className="mt-3 rounded-key border border-line bg-ink-900/50 px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-label font-bold text-fg-2">權益曲線 vs 買進持有</h4>
+        <div className="flex flex-wrap items-center gap-3 text-label text-fg-3">
+          <span className="flex items-center gap-1.5">
+            <span
+              className="inline-block h-0.5 w-4 rounded-full"
+              style={{ backgroundColor: CURVE_STRATEGY }}
+            />
+            策略
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span
+              className="inline-block h-0.5 w-4 rounded-full"
+              style={{ backgroundColor: CURVE_BENCHMARK }}
+            />
+            買進持有
+          </span>
+          <span className="mono tnum">
+            {formatDateTime(points[0].ts)} ～ {formatDateTime(points[points.length - 1].ts)}
+          </span>
+        </div>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="mt-2 h-44 w-full"
+        role="img"
+        aria-label="回測權益曲線與買進持有基準比較"
+      >
+        {[0.25, 0.5, 0.75].map((ratio) => {
+          const y = padY + ratio * (height - padY * 2);
+          return (
+            <line
+              key={ratio}
+              x1={padX}
+              x2={width - padX}
+              y1={y}
+              y2={y}
+              stroke={CURVE_GRID}
+              strokeWidth="1"
+              strokeDasharray="3 4"
+            />
+          );
+        })}
+        {benchmarkPath ? (
+          <path
+            d={benchmarkPath}
+            fill="none"
+            stroke={CURVE_BENCHMARK}
+            strokeWidth="1.6"
+            strokeDasharray="5 4"
+            strokeLinejoin="round"
+          />
+        ) : null}
+        <path
+          d={strategyPath}
+          fill="none"
+          stroke={CURVE_STRATEGY}
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </svg>
+      <div className="mono tnum flex items-center justify-between text-label text-fg-3">
+        <span>高 {num(actualMax, 3)}</span>
+        <span>正規化起始 1.000</span>
+        <span>低 {num(actualMin, 3)}</span>
+      </div>
+
+      {hasDd ? (
+        <>
+          <div className="mt-2 flex items-center justify-between text-label text-fg-3">
+            <span>回撤曲線</span>
+            <span className="mono tnum">最深 {pct(ddMin)}</span>
+          </div>
+          <svg
+            viewBox={`0 0 ${width} ${ddHeight}`}
+            className="mt-1 h-12 w-full"
+            role="img"
+            aria-label="回測回撤曲線"
+          >
+            <path d={ddArea} fill="rgba(76,195,138,0.22)" stroke="none" />
+            <path d={ddPath} fill="none" stroke={CURVE_DOWN} strokeWidth="1.4" />
+          </svg>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function MonthlyHeatmap({ rows }: { rows: MonthlyRow[] }) {
+  if (rows.length === 0) {
+    return <p className="mt-2 text-label text-fg-3">月度報酬 {MISSING}</p>;
+  }
+  const recent = rows.slice(-24);
+  const maxAbs = Math.max(
+    0.005,
+    ...recent.map((item) => Math.abs(item.returnPct ?? 0)),
+  );
+  return (
+    <div className="mt-2 grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+      {recent.map((item) => {
+        const value = item.returnPct;
+        const intensity =
+          value === null || !Number.isFinite(value)
+            ? 0
+            : Math.min(1, Math.abs(value) / maxAbs);
+        const alpha = 0.08 + intensity * 0.28;
+        const background =
+          value === null || value === 0
+            ? undefined
+            : value > 0
+              ? `rgba(229,72,77,${alpha.toFixed(3)})`
+              : `rgba(76,195,138,${alpha.toFixed(3)})`;
+        return (
+          <div
+            key={item.month}
+            title={item.month + " " + pct(value)}
+            className="flex min-w-0 flex-col gap-0.5 rounded-[5px] border border-line bg-ink-800/60 px-2 py-1.5"
+            style={{ backgroundColor: background }}
+          >
+            <span className="mono text-label text-fg-3">{item.month.slice(2)}</span>
+            <span
+              className={cn(
+                "mono tnum truncate text-label font-bold",
+                value === null || !Number.isFinite(value)
+                  ? "text-fg-3"
+                  : toneClass(value),
+              )}
+            >
+              {value === null
+                ? "—"
+                : (value > 0 ? "+" : "") + num(value * 100, 2) + "%"}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export type BacktestPanelProps = {
@@ -866,6 +1257,11 @@ export function BacktestPanel({
                     { label: "總報酬", value: pct(row.totalReturn), tone: pctTone(row.totalReturn) },
                     { label: "年化", value: pct(row.cagr), tone: pctTone(row.cagr) },
                     {
+                      label: "Calmar",
+                      value: row.calmar === null ? MISSING : num(row.calmar, 2),
+                      tone: "text-fg",
+                    },
+                    {
                       label: "夏普",
                       value: row.sharpe === null ? MISSING : num(row.sharpe, 2),
                       tone: "text-fg",
@@ -876,9 +1272,33 @@ export function BacktestPanel({
                       tone: "text-fg",
                     },
                     {
+                      label: "買進持有",
+                      value: pct(row.benchmarkReturn),
+                      tone: pctTone(row.benchmarkReturn),
+                    },
+                    {
+                      label: "超額報酬",
+                      value: pct(row.excessReturn),
+                      tone: pctTone(row.excessReturn),
+                    },
+                    {
                       label: "最大回撤",
                       value: pct(row.maxDrawdown),
                       tone: pctTone(row.maxDrawdown),
+                    },
+                    {
+                      label: "回撤期間",
+                      value:
+                        row.maxDrawdownDurationBars === null
+                          ? MISSING
+                          : num(row.maxDrawdownDurationBars, 0) + " 根",
+                      tone: "text-fg-2",
+                      sub:
+                        row.maxDrawdownRecovered === null
+                          ? undefined
+                          : row.maxDrawdownRecovered
+                            ? "已收復高點"
+                            : "尚未收復高點",
                     },
                     { label: "波動率", value: pct(row.volatility), tone: "text-fg-2" },
                     {
@@ -899,6 +1319,26 @@ export function BacktestPanel({
                       label: "平均每筆報酬",
                       value: pct(row.avgTradeReturn),
                       tone: pctTone(row.avgTradeReturn),
+                    },
+                    {
+                      label: "獲利因子",
+                      value: row.profitFactor === null ? MISSING : num(row.profitFactor, 2),
+                      tone: "text-fg",
+                    },
+                    {
+                      label: "賠率",
+                      value: row.payoffRatio === null ? MISSING : num(row.payoffRatio, 2),
+                      tone: "text-fg",
+                    },
+                    {
+                      label: "VaR 95",
+                      value: pct(row.var95),
+                      tone: pctTone(row.var95),
+                    },
+                    {
+                      label: "CVaR 95",
+                      value: pct(row.cvar95),
+                      tone: pctTone(row.cvar95),
                     },
                     {
                       label: "已平倉報酬",
@@ -935,6 +1375,41 @@ export function BacktestPanel({
                     </div>
                   ))}
                 </div>
+
+                <EquityCurveChart points={row.equityCurve} />
+
+                <div className="mt-3 rounded-key border border-line bg-ink-900/50 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-label font-bold text-fg-2">月度報酬</h4>
+                    <span className="mono text-label text-fg-3">
+                      {row.monthlyReturns.length > 0
+                        ? "最近 " + Math.min(24, row.monthlyReturns.length) + " 個月 · 台北時間月結"
+                        : "台北時間月結"}
+                    </span>
+                  </div>
+                  <MonthlyHeatmap rows={row.monthlyReturns} />
+                </div>
+
+                {row.benchmarkReturn !== null || row.beta !== null ? (
+                  <p className="mono tnum mt-2 text-label text-fg-3">
+                    基準買進持有最大回撤 {pct(row.benchmarkMaxDrawdown)} · Beta{" "}
+                    {row.beta === null ? MISSING : num(row.beta, 2)}
+                    {row.tradeCount !== null && row.tradeCount > 0
+                      ? " · 最佳交易 " +
+                        pct(row.bestTrade) +
+                        " · 最差交易 " +
+                        pct(row.worstTrade) +
+                        " · 最大連勝 " +
+                        (row.maxConsecutiveWins === null
+                          ? MISSING
+                          : num(row.maxConsecutiveWins, 0)) +
+                        " · 最大連敗 " +
+                        (row.maxConsecutiveLosses === null
+                          ? MISSING
+                          : num(row.maxConsecutiveLosses, 0))
+                      : ""}
+                  </p>
+                ) : null}
 
                 <p className="mono tnum mt-2 text-label text-fg-3">
                   資料期間{" "}

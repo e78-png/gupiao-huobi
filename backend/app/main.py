@@ -597,6 +597,20 @@ async def analysis(
         raise HTTPException(status_code=400, detail=err.to_dict()["error"])
 
 
+@app.get("/api/screener")
+async def screener(
+    market: str = Query("all", description="all｜twse｜us｜crypto｜gold"),
+    limit: int = Query(60, ge=1, le=200),
+) -> dict:
+    """機會雷達：跨市場多因子透明評分排名（規則式研究參考）。"""
+    from . import screener as screener_mod
+
+    try:
+        return screener_mod.screen_universe(market, limit)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
 @app.get("/api/param-test")
 async def param_test(
     symbol: str = Query(...),

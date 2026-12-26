@@ -1205,6 +1205,19 @@ FAQ: list[dict] = [
         "keywords": ["網格", "grid", "定期定額", "dca", "分批", "攤平", "加碼", "成本", "差別", "定額"],
     },
     {
+        "id": "faq_screener",
+        "title": "機會雷達（多因子篩選）怎麼看",
+        "tab": "策略",
+        "text": (
+            "機會雷達是跨市場（台股、美股、加密貨幣、黃金）的規則式多因子排名，分數 0–100。\n"
+            "因子權重：趨勢 30%、動能 30%、量能 15%、風險 15%、基本面 10%；加密與黃金沒有基本面資料，該因子不計入並把其餘權重重新歸一化。\n"
+            "每檔會標出燈號（例如強勢趨勢、偏多整理、區間整理、偏弱、超賣觀察、強勢高波動）、亮點與風險提醒，可點擊直接跳到該標的報價與策略頁。\n"
+            "限制：評分只用本機既有的日線與基本面快照，是研究排序而非預測；不構成投資建議，也不做自動下單。\n"
+            "靜態 GitHub Pages 快照版同樣有機會雷達，但快照不含基本面與黃金標的。"
+        ),
+        "keywords": ["機會雷達", "多因子", "選股", "篩選", "強勢股", "評分", "排名", "screener"],
+    },
+    {
         "id": "faq_tools",
         "title": "CLI、MCP 與 API 的使用方式",
         "tab": "總覽",
@@ -1212,7 +1225,7 @@ FAQ: list[dict] = [
             "除了網頁介面，本專案還提供：\n"
             "・CLI：scripts/cli.bat（或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測。\n"
             "・MCP server：backend/app/mcp_server.py 提供 13 個唯讀工具，可接支援 MCP 的 AI 客戶端。\n"
-            "・HTTP API：GET /api/health、/api/overview、/api/quote?symbol=2330、/api/strategies、/api/signals、/api/backtest 等；AI 諮詢在 /api/agent/chat。\n"
+            "・HTTP API：GET /api/health、/api/overview、/api/quote?symbol=2330、/api/strategies、/api/signals、/api/backtest、/api/screener 等；AI 諮詢在 /api/agent/chat。\n"
             "所有工具都是唯讀，不會修改資料庫或下單。"
         ),
         "keywords": ["cli", "mcp", "api", "指令", "工具", "自動化", "串接", "端點", "endpoint", "agent", "諮詢"],
@@ -1744,6 +1757,90 @@ def _portfolio_summary() -> dict:
     }
 
 
+def _screener_market_label(market: str) -> str:
+    return {"all": "跨市場", "twse": "台股", "us": "美股", "crypto": "加密", "gold": "黃金"}.get(market, market)
+
+
+def _screener_summary(market: str = "all", limit: int = 8) -> dict:
+    from . import screener
+
+    n = max(1, min(int(limit or 8), 20))
+    raw = screener.screen_universe(market, n)
+    items = []
+    for rank, item in enumerate((raw.get("items") or [])[:n], 1):
+        metrics = item.get("metrics") or {}
+        items.append(
+            {
+                "rank": rank,
+                "symbol": item.get("symbol"),
+                "name": item.get("name"),
+                "market": item.get("market"),
+                "market_label": item.get("market_label"),
+                "score": item.get("score"),
+                "setup": item.get("setup"),
+                "factors": item.get("factors"),
+                "highlights": (item.get("highlights") or [])[:3],
+                "risk_flags": (item.get("risk_flags") or [])[:2],
+                "metrics": {
+                    k: metrics.get(k)
+                    for k in ("price", "change_pct", "ret20_pct", "rsi14", "pe", "dividend_yield_pct")
+                    if k in metrics
+                },
+            }
+        )
+    return {
+        "generated_at": raw.get("generated_at"),
+        "source": raw.get("source"),
+        "universe": raw.get("universe"),
+        "total": raw.get("total"),
+        "showing": len(items),
+        "counts": raw.get("counts"),
+        "factors": raw.get("factors"),
+        "items": items,
+        "warnings": raw.get("warnings") or [],
+        "method": raw.get("method"),
+        "disclaimer": raw.get("disclaimer") or DISCLAIMER,
+    }
+
+
+def _screener_text(data: dict, max_items: int = 5) -> str:
+    items = data.get("items") or []
+    label = _screener_market_label(str(data.get("universe") or "all"))
+    if not items:
+        return f"機會雷達（{label}）：目前沒有可評分標的。"
+    factor_names = {
+        "trend": "趨勢",
+        "momentum": "動能",
+        "volume": "量能",
+        "risk": "風險",
+        "fundamentals": "基本面",
+    }
+    rows: list[str] = []
+    for idx, item in enumerate(items[:max_items], 1):
+        factors = item.get("factors") or {}
+        factor_bits = []
+        for key in ("trend", "momentum", "volume", "risk", "fundamentals"):
+            value = factors.get(key)
+            if value is not None:
+                factor_bits.append(f"{factor_names[key]} {_num_text(value, 0)}")
+        parts = [
+            f"#{item.get('rank') or idx} {item.get('name') or item.get('symbol')}（{item.get('symbol')}｜{item.get('market_label') or item.get('market') or '—'}）"
+            f"分數 {_num_text(item.get('score'), 1)}｜{item.get('setup') or '—'}"
+        ]
+        if factor_bits:
+            parts.append("因子 " + "／".join(factor_bits))
+        if item.get("highlights"):
+            parts.append("亮點 " + "、".join(str(x) for x in (item.get("highlights") or [])[:2]))
+        if item.get("risk_flags"):
+            parts.append("風險 " + "、".join(str(x) for x in (item.get("risk_flags") or [])[:2]))
+        rows.append("｜".join(parts))
+    head = (
+        f"機會雷達（{label}，共 {data.get('total') if data.get('total') is not None else '—'} 檔，"
+        f"依評分排序前 {len(items[:max_items])} 檔）："
+    )
+    return head + "；".join(rows)
+
+
 def _fundamentals_summary(symbol: str) -> dict:
     raw = query.get_fundamentals(symbol)
     table = raw.get("peer_table") or {}
@@ -1925,6 +2022,15 @@ TOOL_SPECS: list[dict] = [
         },
         ["symbol"],
     ),
+    _tool(
+        "get_screener",
+        "機會雷達：跨市場多因子（趨勢／動能／量能／風險／基本面）透明評分排名，回傳高分標的、分數、因子分數、亮點與風險提醒；規則式研究參考。",
+        {
+            "market": {"type": "string", "enum": ["all", "twse", "us", "crypto", "gold"], "description": "all 跨市場、twse 台股、us 美股、crypto 加密、gold 黃金"},
+            "limit": {"type": "integer", "description": "取前幾檔，1–20，預設 8"},
+        },
+        [],
+    ),
 ]
 
 
@@ -2007,6 +2113,24 @@ def _tool_get_analysis(args: dict) -> tuple[dict, str]:
     return {"data": data, "source": {"label": f"技術分析 {data.get('symbol')}（{interval}）", "kind": "data", "tab": "分析"}}
 
 
+def _tool_get_screener(args: dict) -> tuple[dict, str]:
+    raw_market = str(args.get("market") or "all").strip().lower()
+    aliases = {
+        "all": "all",
+        "tw": "twse",
+        "twse": "twse",
+        "us": "us",
+        "crypto": "crypto",
+        "gold": "gold",
+    }
+    market = aliases.get(raw_market, raw_market)
+    if market not in {"all", "twse", "us", "crypto", "gold"}:
+        raise QueryError("invalid_argument", f"未知市場 {raw_market}；可用：all, twse, us, crypto, gold")
+    data = _screener_summary(market, int(args.get("limit") or 8))
+    label = _screener_market_label(market)
+    return {"data": data, "source": {"label": f"機會雷達（{label}）", "kind": "data", "tab": "策略"}}
+
+
 TOOL_HANDLERS = {
     "get_quote": _tool_get_quote,
     "get_signals": _tool_get_signals,
@@ -2018,6 +2142,7 @@ TOOL_HANDLERS = {
     "get_overview": _tool_get_overview,
     "get_fundamentals": _tool_get_fundamentals,
     "get_analysis": _tool_get_analysis,
+    "get_screener": _tool_get_screener,
 }
 
 
@@ -2063,6 +2188,22 @@ _NEWS_HINTS = ("新聞", "頭條", "news")
 _EVENT_HINTS = ("事件", "地緣", "政治", "全球", "gdelt")
 _PORTFOLIO_HINTS = ("資產配置", "再平衡", "rebalance", "權重", "偏離", "目標比例")
 _OVERVIEW_HINTS = ("總覽", "大盤", "市場如何", "市場狀況", "市場概況", "漲跌家數", "風向球", "overview", "盤勢", "市場廣度")
+_SCREENER_HINTS = (
+    "機會雷達",
+    "多因子",
+    "選股",
+    "篩選",
+    "強勢股",
+    "弱勢股",
+    "強勢標的",
+    "潛力股",
+    "評分最高",
+    "分數最高",
+    "綜合評分",
+    "掃描市場",
+    "觀察名單",
+    "選股名單",
+)
 _COMPARE_HINTS = ("比較", "對比", "哪個好", "哪個較", "差別", "差異", "vs", "相比", "比一比")
 
 TOOL_BY_INTENT: dict[str, tuple[str, ...]] = {
@@ -2076,6 +2217,7 @@ TOOL_BY_INTENT: dict[str, tuple[str, ...]] = {
     "events": ("get_world_summary",),
     "portfolio": ("get_portfolio",),
     "overview": ("get_overview",),
+    "screener": ("get_screener",),
 }
 
 
@@ -2106,6 +2248,14 @@ def _fund_hint(low: str) -> bool:
     return any(k in low for k in _FUND_HINTS) or re.search(r"(?<![a-z])(pe|pb)(?![a-z])", low) is not None
 
 
+def _screener_hint(low: str) -> bool:
+    if any(k in low for k in _SCREENER_HINTS):
+        return True
+    return ("排名" in low or "排行" in low) and any(
+        k in low for k in ("評分", "分數", "標的", "股票", "強勢", "多因子")
+    )
+
+
 def _is_rule_question(message: str, strategy_ids: list[str]) -> bool:
     if not strategy_ids:
         return False
@@ -2121,6 +2271,7 @@ def _is_rule_question(message: str, strategy_ids: list[str]) -> bool:
         or any(k in low for k in _NEWS_HINTS)
         or any(k in low for k in _EVENT_HINTS)
         or any(k in low for k in _OVERVIEW_HINTS)
+        or _screener_hint(low)
     )
     return not live_override
 
@@ -2148,7 +2299,7 @@ def _resolve_target_symbols(message: str, explicit_symbols: list[str], rule_only
 
 
 def _detect_live_intents(message: str, symbols: list[str], strategy_ids: list[str], rule_only: bool) -> dict[str, bool]:
-    keys = ("quote", "signals", "analysis", "fundamentals", "backtest", "tutorial", "news", "events", "portfolio", "overview")
+    keys = ("quote", "signals", "analysis", "fundamentals", "backtest", "tutorial", "news", "events", "portfolio", "overview", "screener")
     if rule_only:
         return {key: False for key in keys}
     low = (message or "").lower()
@@ -2167,7 +2318,22 @@ def _detect_live_intents(message: str, symbols: list[str], strategy_ids: list[st
         "events": any(k in low for k in _EVENT_HINTS),
         "portfolio": "rebalance_allocation" in strategy_ids or any(k in low for k in _PORTFOLIO_HINTS),
         "overview": any(k in low for k in _OVERVIEW_HINTS),
+        "screener": _screener_hint(low),
     }
+
+
+def _screener_market(message: str) -> str:
+    low = (message or "").lower()
+    hits: list[str] = []
+    if any(k in low for k in ("台股", "台積電", "台灣", "上市櫃", "上市", "上櫃", "twse", "taiwan")):
+        hits.append("twse")
+    if any(k in low for k in ("美股", "美國", "nasdaq", "s&p", "道瓊", "那斯達克", "nyse", "us ")):
+        hits.append("us")
+    if any(k in low for k in ("加密", "虛擬貨幣", "比特幣", "比特", "btc", "eth", "crypto")):
+        hits.append("crypto")
+    if any(k in low for k in ("黃金", "gold", "xau", "paxg")):
+        hits.append("gold")
+    return hits[0] if len(hits) == 1 else "all"
 
 
 def _news_market(message: str, symbols: list[str]) -> str:
@@ -2491,6 +2657,23 @@ async def _prefetch_context(
         except Exception:
             pass
 
+    if intents.get("screener"):
+        market = _screener_market(message)
+        try:
+            data = await asyncio.to_thread(_screener_summary, market, 6)
+            line = _screener_text(data, 5)
+            warnings = data.get("warnings") or []
+            if warnings:
+                line += "｜提醒 " + " ".join(str(w) for w in warnings[:2])
+            lines.append(line)
+            _add_source(
+                sources,
+                {"label": f"機會雷達（{_screener_market_label(market)}）", "kind": "data", "tab": "策略"},
+            )
+            covered.add("screener")
+        except Exception:
+            pass
+
     return "\n".join(lines), sources, covered
 
 
@@ -2722,6 +2905,7 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
     )
     wants_portfolio = "rebalance_allocation" in strategy_ids or any(k in lowered for k in ("再平衡", "資產配置", "權重", "偏離"))
     wants_signal = any(k in lowered for k in ("訊號", "持倉", "進場", "出場", "該買", "可以買", "signal"))
+    wants_screener = _screener_hint(lowered)
 
     # 沒明講標的時，只有「這檔」或明確詢價才套用目前畫面標的，避免一般問答被行情帶偏
     primary_symbol = symbols[0] if symbols else ""
@@ -2767,6 +2951,46 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
             sources.append({"label": "資產配置與再平衡", "kind": "data", "tab": "策略"})
         except Exception as exc:
             sections.append(f"目前查不到配置資料：{getattr(exc, 'message', str(exc))}")
+
+    if wants_screener:
+        market = _screener_market(message)
+        label = _screener_market_label(market)
+        try:
+            data = await asyncio.to_thread(_screener_summary, market, 5)
+            items = data.get("items") or []
+            lines = [
+                f"**機會雷達（{label}）**\n"
+                f"・規則式多因子評分（趨勢 30%／動能 30%／量能 15%／風險 15%／基本面 10%），"
+                f"共 {data.get('total') if data.get('total') is not None else '—'} 檔，依分數排序前 {len(items)} 檔："
+            ]
+            factor_names = {"trend": "趨勢", "momentum": "動能", "volume": "量能", "risk": "風險", "fundamentals": "基本面"}
+            for idx, item in enumerate(items, 1):
+                factors = item.get("factors") or {}
+                factor_bits = [
+                    f"{factor_names[key]} {_num_text(factors.get(key), 0)}"
+                    for key in ("trend", "momentum", "volume", "risk", "fundamentals")
+                    if factors.get(key) is not None
+                ]
+                bits = [
+                    f"{item.get('rank') or idx}. {item.get('name') or item.get('symbol')}"
+                    f"（{item.get('symbol')}｜{item.get('market_label') or item.get('market') or '—'}）"
+                    f"分數 {_num_text(item.get('score'), 1)}｜{item.get('setup') or '—'}",
+                ]
+                if factor_bits:
+                    bits.append("因子 " + "／".join(factor_bits))
+                if item.get("highlights"):
+                    bits.append("亮點 " + "、".join(str(x) for x in (item.get("highlights") or [])[:2]))
+                if item.get("risk_flags"):
+                    bits.append("風險 " + "、".join(str(x) for x in (item.get("risk_flags") or [])[:2]))
+                lines.append("・" + "｜".join(bits))
+            warnings = data.get("warnings") or []
+            if warnings:
+                lines.append("・提醒：" + " ".join(str(w) for w in warnings[:2]))
+            lines.append("・分數為規則式研究排名，非投資建議；缺資料的因子不計入並重新歸一化。")
+            sections.append("\n".join(lines))
+            sources.append({"label": f"機會雷達（{label}）", "kind": "data", "tab": "策略"})
+        except Exception as exc:
+            sections.append(f"機會雷達查詢失敗：{getattr(exc, 'message', str(exc))}")
 
     if primary_symbol and (wants_signal or (strategy_ids and not wants_quote)):
         sid = strategy_ids[0] if strategy_ids else ""

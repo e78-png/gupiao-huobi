@@ -10,6 +10,7 @@ import { OverlayList } from "./components/panels/OverlayList";
 import { QuoteCard, QuoteDetail, QuoteSummary } from "./components/panels/QuoteCard";
 import { SentimentPanel } from "./components/panels/SentimentPanel";
 import { PortfolioPanel } from "./components/panels/PortfolioPanel";
+import { ScreenerPanel } from "./components/panels/ScreenerPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
 import { TutorialWorkbench } from "./components/panels/TutorialWorkbench";
 import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
@@ -1447,6 +1448,8 @@ export function App() {
 
         {tab === "strategy" ? (
           <div className="flex flex-col gap-4">
+            <ScreenerPanel onOpen={openMarketSymbol} refreshKey={refreshKey} />
+
             <PortfolioPanel refreshKey={refreshKey} />
 
             <StrategyPanel
