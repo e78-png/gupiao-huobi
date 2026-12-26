@@ -29,7 +29,7 @@ server = MCPServer(
     instructions=(
         "股鰾貨幣行情查詢（台股上市＋美股＋加密貨幣＋黃金＋新聞＋社群情緒＋全球事件＋總體）。"
         "除 get_settings／set_settings 會讀寫前端設定外，其餘工具都是唯讀查詢，資料來自本機 SQLite 快取"
-        "（由 scripts\\start-all.bat 啟動的後端服務持續寫入）。"
+        "（由啟動股鰾.bat／scripts\\start-all.bat 啟動的後端服務持續寫入）。"
         "美股為 yfinance 每日收盤的非即時資料，介面與回傳都必須標示延遲。"
         "若回傳 data_not_available / market_not_supported / feature_not_available，"
         "代表該資料本輪尚未建置，請直接告知使用者，不要臆測內容。"

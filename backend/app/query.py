@@ -15,7 +15,7 @@ from .config import API_HOST, API_PORT, load_symbols
 
 import pandas as pd
 
-START_SERVICE_HINT = "Windows 執行 scripts\\start-all.bat；macOS／Linux 執行 sh scripts/start-all.sh"
+START_SERVICE_HINT = "Windows 雙擊「啟動股鰾.bat」（原始碼模式 scripts\\start-all.bat）；macOS／Linux 執行 sh scripts/start-all.sh"
 
 # 市場支援狀態：只列這一輪真的做出來的
 MARKETS: dict[str, dict[str, Any]] = {

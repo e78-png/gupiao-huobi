@@ -30,7 +30,7 @@ FRONTEND_DIR = ROOT / "frontend"
 BUILD_DIR = ROOT / "release-build"
 RELEASE_DIR = ROOT / "release"
 PACKAGE_NAME = "gupiao-huobi-windows-x64"
-APP_NAME = "gupiao-server"
+APP_NAME = "gupiao"
 GUIDE_TEMPLATE = ROOT / "packaging" / "windows" / "使用說明.txt"
 
 
@@ -142,8 +142,19 @@ def build_backend() -> Path:
         "curl_cffi",
         "--collect-all",
         "ta",
-        "--exclude-module",
-        "mcp",
+        # 只收 MCP server 需要的模組；mcp.cli 依賴選用的 typer，不能整包 collect-all。
+        "--collect-submodules",
+        "mcp.server",
+        "--collect-submodules",
+        "mcp.shared",
+        "--collect-submodules",
+        "mcp.types",
+        "--collect-submodules",
+        "mcp.os",
+        "--collect-submodules",
+        "mcp_types",
+        "--collect-submodules",
+        "app",
         "--exclude-module",
         "tkinter",
         str(ROOT / "backend" / "server_entry.py"),
@@ -194,7 +205,13 @@ def assemble_package(exe_dir: Path, label: str, describe: str, dirty: bool) -> P
     shutil.copy2(ROOT / "scripts" / "windows_launcher.ps1", launcher_target)
     write_text_crlf(launcher_target, launcher_target.read_text(encoding="utf-8-sig"), bom=True)
 
+    cli_target = launcher_dir / "cli.bat"
+    shutil.copy2(ROOT / "packaging" / "windows" / "cli.bat", cli_target)
+    write_text_crlf(cli_target, cli_target.read_text(encoding="utf-8"), bom=False)
+
     shutil.copytree(exe_dir, package / "server")
+
+    shutil.copy2(ROOT / "packaging" / "windows" / "mcp-config.example.json", package / "mcp-config.example.json")
 
     shutil.copy2(ROOT / "LICENSE", package / "LICENSE")
     write_text_crlf(package / "使用說明.txt", GUIDE_TEMPLATE.read_text(encoding="utf-8"), bom=True)
@@ -208,10 +225,13 @@ def assemble_package(exe_dir: Path, label: str, describe: str, dirty: bool) -> P
         f"Git 描述：{describe}",
         f"建置時間：{built_at}",
         "平台：Windows 10/11 x64",
-        "模式：PyInstaller onedir（自包含 Python 執行環境與前端 dist）",
+        "模式：PyInstaller onedir（自包含 Python 執行環境、前端 dist、CLI 與 MCP stdio）",
         f"未提交變更：{'是（本機測試建置）' if dirty else '否'}",
         "",
-        "啟動方式：雙擊「啟動股鰾.bat」，視窗顯示就緒後會自動開啟瀏覽器。",
+        "包含功能：",
+        "・網頁服務與前端介面：雙擊「啟動股鰾.bat」",
+        "・命令列 CLI：scripts\\cli.bat（例如 scripts\\cli.bat health）",
+        "・MCP stdio server：server\\gupiao.exe mcp（設定範例見 mcp-config.example.json）",
         "詳細說明請見「使用說明.txt」。",
         "輔助判讀・非投資建議；本專案不做自動下單。",
     ]

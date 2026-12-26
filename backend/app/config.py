@@ -4,7 +4,7 @@
 所以同一份程式碼可以在本機、容器、任何 PaaS 上跑，不需要改程式碼：
 
 * ``GUP_DATA_DIR``       SQLite 與資料檔的目錄（原始碼模式預設 ``<專案根>/data``；
-  打包版預設執行檔旁 ``data/``，不可寫時退回 ``%LOCALAPPDATA%/GupiaoHuobi/data``）
+  打包版預設發布包根目錄 ``data/``，不可寫時退回 ``%LOCALAPPDATA%/GupiaoHuobi/data``）
 * ``GUP_DB_PATH``        SQLite 檔案路徑（預設 ``$GUP_DATA_DIR/market.db``）
 * ``GUP_FRONTEND_DIST``  前端靜態檔目錄（預設 ``<專案根>/frontend/dist``）
 * ``GUP_HOST`` / ``GUP_PORT``  API 監聽位址與埠
@@ -34,11 +34,15 @@ def _env_path(name: str, default: Path) -> Path:
 
 
 def _default_data_dir() -> Path:
-    """打包版（EXE）預設把資料放在執行檔旁的 data/；不可寫時退回 %LOCALAPPDATA%。"""
+    """打包版預設把資料放在發布包根目錄的 data/；不可寫時退回 %LOCALAPPDATA%。
+
+    發布包把 gupiao.exe 放在 server\\，網頁服務、CLI 與 MCP 必須共用同一份資料，
+    所以預設資料目錄取 server\\ 的上一層；若 exe 被單獨移到別處，才放在 exe 旁。
+    """
     if not FROZEN:
         return ROOT / "data"
     exe_dir = Path(sys.executable).resolve().parent
-    candidate = exe_dir / "data"
+    candidate = (exe_dir.parent if exe_dir.name.lower() == "server" else exe_dir) / "data"
     try:
         candidate.mkdir(parents=True, exist_ok=True)
         probe = candidate / ".write-test"

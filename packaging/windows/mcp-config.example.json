@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "guba-market": {
+      "command": "C:\\REPLACE_WITH_FULL_PATH\\gupiao-huobi-windows-x64\\server\\gupiao.exe",
+      "args": ["mcp"],
+      "timeout_ms": 30000,
+      "enabled": true
+    }
+  }
+}

@@ -1,7 +1,7 @@
 ﻿# 股鰾貨幣 Windows 一鍵啟動視窗（WinForms）。
 # 可由「啟動股鰾.bat」啟動：自動啟動本機後端、等待 /healthz 就緒後開啟預設瀏覽器。
 # 支援兩種模式：
-#   1. Windows 發布包：server\gupiao-server.exe（自包含，不需要安裝 Python／Node）。
+#   1. Windows 發布包：server\gupiao.exe（自包含，不需要安裝 Python／Node）。
 #   2. 原始碼模式：使用專案 .venv 的 Python 執行 backend\server_entry.py。
 param(
     [switch]$NoBrowser,
@@ -25,7 +25,7 @@ try {
 
 $script:ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:Root = Split-Path -Parent $script:ScriptDir
-$script:IsPackaged = Test-Path -LiteralPath (Join-Path $script:Root "server\gupiao-server.exe")
+$script:IsPackaged = Test-Path -LiteralPath (Join-Path $script:Root "server\gupiao.exe")
 
 $script:ColorBg = [System.Drawing.ColorTranslator]::FromHtml("#0b0f17")
 $script:ColorPanel = [System.Drawing.ColorTranslator]::FromHtml("#11141c")
@@ -486,9 +486,9 @@ function Start-Backend {
     $arguments = @()
     $workDir = $script:Root
     if ($script:IsPackaged) {
-        $file = Join-Path $script:Root "server\gupiao-server.exe"
+        $file = Join-Path $script:Root "server\gupiao.exe"
         if (-not (Test-Path -LiteralPath $file)) {
-            $msg = "找不到 server\gupiao-server.exe，請重新解壓縮發布包。"
+            $msg = "找不到 server\gupiao.exe，請重新解壓縮發布包。"
             Set-Ui -Status "程式檔案不完整" -Detail $msg -Badge "啟動失敗" -BadgeKind "warn" -Mode "error"
             Write-LauncherLog $msg
             return

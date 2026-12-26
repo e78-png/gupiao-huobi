@@ -88,11 +88,25 @@ scripts\install-deps.bat
 ```
 
 產物在 `release\gupiao-huobi-windows-x64-<build>.zip`（與 `.sha256.txt`），
-解壓後雙擊 `啟動股鰾.bat` 即可使用，內含 Python 執行環境、前端靜態檔、
-啟動視窗與 `使用說明.txt`／`版本資訊.txt`。適用 Windows 10／11 x64，
-首次啟動需連網下載公開行情資料，資料預設存在程式旁的 `data\`（不可寫時改用
-`%LOCALAPPDATA%\GupiaoHuobi\data`），只監聽 `127.0.0.1`，不需任何 API Key。
-未簽章執行檔可能觸發 SmartScreen／防毒提示，處理方式見包內 `使用說明.txt`。
+解壓後雙擊 `啟動股鰾.bat` 即可使用，內含網頁服務與前端靜態檔、一鍵啟動視窗、
+命令列 CLI、MCP stdio server、Python 執行環境與 `使用說明.txt`／`版本資訊.txt`。
+適用 Windows 10／11 x64，首次啟動需連網下載公開行情資料，資料預設存在發布包
+根目錄的 `data\`（網頁、CLI、MCP 共用，不可寫時改用 `%LOCALAPPDATA%\GupiaoHuobi\data`），
+只監聽 `127.0.0.1`，不需任何 API Key。未簽章執行檔可能觸發 SmartScreen／防毒提示，
+處理方式見包內 `使用說明.txt`。
+
+發布包內已含三種入口，都不需要安裝 Python：
+
+```bat
+啟動股鰾.bat                         :: 一鍵啟動視窗（網頁服務）
+scripts\cli.bat health               :: 命令列 CLI（與網頁共用 data\market.db）
+scripts\cli.bat --json quote 2330     :: 機器可讀 JSON
+server\gupiao.exe mcp                :: MCP stdio server（由 AI 代理設定啟動）
+```
+
+MCP 設定範例見包內 `mcp-config.example.json`：command 指向發布包內
+`server\gupiao.exe`、args 為 `["mcp"]`。`gupiao.exe` 也支援 `serve`／`cli`／`mcp`
+模式，預設（不帶參數）即啟動網頁服務。
 
 ### macOS / Linux（或 Windows 的 Git Bash）
 
@@ -215,6 +229,7 @@ scripts\cli.bat --json quote 2330             :: 機器可讀輸出
 
 抓不到資料時回**明確錯誤**而不是假資料（例如 `✗ [data_not_available] …`，exit code 1）。
 macOS／Linux 用 `sh scripts/cli.sh …` 取代 `scripts\cli.bat …`。
+Windows 自包含發布包也內建同一套 CLI（`scripts\cli.bat …`），不需要安裝 Python。
 細節見 [docs/2026-12-12-CLI與MCP介面.md](docs/2026-12-12-CLI與MCP介面.md)。
 
 ## MCP server（stdio，給 AI 代理用）
@@ -255,6 +270,9 @@ cd backend
 
 接入設定範例：[`docs/mcp-config.example.json`](docs/mcp-config.example.json)（Windows 路徑；
 macOS／Linux 請把 command 改為 `.venv/bin/python`、`PYTHONPATH` 改為 `backend`）。
+Windows 自包含發布包已內建 MCP server，不需 Python 或 `PYTHONPATH`：把 command 指向
+發布包內 `server\gupiao.exe`、args 設為 `["mcp"]` 即可（範例見包內
+`mcp-config.example.json`；資料與網頁、CLI 共用發布包 `data\`）。
 可用 `backend/tools/mcp_probe.py` 以中性工作目錄實測握手、工具列表與 `get_quote(2330)`。
 
 ```json
@@ -345,8 +363,8 @@ macOS／Linux 請把 command 改為 `.venv/bin/python`、`PYTHONPATH` 改為 `ba
 │  │  ├─ overlays.py     圖表疊加標註（支撐壓力、回歸通道、停損停利、買賣標記）
 │  │  ├─ backtest.py     逐根權益曲線與績效統計（毛額，未計手續費滑價）
 │  │  ├─ positions.py    成交與部位模擬（回測與圖上標註共用同一套進場價）
-│  │  ├─ cli.py          命令列介面（python -m app.cli）
-│  │  └─ mcp_server.py   MCP stdio server（python -m app.mcp_server）
+│  │  ├─ cli.py          命令列介面（python -m app.cli 或 gupiao.exe cli）
+│  │  └─ mcp_server.py   MCP stdio server（python -m app.mcp_server 或 gupiao.exe mcp）
 │  ├─ config/symbols.json  自訂股票清單（台股 + 美股 + 加密）
 │  ├─ data/countries.json  Natural Earth 國家中心點對照（public domain，事件地圖用）
 │  ├─ tools/             維運工具：check_sources.py / list_licenses.py / inspect_symbol.py /
@@ -360,8 +378,8 @@ macOS／Linux 請把 command 改為 `.venv/bin/python`、`PYTHONPATH` 改為 `ba
 ├─ scripts/              install-deps.bat / start-backend.bat / start-all.bat / start-frontend-dev.bat / cli.bat
 │                        windows_launcher.ps1（一鍵啟動視窗）/ build-windows-release.py（發布包建置）
 ├─ 啟動股鰾.bat           Windows 一鍵啟動視窗入口
-├─ packaging/windows/    Windows 發布包用的「使用說明.txt」範本
-├─ backend/server_entry.py  原始碼與打包版共用的後端啟動入口
+├─ packaging/windows/    Windows 發布包範本（使用說明.txt / cli.bat / mcp-config.example.json）
+├─ backend/server_entry.py  原始碼與打包版共用的單一入口（serve／cli／mcp）
 ├─ data/market.db        SQLite（執行時產生）
 └─ docs/
 ```
