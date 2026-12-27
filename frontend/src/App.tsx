@@ -5,7 +5,7 @@ import { MarketMenu } from "./components/layout/MarketMenu";
 import { TabBar, TABS, type AppTab } from "./components/layout/TabBar";
 import { GuidedTour, TOUR_STEPS } from "./components/layout/GuidedTour";
 import { PaperTradingPanel } from "./components/panels/PaperTradingPanel";
-import { CandleChart, type ChartExtraSeries } from "./components/panels/CandleChart";
+import type { ChartExtraSeries } from "./components/panels/CandleChart";
 import { EventMapPanel } from "./components/panels/EventMapPanel";
 import { NewsPanel } from "./components/panels/NewsPanel";
 import { ReadingPanel } from "./components/panels/ReadingPanel";
@@ -17,7 +17,7 @@ import { ScreenerPanel } from "./components/panels/ScreenerPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
 import { TutorialWorkbench } from "./components/panels/TutorialWorkbench";
 import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
-import { LiveSelectedQuote } from "./components/panels/LiveQuote";
+import { LiveCandleChart, LiveSelectedQuote } from "./components/panels/LiveQuote";
 import { AnalysisPanel } from "./components/panels/AnalysisPanel";
 import { BacktestPanel } from "./components/panels/BacktestPanel";
 import { ChartControls } from "./components/panels/ChartControls";
@@ -44,7 +44,6 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./components/ui/card";
 import { API_BASE, api } from "./lib/api";
 import { buildOverlayView } from "./lib/annotations";
-import { applyLiveQuote } from "./lib/realtime";
 import { STATIC_MODE, loadMeta, type StaticMeta } from "./lib/static";
 import { useReadLater } from "./lib/read-later";
 import { publishQuote, seedLiveQuotes } from "./lib/live-quotes";
@@ -1458,33 +1457,27 @@ export function App() {
                     <p className="py-6 text-label text-fg-3">{candlesError}</p>
                   ) : candles && candles.bars.length > 0 ? (
                     /* 報價走一步，最後一根 K 線也跟著走；換股時代號對不上就先不疊，免得新價蓋到舊線 */
-                    <LiveSelectedQuote symbol={currentSymbol} fallback={quoteFallback}>
-                      {(quote) => (
-                        <CandleChart
-                          bars={
-                            quote && candles.symbol === quote.symbol
-                              ? applyLiveQuote(candles.bars, quote) ?? []
-                              : candles.bars
-                          }
-                          indicators={candles.indicators}
-                          interval={intervals[market]}
-                          overlays={overlays}
-                          activeStrategies={activeStrategies}
-                          strategyNames={strategyNames}
-                          hoveredAnnotationId={hoveredAnnotationId}
-                          pulse={pulse}
-                          motionEnabled={motionEnabled}
-                          chartType={settings.chart.type}
-                          showGrid={settings.chart.grid}
-                          showVolume={settings.chart.volume}
-                          showCrosshairLegend={settings.chart.crosshairLegend}
-                          maPeriods={settings.indicators.maPeriods}
-                          extraSeries={extraSeries}
-                          theme={settings.layout.theme}
-                          fill={chartFill}
-                        />
-                      )}
-                    </LiveSelectedQuote>
+                    <LiveCandleChart
+                      symbol={currentSymbol}
+                      fallback={quoteFallback}
+                      candles={candles}
+                      indicators={candles.indicators}
+                      interval={intervals[market]}
+                      overlays={overlays}
+                      activeStrategies={activeStrategies}
+                      strategyNames={strategyNames}
+                      hoveredAnnotationId={hoveredAnnotationId}
+                      pulse={pulse}
+                      motionEnabled={motionEnabled}
+                      chartType={settings.chart.type}
+                      showGrid={settings.chart.grid}
+                      showVolume={settings.chart.volume}
+                      showCrosshairLegend={settings.chart.crosshairLegend}
+                      maPeriods={settings.indicators.maPeriods}
+                      extraSeries={extraSeries}
+                      theme={settings.layout.theme}
+                      fill={chartFill}
+                    />
                   ) : (
                     <p className="py-6 text-label text-fg-3">尚未提供</p>
                   )}

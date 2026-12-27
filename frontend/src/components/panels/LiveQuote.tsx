@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { useMemo, type ComponentProps, type ReactNode } from "react";
 
 import { useLiveQuote } from "../../lib/live-quotes";
-import type { Quote } from "../../types";
+import { applyLiveQuote } from "../../lib/realtime";
+import type { Bar, Quote } from "../../types";
+import { CandleChart } from "./CandleChart";
 
 type Props = {
   symbol: string;
@@ -19,4 +21,35 @@ export function LiveSelectedQuote({ symbol, fallback, children }: Props) {
   const raw = live ?? fallback;
   const quote = raw && raw.symbol === symbol ? raw : null;
   return <>{children(quote)}</>;
+}
+
+type CandleChartProps = Omit<ComponentProps<typeof CandleChart>, "bars">;
+
+type LiveCandleChartProps = CandleChartProps & {
+  symbol: string;
+  fallback: Quote | null;
+  candles: { symbol: string; bars: Bar[] };
+};
+
+/**
+ * K 線圖專用的即時報價包裝：bars 只在這個標的的報價或 K 線資料變動時重算，
+ * 避免健康檢查、hover 等非報價重畫觸發 CandleChart 的 setData 與縮放重設。
+ */
+export function LiveCandleChart({
+  symbol,
+  fallback,
+  candles,
+  ...chartProps
+}: LiveCandleChartProps) {
+  const live = useLiveQuote(symbol);
+  const raw = live ?? fallback;
+  const quote = raw && raw.symbol === symbol ? raw : null;
+  const bars = useMemo(
+    () =>
+      quote && candles.symbol === quote.symbol
+        ? applyLiveQuote(candles.bars, quote) ?? []
+        : candles.bars,
+    [candles, quote],
+  );
+  return <CandleChart bars={bars} {...chartProps} />;
 }
