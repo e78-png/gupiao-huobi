@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+
+# 從 repo 根目錄執行 unittest discover 時，backend 需在匯入路徑上
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import app
 
