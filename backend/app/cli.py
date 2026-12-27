@@ -830,7 +830,7 @@ def build_parser() -> argparse.ArgumentParser:
     bt.add_argument("--from", dest="from_date", default="", help="回測起始日 YYYY-MM-DD")
     bt.add_argument("--to", dest="to_date", default="", help="回測結束日 YYYY-MM-DD")
 
-    sub.add_parser("gold", help="黃金（XAU/USD）：PAXG 即時代理＋COMEX 期貨")
+    sub.add_parser("gold", help="黃金：PAXG／XAUT 現貨代理＋期貨＋黃金 ETF")
 
     sub.add_parser("macro", help="總體經濟指標（美國失業率、非農就業人數）")
 

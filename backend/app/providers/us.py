@@ -48,11 +48,7 @@ def fetch_daily_sync(symbol: str, months: int = 6) -> tuple[list[dict], str]:
     raise USDataError("；".join(errors))
 
 
-def _yfinance_daily(symbol: str, months: int) -> list[dict]:
-    import yfinance as yf
-
-    ticker = yf.Ticker(symbol)
-    hist = ticker.history(period=f"{months}mo", interval="1d", auto_adjust=False)
+def _hist_to_bars(hist) -> list[dict]:
     if hist is None or len(hist) == 0:
         raise ValueError("沒有回傳任何日線")
     bars: list[dict] = []
@@ -60,19 +56,106 @@ def _yfinance_daily(symbol: str, months: int) -> list[dict]:
         close = row.get("Close")
         if close is None or close != close:  # NaN
             continue
+        def num(key: str) -> float | None:
+            value = row.get(key)
+            if value is None or value != value:
+                return None
+            return float(value)
+
         bars.append(
             {
                 "ts": _ms(idx.to_pydatetime()),
-                "open": float(row["Open"]) if row.get("Open") is not None else None,
-                "high": float(row["High"]) if row.get("High") is not None else None,
-                "low": float(row["Low"]) if row.get("Low") is not None else None,
+                "open": num("Open"),
+                "high": num("High"),
+                "low": num("Low"),
                 "close": float(close),
-                "volume": float(row["Volume"]) if row.get("Volume") is not None else None,
+                "volume": num("Volume"),
             }
         )
     if not bars:
         raise ValueError("日線全為空值")
     return bars
+
+
+def _yfinance_daily(symbol: str, months: int) -> list[dict]:
+    import yfinance as yf
+
+    ticker = yf.Ticker(symbol)
+    hist = ticker.history(period=f"{months}mo", interval="1d", auto_adjust=False)
+    return _hist_to_bars(hist)
+
+
+def fetch_many_sync(
+    symbols: list[str], months: int = 6
+) -> tuple[dict[str, tuple[list[dict], str]], dict[str, str]]:
+    """批次抓多檔日線（yfinance threads）；回傳成功表與失敗代號原因。"""
+    import yfinance as yf
+
+    wanted = [str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()]
+    unique = list(dict.fromkeys(wanted))
+    results: dict[str, tuple[list[dict], str]] = {}
+    errors: dict[str, str] = {}
+    chunk_size = 60
+    for start in range(0, len(unique), chunk_size):
+        chunk = unique[start : start + chunk_size]
+        try:
+            raw = yf.download(
+                chunk,
+                period=f"{months}mo",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=False,
+                progress=False,
+                threads=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            for symbol in chunk:
+                errors[symbol] = f"批次下載失敗：{type(exc).__name__}: {exc}"
+            continue
+        if raw is None or len(raw) == 0:
+            for symbol in chunk:
+                errors[symbol] = "批次下載沒有回傳資料"
+            continue
+        multi = getattr(raw.columns, "nlevels", 1) > 1
+        for symbol in chunk:
+            try:
+                hist = raw[symbol] if multi else raw
+                results[symbol] = (_hist_to_bars(hist), "yfinance")
+            except Exception as exc:  # noqa: BLE001
+                errors[symbol] = f"{type(exc).__name__}: {exc}"
+    return results, errors
+
+
+async def fetch_many(
+    symbols: list[str], months: int = 6
+) -> tuple[dict[str, tuple[list[dict], str]], list[str]]:
+    """批次抓日線；批次缺的代號逐一補抓（含 FinMind 備援）。"""
+    batch, errors = await asyncio.to_thread(fetch_many_sync, symbols, months)
+    out: dict[str, tuple[list[dict], str]] = {
+        symbol: (bars, source) for symbol, (bars, source) in batch.items()
+    }
+    wanted = [str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()]
+    unique = list(dict.fromkeys(wanted))
+    missing = [symbol for symbol in unique if symbol not in out]
+    if missing:
+        sem = asyncio.Semaphore(4)
+
+        async def one(symbol: str) -> None:
+            async with sem:
+                try:
+                    bars, source = await fetch_daily(symbol, months)
+                except Exception as exc:  # noqa: BLE001
+                    errors[symbol] = f"{type(exc).__name__}: {exc}"
+                    return
+                out[symbol] = (bars, source)
+
+        await asyncio.gather(*(one(symbol) for symbol in missing))
+    failures = [
+        f"{symbol}: {errors.get(symbol, '沒有日線')}"
+        for symbol in unique
+        if symbol not in out
+    ]
+    return out, failures
 
 
 def _finmind_daily(symbol: str, months: int) -> list[dict]:

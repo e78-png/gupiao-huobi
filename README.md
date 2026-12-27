@@ -518,5 +518,5 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
 
 ## 設定
 
-改 `backend/config/symbols.json` 即可增減標的（`twse` / `us` / `crypto` 三段）。
+改 `backend/config/symbols.json` 即可增減標的（`twse` / `us` / `crypto` / `gold` 四段）。預設清單：台股 100 檔（成交熱門個股與 ETF）、美股 118 檔（以 NASDAQ-100 成分股為主並保留熱門個股與 ETF）、加密貨幣 70 檔（Binance 主要 USDT 交易對）、黃金 8 檔（PAXG／XAUT 現貨代理、COMEX 期貨 GCF／MGC、黃金 ETF GLD／IAU／SGOL／GLDM）。
 改完重啟後端；後端啟動時會自動補抓缺少的歷史 K 線。

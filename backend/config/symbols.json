@@ -803,6 +803,402 @@
       "industry_code": "24",
       "industry": "半導體業",
       "etf_type": null
+    },
+    {
+      "code": "6285",
+      "name": "啟碁",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "27",
+      "industry": "通信網路業",
+      "etf_type": null
+    },
+    {
+      "code": "2383",
+      "name": "台光電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "7765",
+      "name": "中華資安",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "36",
+      "industry": "數位雲端",
+      "etf_type": null
+    },
+    {
+      "code": "8046",
+      "name": "南電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "2313",
+      "name": "華通",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "3189",
+      "name": "景碩",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
+    },
+    {
+      "code": "2049",
+      "name": "上銀",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "05",
+      "industry": "電機機械",
+      "etf_type": null
+    },
+    {
+      "code": "6446",
+      "name": "藥華藥",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "22",
+      "industry": "生技醫療業",
+      "etf_type": null
+    },
+    {
+      "code": "5388",
+      "name": "中磊",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "27",
+      "industry": "通信網路業",
+      "etf_type": null
+    },
+    {
+      "code": "2464",
+      "name": "盟立",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "31",
+      "industry": "其他電子業",
+      "etf_type": null
+    },
+    {
+      "code": "6213",
+      "name": "聯茂",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "3017",
+      "name": "奇鋐",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
+    },
+    {
+      "code": "2880",
+      "name": "華南金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
+    },
+    {
+      "code": "2368",
+      "name": "金像電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "3008",
+      "name": "大立光",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "26",
+      "industry": "光電業",
+      "etf_type": null
+    },
+    {
+      "code": "3715",
+      "name": "定穎投控",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "4958",
+      "name": "臻鼎-KY",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "1802",
+      "name": "台玻",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "08",
+      "industry": "玻璃陶瓷",
+      "etf_type": null
+    },
+    {
+      "code": "3702",
+      "name": "大聯大",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "29",
+      "industry": "電子通路業",
+      "etf_type": null
+    },
+    {
+      "code": "3653",
+      "name": "健策",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
+    },
+    {
+      "code": "8996",
+      "name": "高力",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "05",
+      "industry": "電機機械",
+      "etf_type": null
+    },
+    {
+      "code": "3596",
+      "name": "智易",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "27",
+      "industry": "通信網路業",
+      "etf_type": null
+    },
+    {
+      "code": "3665",
+      "name": "貿聯-KY",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "31",
+      "industry": "其他電子業",
+      "etf_type": null
+    },
+    {
+      "code": "00406A",
+      "name": "主動中信台灣收益",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00981A",
+      "name": "主動統一台股增長",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "009816",
+      "name": "凱基台灣TOP50",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00403A",
+      "name": "主動統一升級50",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "0052",
+      "name": "富邦科技",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00991A",
+      "name": "主動復華未來50",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00992A",
+      "name": "主動群益科技創新",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00918",
+      "name": "大華優利高填息30",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00927",
+      "name": "群益半導體收益",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00929",
+      "name": "復華台灣科技優息",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
     }
   ],
   "us": [
@@ -941,6 +1337,342 @@
     {
       "code": "IWM",
       "name": "iShares Russell 2000 ETF"
+    },
+    {
+      "code": "ABNB",
+      "name": "Airbnb"
+    },
+    {
+      "code": "GOOG",
+      "name": "Alphabet Inc. (Class C)"
+    },
+    {
+      "code": "AEP",
+      "name": "American Electric Power"
+    },
+    {
+      "code": "AMGN",
+      "name": "Amgen"
+    },
+    {
+      "code": "ADI",
+      "name": "Analog Devices"
+    },
+    {
+      "code": "ANT",
+      "name": "Anthropic"
+    },
+    {
+      "code": "AMAT",
+      "name": "Applied Materials"
+    },
+    {
+      "code": "APP",
+      "name": "AppLovin"
+    },
+    {
+      "code": "ARM",
+      "name": "Arm Holdings"
+    },
+    {
+      "code": "ASML",
+      "name": "ASML Holding"
+    },
+    {
+      "code": "ALAB",
+      "name": "Astera Labs"
+    },
+    {
+      "code": "ADSK",
+      "name": "Autodesk"
+    },
+    {
+      "code": "ADP",
+      "name": "Automatic Data Processing"
+    },
+    {
+      "code": "AXON",
+      "name": "Axon Enterprise"
+    },
+    {
+      "code": "BKR",
+      "name": "Baker Hughes"
+    },
+    {
+      "code": "BKNG",
+      "name": "Booking Holdings"
+    },
+    {
+      "code": "CDNS",
+      "name": "Cadence Design Systems"
+    },
+    {
+      "code": "CTAS",
+      "name": "Cintas"
+    },
+    {
+      "code": "CSCO",
+      "name": "Cisco"
+    },
+    {
+      "code": "CCEP",
+      "name": "Coca-Cola Europacific Partners"
+    },
+    {
+      "code": "CMCSA",
+      "name": "Comcast"
+    },
+    {
+      "code": "CEG",
+      "name": "Constellation Energy"
+    },
+    {
+      "code": "CPRT",
+      "name": "Copart"
+    },
+    {
+      "code": "CRWD",
+      "name": "CrowdStrike"
+    },
+    {
+      "code": "CSX",
+      "name": "CSX Corporation"
+    },
+    {
+      "code": "DDOG",
+      "name": "Datadog"
+    },
+    {
+      "code": "FANG",
+      "name": "Diamondback Energy"
+    },
+    {
+      "code": "DASH",
+      "name": "DoorDash"
+    },
+    {
+      "code": "EXC",
+      "name": "Exelon"
+    },
+    {
+      "code": "FAST",
+      "name": "Fastenal"
+    },
+    {
+      "code": "FER",
+      "name": "Ferrovial"
+    },
+    {
+      "code": "FTNT",
+      "name": "Fortinet"
+    },
+    {
+      "code": "GEHC",
+      "name": "GE HealthCare"
+    },
+    {
+      "code": "GM",
+      "name": "General Motors"
+    },
+    {
+      "code": "GILD",
+      "name": "Gilead Sciences"
+    },
+    {
+      "code": "HLT",
+      "name": "Hilton Worldwide"
+    },
+    {
+      "code": "HONA",
+      "name": "Honeywell Aerospace"
+    },
+    {
+      "code": "HON",
+      "name": "Honeywell Technologies"
+    },
+    {
+      "code": "IDXX",
+      "name": "Idexx Laboratories"
+    },
+    {
+      "code": "INTU",
+      "name": "Intuit"
+    },
+    {
+      "code": "ISRG",
+      "name": "Intuitive Surgical"
+    },
+    {
+      "code": "KDP",
+      "name": "Keurig Dr Pepper"
+    },
+    {
+      "code": "KMB",
+      "name": "Kimberly-Clark"
+    },
+    {
+      "code": "KLAC",
+      "name": "KLA Corporation"
+    },
+    {
+      "code": "LRCX",
+      "name": "Lam Research"
+    },
+    {
+      "code": "LIN",
+      "name": "Linde plc"
+    },
+    {
+      "code": "LITE",
+      "name": "Lumentum"
+    },
+    {
+      "code": "MAR",
+      "name": "Marriott International"
+    },
+    {
+      "code": "MRVL",
+      "name": "Marvell Technology"
+    },
+    {
+      "code": "MDLN",
+      "name": "Medline Inc."
+    },
+    {
+      "code": "MELI",
+      "name": "Mercado Libre"
+    },
+    {
+      "code": "MSTR",
+      "name": "MicroStrategy"
+    },
+    {
+      "code": "MRNA",
+      "name": "Moderna"
+    },
+    {
+      "code": "MDLZ",
+      "name": "Mondelez International"
+    },
+    {
+      "code": "MPWR",
+      "name": "Monolithic Power Systems"
+    },
+    {
+      "code": "MNST",
+      "name": "Monster Beverage"
+    },
+    {
+      "code": "NBIS",
+      "name": "Nebius Group"
+    },
+    {
+      "code": "NXPI",
+      "name": "NXP Semiconductors"
+    },
+    {
+      "code": "ORLY",
+      "name": "O'Reilly Automotive"
+    },
+    {
+      "code": "PCAR",
+      "name": "Paccar"
+    },
+    {
+      "code": "PANW",
+      "name": "Palo Alto Networks"
+    },
+    {
+      "code": "PAYX",
+      "name": "Paychex"
+    },
+    {
+      "code": "PYPL",
+      "name": "PayPal"
+    },
+    {
+      "code": "PDD",
+      "name": "PDD Holdings"
+    },
+    {
+      "code": "PEP",
+      "name": "PepsiCo"
+    },
+    {
+      "code": "REGN",
+      "name": "Regeneron Pharmaceuticals"
+    },
+    {
+      "code": "RKLB",
+      "name": "Rocket Lab"
+    },
+    {
+      "code": "ROP",
+      "name": "Roper Technologies"
+    },
+    {
+      "code": "ROST",
+      "name": "Ross Stores"
+    },
+    {
+      "code": "SNDK",
+      "name": "Sandisk"
+    },
+    {
+      "code": "STX",
+      "name": "Seagate Technology"
+    },
+    {
+      "code": "SHOP",
+      "name": "Shopify"
+    },
+    {
+      "code": "SPCX",
+      "name": "SpaceX"
+    },
+    {
+      "code": "SBUX",
+      "name": "Starbucks"
+    },
+    {
+      "code": "SNPS",
+      "name": "Synopsys"
+    },
+    {
+      "code": "TMUS",
+      "name": "T-Mobile US"
+    },
+    {
+      "code": "TTWO",
+      "name": "Take-Two Interactive"
+    },
+    {
+      "code": "TER",
+      "name": "Teradyne"
+    },
+    {
+      "code": "TXN",
+      "name": "Texas Instruments"
+    },
+    {
+      "code": "TRI",
+      "name": "Thomson Reuters"
+    },
+    {
+      "code": "VRTX",
+      "name": "Vertex Pharmaceuticals"
+    },
+    {
+      "code": "WDC",
+      "name": "Western Digital"
+    },
+    {
+      "code": "WDAY",
+      "name": "Workday, Inc."
+    },
+    {
+      "code": "XEL",
+      "name": "Xcel Energy"
     }
   ],
   "crypto": [
@@ -1023,6 +1755,206 @@
     {
       "symbol": "ATOMUSDT",
       "name": "Cosmos"
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "name": "Hyperliquid"
+    },
+    {
+      "symbol": "ZECUSDT",
+      "name": "Zcash"
+    },
+    {
+      "symbol": "XLMUSDT",
+      "name": "Stellar"
+    },
+    {
+      "symbol": "TAOUSDT",
+      "name": "Bittensor"
+    },
+    {
+      "symbol": "GRAMUSDT",
+      "name": "Gram (prev. Toncoin)"
+    },
+    {
+      "symbol": "HBARUSDT",
+      "name": "Hedera"
+    },
+    {
+      "symbol": "ENAUSDT",
+      "name": "Ethena"
+    },
+    {
+      "symbol": "QNTUSDT",
+      "name": "Quant"
+    },
+    {
+      "symbol": "PEPEUSDT",
+      "name": "Pepe"
+    },
+    {
+      "symbol": "AAVEUSDT",
+      "name": "Aave"
+    },
+    {
+      "symbol": "JSTUSDT",
+      "name": "JUST"
+    },
+    {
+      "symbol": "MORPHOUSDT",
+      "name": "Morpho"
+    },
+    {
+      "symbol": "PUMPUSDT",
+      "name": "Pump.fun"
+    },
+    {
+      "symbol": "SKYUSDT",
+      "name": "Sky"
+    },
+    {
+      "symbol": "ASTERUSDT",
+      "name": "Aster"
+    },
+    {
+      "symbol": "ALGOUSDT",
+      "name": "Algorand"
+    },
+    {
+      "symbol": "WLDUSDT",
+      "name": "Worldcoin"
+    },
+    {
+      "symbol": "ICPUSDT",
+      "name": "Internet Computer"
+    },
+    {
+      "symbol": "ETCUSDT",
+      "name": "Ethereum Classic"
+    },
+    {
+      "symbol": "ONDOUSDT",
+      "name": "Ondo"
+    },
+    {
+      "symbol": "JUPUSDT",
+      "name": "Jupiter"
+    },
+    {
+      "symbol": "NIGHTUSDT",
+      "name": "Midnight"
+    },
+    {
+      "symbol": "POLUSDT",
+      "name": "POL (ex-MATIC)"
+    },
+    {
+      "symbol": "RENDERUSDT",
+      "name": "Render"
+    },
+    {
+      "symbol": "CAKEUSDT",
+      "name": "PancakeSwap"
+    },
+    {
+      "symbol": "NEXOUSDT",
+      "name": "NEXO"
+    },
+    {
+      "symbol": "INJUSDT",
+      "name": "Injective"
+    },
+    {
+      "symbol": "STRKUSDT",
+      "name": "Starknet"
+    },
+    {
+      "symbol": "ZROUSDT",
+      "name": "LayerZero"
+    },
+    {
+      "symbol": "DASHUSDT",
+      "name": "Dash"
+    },
+    {
+      "symbol": "FILUSDT",
+      "name": "Filecoin"
+    },
+    {
+      "symbol": "VETUSDT",
+      "name": "VeChain"
+    },
+    {
+      "symbol": "RAYUSDT",
+      "name": "Raydium"
+    },
+    {
+      "symbol": "ETHFIUSDT",
+      "name": "Ether.fi"
+    },
+    {
+      "symbol": "STXUSDT",
+      "name": "Stacks"
+    },
+    {
+      "symbol": "AEROUSDT",
+      "name": "Aero"
+    },
+    {
+      "symbol": "PYTHUSDT",
+      "name": "Pyth Network"
+    },
+    {
+      "symbol": "TRUMPUSDT",
+      "name": "Official Trump"
+    },
+    {
+      "symbol": "SUNUSDT",
+      "name": "Sun Token"
+    },
+    {
+      "symbol": "TIAUSDT",
+      "name": "Celestia"
+    },
+    {
+      "symbol": "MONUSDT",
+      "name": "Monad"
+    },
+    {
+      "symbol": "CRVUSDT",
+      "name": "Curve DAO"
+    },
+    {
+      "symbol": "VIRTUALUSDT",
+      "name": "Virtuals Protocol"
+    },
+    {
+      "symbol": "XTZUSDT",
+      "name": "Tezos"
+    },
+    {
+      "symbol": "SENTUSDT",
+      "name": "Sentient"
+    },
+    {
+      "symbol": "SEIUSDT",
+      "name": "Sei"
+    },
+    {
+      "symbol": "LUNCUSDT",
+      "name": "Terra Luna Classic"
+    },
+    {
+      "symbol": "KITEUSDT",
+      "name": "Kite"
+    },
+    {
+      "symbol": "PENGUUSDT",
+      "name": "Pudgy Penguins"
+    },
+    {
+      "symbol": "FETUSDT",
+      "name": "Artificial Superintelligence Alliance"
     }
   ],
   "crypto_intervals": [
@@ -1039,11 +1971,49 @@
   "gold": [
     {
       "symbol": "PAXGUSDT",
-      "name": "黃金即時代理（PAX Gold）"
+      "name": "黃金即時代理（PAX Gold）",
+      "kind": "proxy"
+    },
+    {
+      "symbol": "XAUTUSDT",
+      "name": "黃金即時代理（Tether Gold）",
+      "kind": "proxy"
     },
     {
       "symbol": "GCF",
-      "name": "黃金期貨（COMEX GC=F）"
+      "name": "黃金期貨（COMEX GC=F）",
+      "kind": "future",
+      "yahoo": "GC=F"
+    },
+    {
+      "symbol": "MGC",
+      "name": "微型黃金期貨（COMEX MGC=F）",
+      "kind": "future",
+      "yahoo": "MGC=F"
+    },
+    {
+      "symbol": "GLD",
+      "name": "黃金 ETF（SPDR Gold Shares）",
+      "kind": "etf",
+      "yahoo": "GLD"
+    },
+    {
+      "symbol": "IAU",
+      "name": "黃金 ETF（iShares Gold Trust）",
+      "kind": "etf",
+      "yahoo": "IAU"
+    },
+    {
+      "symbol": "SGOL",
+      "name": "黃金 ETF（abrdn Physical Gold Shares）",
+      "kind": "etf",
+      "yahoo": "SGOL"
+    },
+    {
+      "symbol": "GLDM",
+      "name": "黃金 ETF（SPDR Gold MiniShares）",
+      "kind": "etf",
+      "yahoo": "GLDM"
     }
   ],
   "gold_intervals": [

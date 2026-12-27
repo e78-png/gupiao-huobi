@@ -171,19 +171,28 @@ def _us_row(symbol: str, name: str, info: dict) -> dict:
 
 def _fetch_us_sync(items: Iterable[dict]) -> tuple[list[dict], list[str]]:
     import yfinance as yf
+    from concurrent.futures import ThreadPoolExecutor
 
-    rows: list[dict] = []
-    errors: list[str] = []
+    pairs = []
     for item in items:
         symbol = str(item.get("code") or "").upper()
-        name = item.get("name") or symbol
-        if not symbol:
-            continue
+        if symbol:
+            pairs.append((symbol, item.get("name") or symbol))
+
+    def fetch_one(pair: tuple[str, str]) -> tuple[dict | None, str | None]:
+        symbol, name = pair
         try:
             info = yf.Ticker(symbol).info or {}
-            rows.append(_us_row(symbol, name, info))
+            return _us_row(symbol, name, info), None
         except Exception as exc:  # noqa: BLE001
-            errors.append(f"{symbol}：{type(exc).__name__}: {exc}")
+            return None, f"{symbol}：{type(exc).__name__}: {exc}"
+
+    if not pairs:
+        return [], []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(fetch_one, pairs))
+    rows = [row for row, error in results if row is not None and error is None]
+    errors = [error for _row, error in results if error]
     return rows, errors
 
 

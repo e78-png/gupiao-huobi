@@ -130,7 +130,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "資料即時性與延遲",
     tab: "總覽",
     text:
-      "各市場資料來源與時效不同：台股（上市・上櫃・ETF）盤中為 mis.twse.com.tw 官方報價，約 3–5 秒延遲，由後端輪詢（上櫃日線為 yfinance .TWO 每日收盤）；加密貨幣為 Binance WebSocket 逐筆即時；美股為 yfinance 每日收盤資料，非即時；黃金 PAXGUSDT 為 24 小時加密市場報價，GCF 為 COMEX 期貨資料。靜態 GitHub Pages 模式每 15 分鐘抓一次公開來源，不是逐筆即時。",
+      "各市場資料來源與時效不同：台股（上市・上櫃・ETF）盤中為 mis.twse.com.tw 官方報價，約 3–5 秒延遲，由後端輪詢（上櫃日線為 yfinance .TWO 每日收盤）；加密貨幣為 Binance WebSocket 逐筆即時；美股為 yfinance 每日收盤資料，非即時；黃金 PAXGUSDT／XAUTUSDT 為 Binance 24 小時現貨代理報價，GCF／MGC 為 COMEX 期貨、GLD／IAU／SGOL／GLDM 為黃金 ETF 每日收盤（yfinance）。靜態 GitHub Pages 模式每 15 分鐘抓一次公開來源，不是逐筆即時。",
     keywords: ["即時", "實時", "延遲", "多久", "更新", "頻率", "美股", "台股", "盤中", "收盤", "yfinance", "websocket"],
   },
   {
@@ -244,8 +244,8 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "各市場資料來源與更新頻率",
     tab: "總覽",
     text:
-      "・台股：本機版上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時。\n・加密貨幣：Binance WebSocket 逐筆即時；黃金 PAXGUSDT 為 24 小時加密市場報價。\n・新聞與事件：台股與美股 RSS、GDELT DOC 2.0 全球事件、Stocktwits 美股情緒。\n・靜態 GitHub Pages 版：由 GitHub Actions 每 15 分鐘產出快照 JSON，行情、訊號、新聞與事件都是快照，不是逐筆即時。",
-    keywords: ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "gcf", "gdelt", "stocktwits", "rss", "抓資料"],
+      "・台股：本機版上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時。\n・加密貨幣：Binance WebSocket 逐筆即時；黃金 PAXGUSDT／XAUTUSDT 為 24 小時加密市場代理報價，GCF／MGC 期貨與 GLD／IAU／SGOL／GLDM 等 ETF 為 yfinance 收盤資料。\n・新聞與事件：台股與美股 RSS、GDELT DOC 2.0 全球事件、Stocktwits 美股情緒（前 48 檔美股）。\n・靜態 GitHub Pages 版：由 GitHub Actions 每 15 分鐘產出快照 JSON，行情、訊號、新聞與事件都是快照，不是逐筆即時。",
+    keywords: ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "xaut", "gcf", "gld", "gdelt", "stocktwits", "rss", "抓資料"],
   },
   {
     id: "faq_analysis",
@@ -268,8 +268,8 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "支援哪些標的與代號",
     tab: "總覽",
     text:
-      "本專案支援：\n・台股：backend/config/symbols.json 的台股自選清單（預設 67 檔上市／上櫃股票與 ETF，如 2330 台積電、2317 鴻海、2454 聯發科、0050 元大台灣50、6488 環球晶）；常駐版另可搜尋完整目錄（約 2,380 檔上市／上櫃股票與 ETF，含代號、名稱、產業與 ETF 類型），靜態版僅能搜尋快照內收錄的標的。\n・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識。",
-    keywords: ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "gcf"],
+      "本專案支援：\n・台股：backend/config/symbols.json 的台股自選清單（預設 100 檔上市／上櫃股票與 ETF，含成交熱門個股與 ETF，如 2330 台積電、2317 鴻海、2454 聯發科、0050 元大台灣50、6488 環球晶）；常駐版另可搜尋完整目錄（約 2,380 檔上市／上櫃股票與 ETF，含代號、名稱、產業與 ETF 類型），靜態版僅能搜尋快照內收錄的標的。\n・美股：以 NASDAQ-100 成分股為主並保留熱門個股與 ETF，共約 118 檔（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n・加密貨幣與黃金：70 檔 Binance 主要 USDT 交易對（如 BTCUSDT、ETHUSDT、SOLUSDT、BNBUSDT）；黃金含 PAXGUSDT、XAUTUSDT 現貨代理、GCF／MGC 期貨與 GLD／IAU／SGOL／GLDM 等 ETF。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識。",
+    keywords: ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "xaut", "gcf", "gld"],
   },
 ];
 
@@ -284,6 +284,9 @@ const SYMBOL_ALIASES: Record<string, string[]> = {
   ETHUSDT: ["以太幣", "以太坊", "ethereum", "eth"],
   SOLUSDT: ["solana", "sol"],
   PAXGUSDT: ["黃金", "金價", "黃金價格", "gold", "paxg"],
+  XAUTUSDT: ["xaut", "tether gold"],
+  GCF: ["gcf", "黃金期貨", "comex 黃金"],
+  GLD: ["gld", "黃金 etf"],
   AAPL: ["蘋果", "apple"],
   NVDA: ["輝達", "英偉達", "nvidia"],
   TSLA: ["特斯拉", "tesla"],

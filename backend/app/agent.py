@@ -1098,7 +1098,7 @@ FAQ: list[dict] = [
             "・台股（上市・上櫃・ETF）：mis.twse.com.tw 官方盤中報價（ex_ch 支援 tse-／otc-），約 3–5 秒延遲，由後端排程輪詢；上市日線用 TWSE STOCK_DAY、上櫃日線用 yfinance .TWO；盤後資料源只提供當日快照。\n"
             "・加密貨幣：Binance WebSocket 逐筆即時。\n"
             "・美股：yfinance 的每日收盤資料，非即時（盤中不會跳動），每筆報價附 as_of 並標示延遲。\n"
-            "・黃金：PAXGUSDT 為 24 小時加密市場報價；GCF 為 COMEX 期貨資料，有自身延遲。\n"
+            "・黃金：PAXGUSDT、XAUTUSDT 為 Binance 24 小時現貨代理報價；GCF／MGC 為 COMEX 期貨、GLD／IAU／SGOL／GLDM 為黃金 ETF 每日收盤資料，有自身延遲。\n"
             "・靜態 GitHub Pages 模式每 15 分鐘抓一次公開來源，不是逐筆即時。\n"
             "實際更新頻率、來源與市場可用狀態以介面頁首、GET /api/meta 與 GET /api/health 為準。"
         ),
@@ -1260,11 +1260,11 @@ FAQ: list[dict] = [
         "text": (
             "・台股：上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n"
             "・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時；清單每 10 分鐘更新。\n"
-            "・加密貨幣：Binance WebSocket 逐筆即時，REST 每 10 秒更新；黃金 PAXGUSDT 為 24 小時加密市場報價，GCF 為 COMEX 期貨資料。\n"
+            "・加密貨幣：Binance WebSocket 逐筆即時，REST 每 10 秒更新；黃金 PAXGUSDT／XAUTUSDT 為 24 小時加密市場代理報價，GCF／MGC 為 COMEX 期貨、GLD／IAU／SGOL／GLDM 為黃金 ETF 收盤資料。\n"
             "・新聞：台股與美股 RSS（鉅亨、MoneyDJ、中央社財經、Yahoo 等）；全球事件：GDELT DOC 2.0（免 key，每 5 秒限 1 次）；美股情緒：Stocktwits API v2。\n"
             "・大盤指數：台股加權即時、美股指數收盤，每 2 分鐘更新；各資料延遲、限流與可用狀態以 /api/health、/api/meta 與畫面標示為準。"
         ),
-        "keywords": ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "gcf", "gdelt", "stocktwits", "rss", "抓資料"],
+        "keywords": ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "xaut", "gcf", "gld", "gdelt", "stocktwits", "rss", "抓資料"],
     },
     {
         "id": "faq_analysis",
@@ -1287,7 +1287,7 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "「總覽」整合台股、美股、加密貨幣與黃金的市場狀態：每個市場顯示上漲／下跌／平盤家數、平均漲跌幅、市場風向球（基準指數或代表標的）與領漲／領跌清單。\n"
-            "台股為盤中即時（約 3–5 秒延遲）；美股、黃金 GCF 等可能延遲或為收盤資料，會標示 delayed。\n"
+            "台股為盤中即時（約 3–5 秒延遲）；美股、黃金期貨與 ETF 等可能延遲或為收盤資料，會標示 delayed。\n"
             "總覽是觀察市場廣度與資金方向的入口，不代表個股買賣建議；各市場詳細報價與訊號請到對應分頁查看。"
         ),
         "keywords": ["總覽", "市場總覽", "大盤", "風向球", "漲跌家數", "上漲家數", "下跌家數", "領漲", "領跌", "盤勢", "市場廣度", "overview"],
@@ -1298,12 +1298,12 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "本專案支援：\n"
-            "・台股：完整目錄涵蓋上市／上櫃股票與 ETF（約 2,380 檔，可用代號或中文名稱搜尋，如 2330 台積電、6488 環球晶、0050 元大台灣50、00679B 元大美債20年）；backend/config/symbols.json 另有預設自選清單（67 檔台股／ETF）。\n"
-            "・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n"
-            "・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT 或 GCF。\n"
+            "・台股：完整目錄涵蓋上市／上櫃股票與 ETF（約 2,380 檔，可用代號或中文名稱搜尋，如 2330 台積電、6488 環球晶、0050 元大台灣50、00679B 元大美債20年）；backend/config/symbols.json 另有預設自選清單（100 檔台股／ETF，含成交熱門個股與 ETF）。\n"
+            "・美股：以 NASDAQ-100 成分股為主並保留熱門個股與 ETF，共約 118 檔（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n"
+            "・加密貨幣與黃金：70 檔 Binance 主要 USDT 交易對（如 BTCUSDT、ETHUSDT、SOLUSDT、BNBUSDT）；黃金含 PAXGUSDT、XAUTUSDT 現貨代理，GCF、MGC 期貨與 GLD、IAU、SGOL、GLDM 等 ETF。\n"
             "・輸入中文名稱（台積電、比特幣、黃金）也能辨識；自訂清單可改 symbols.json 後重啟後端。"
         ),
-        "keywords": ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "gcf"],
+        "keywords": ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "xaut", "gcf", "gld"],
     },
 ]
 
@@ -1331,6 +1331,9 @@ EXTRA_SYMBOL_ALIASES: dict[str, list[str]] = {
     "ETHUSDT": ["以太幣", "以太坊", "ethereum", "eth"],
     "SOLUSDT": ["solana", "sol"],
     "PAXGUSDT": ["黃金", "金價", "黃金價格", "gold", "paxg"],
+    "XAUTUSDT": ["xaut", "tether gold"],
+    "GCF": ["gcf", "黃金期貨", "comex 黃金"],
+    "GLD": ["gld", "黃金 etf"],
     "AAPL": ["蘋果", "apple"],
     "NVDA": ["輝達", "英偉達", "nvidia"],
     "TSLA": ["特斯拉", "tesla"],
@@ -1568,7 +1571,7 @@ def resolve_symbol_arg(raw: str) -> str:
     detected = detect_symbols(text)
     if detected:
         return detected[0]
-    raise QueryError("symbol_not_found", f"自選清單找不到標的「{text}」；可用台股代號（2330）、美股代碼（AAPL）、加密貨幣（BTCUSDT）或黃金（PAXGUSDT）")
+    raise QueryError("symbol_not_found", f"自選清單找不到標的「{text}」；可用台股代號（2330）、美股代碼（AAPL）、加密貨幣（BTCUSDT）或黃金（PAXGUSDT／GCF／GLD）")
 
 
 def _quote_any(symbol: str) -> dict:
@@ -1949,7 +1952,7 @@ def _tool(name: str, description: str, properties: dict | None = None, required:
 TOOL_SPECS: list[dict] = [
     _tool(
         "get_quote",
-        "取得單一標的最新報價（台股代號如 2330、美股如 AAPL、加密貨幣如 BTCUSDT、黃金 PAXGUSDT，或指數 TWII/SPX/IXIC/DJI/SOX/VIX）。",
+        "取得單一標的最新報價（台股代號如 2330、美股如 AAPL、加密貨幣如 BTCUSDT、黃金 PAXGUSDT／GCF／GLD，或指數 TWII/SPX/IXIC/DJI/SOX/VIX）。",
         {"symbol": {"type": "string", "description": "標的代號、中文名稱或股票代碼"}},
         ["symbol"],
     ),

@@ -70,7 +70,7 @@ export interface SymbolsPayload {
   twse: ListItem[];
   us: ListItem[];
   crypto: ListItem[];
-  /** 黃金：PAXG 即時代理＋COMEX 期貨 */
+  /** 黃金：PAXG／XAUT 現貨代理＋期貨＋黃金 ETF */
   gold: ListItem[];
   intervals: Record<MarketKey, string[]>;
 }
@@ -853,7 +853,7 @@ export interface ParamTestPayload {
   disclaimer: string;
 }
 
-/** 黃金報價來源與其實際延遲 */
+/** 黃金報價來源與其實際延遲（現貨代理／期貨／ETF） */
 export interface GoldSource {
   symbol: string;
   name: string;

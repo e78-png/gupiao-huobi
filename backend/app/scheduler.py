@@ -2,11 +2,11 @@
 
 台股：即時輪詢（5 秒）、日線回填。
 加密：REST 快取（15 秒）＋ WebSocket 串流、K 線回填。
-美股：yfinance 每日收盤（20 分鐘，非即時）。
+美股：yfinance 批次每日收盤（10 分鐘，非即時）。
 新聞：RSS 輪詢（10 分鐘）。
-社群：Stocktwits 輪詢（15 分鐘）。
+社群：Stocktwits 輪詢（15 分鐘；僅前幾檔美股）。
 事件：GDELT 輪詢（5 分鐘；API 本身限每 5 秒 1 次，provider 內有間隔保護）。
-黃金：PAXGUSDT 即時代理（15 秒）＋ COMEX GC=F 每日結算價。
+黃金：PAXGUSDT／XAUTUSDT 即時代理（10 秒）＋期貨與黃金 ETF 每日收盤（10 分鐘）。
 總體：BLS 免金鑰 API（6 小時）。
 """
 from __future__ import annotations
@@ -39,6 +39,7 @@ from .config import (
     TW_CATALOG_REFRESH_MINUTES,
     TW_FINANCIALS_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
+    US_SENTIMENT_LIMIT,
     load_symbols,
 )
 from .net import make_client
@@ -96,6 +97,13 @@ class MarketScheduler:
         self._tw_dynamic_limit = 60
         self.crypto_symbols = [s["symbol"] for s in self.cfg.get("crypto", [])]
         self.us_symbols = [(s["code"].upper(), s.get("name") or s["code"].upper()) for s in self.cfg.get("us", [])]
+        self.gold_items = [s for s in self.cfg.get("gold", []) if s.get("symbol")]
+        self.gold_proxy_items = [
+            s for s in self.gold_items if gold_provider.item_kind(s) == "proxy"
+        ]
+        self.gold_yahoo_items = [
+            s for s in self.gold_items if gold_provider.item_kind(s) != "proxy"
+        ]
         self.scheduler = AsyncIOScheduler(timezone="Asia/Taipei")
         self.client = make_client()
         self._ws_task: asyncio.Task | None = None
@@ -109,6 +117,7 @@ class MarketScheduler:
         self._world_lock = asyncio.Lock()
         self._events_cursor = 0
         self._gold_lock = asyncio.Lock()
+        self._gold_assets_lock = asyncio.Lock()
         self._indices_lock = asyncio.Lock()
         self._macro_lock = asyncio.Lock()
         self._global_flow_lock = asyncio.Lock()
@@ -342,24 +351,32 @@ class MarketScheduler:
         if self._us_lock.locked():
             return
         async with self._us_lock:
+            names = dict(self.us_symbols)
+            try:
+                fetched, failures = await us.fetch_many(
+                    [code for code, _ in self.us_symbols], 6
+                )
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("us_quotes", False, repr(exc))
+                return
             ok = 0
-            for code, name in self.us_symbols:
-                try:
-                    bars, source = await us.fetch_daily(code, 6)
-                except Exception as exc:
-                    db.log_fetch(f"us:{code}", False, repr(exc))
+            for code, _name in self.us_symbols:
+                if code not in fetched:
                     continue
+                bars, source = fetched[code]
                 db.upsert_candles(code, "1d", bars)
                 try:
-                    quote = us.quote_from_bars(code, name, bars, source)
-                except Exception as exc:
+                    quote = us.quote_from_bars(code, names.get(code, code), bars, source)
+                except Exception as exc:  # noqa: BLE001
                     db.log_fetch(f"us:{code}", False, repr(exc))
                     continue
                 db.upsert_quotes([quote])
                 ok += 1
                 await broadcaster.publish("quote", quote)
-                await asyncio.sleep(0.6)  # 對 Yahoo 保持低頻，不觸發限流
-            db.log_fetch("us_quotes", ok > 0, f"{ok}/{len(self.us_symbols)} symbols")
+            detail = f"{ok}/{len(self.us_symbols)} symbols"
+            if failures:
+                detail += f"；失敗 {len(failures)} 檔"
+            db.log_fetch("us_quotes", ok > 0, detail)
 
     # ---------- 大盤指數（總覽頁風向球） ----------
     async def refresh_indices(self) -> None:
@@ -420,7 +437,8 @@ class MarketScheduler:
         if self._sentiment_lock.locked():
             return
         async with self._sentiment_lock:
-            rows = await sentiment_provider.fetch_all([c for c, _ in self.us_symbols])
+            symbols = [c for c, _ in self.us_symbols][:US_SENTIMENT_LIMIT]
+            rows = await sentiment_provider.fetch_all(symbols)
             if not rows:
                 db.log_fetch("sentiment", False, "empty payload")
                 return
@@ -550,45 +568,68 @@ class MarketScheduler:
                 {"count": len(rows), "translated": translated},
             )
 
-    # ---------- 黃金（PAXG 即時代理＋COMEX 期貨） ----------
+    # ---------- 黃金（Binance 代幣化代理＋期貨與黃金 ETF） ----------
     async def refresh_gold(self) -> None:
         if self._gold_lock.locked():
             return
         async with self._gold_lock:
-            try:
-                quote = await gold_provider.fetch_paxg_quote(self.client)
-            except Exception as exc:
-                db.log_fetch("gold:paxg", False, repr(exc))
-                quote = None
-            if quote:
+            for item in self.gold_proxy_items:
+                symbol = item["symbol"]
+                try:
+                    quote = await gold_provider.fetch_proxy_quote(
+                        self.client, symbol, item.get("name")
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(f"gold:{symbol}", False, repr(exc))
+                    continue
                 db.upsert_quotes([quote])
-                db.log_fetch("gold:paxg", True, str(quote.get("price")))
+                db.log_fetch(f"gold:{symbol}", True, str(quote.get("price")))
                 await broadcaster.publish("quote", quote)
-            try:
-                bars, source = await asyncio.to_thread(gold_provider.fetch_futures_daily, 6)
-            except Exception as exc:
-                db.log_fetch("gold:futures", False, repr(exc))
-                return
-            db.upsert_candles(gold_provider.GOLD_FUTURE_CODE, "1d", bars)
-            try:
-                futures = gold_provider.quote_from_futures_bars(
-                    gold_provider.GOLD_FUTURE_NAME, bars, source
-                )
-            except Exception as exc:
-                db.log_fetch("gold:futures", False, repr(exc))
-                return
-            db.upsert_quotes([futures])
-            db.log_fetch("gold:futures", True, f"{len(bars)} bars")
-            await broadcaster.publish("quote", futures)
 
     async def refresh_gold_candles(self) -> None:
-        try:
-            bars, _source = await gold_provider.fetch_paxg_daily(self.client, 400)
-        except Exception as exc:
-            db.log_fetch("gold:paxg_candles", False, repr(exc))
+        for item in self.gold_proxy_items:
+            symbol = item["symbol"]
+            try:
+                bars, _source = await gold_provider.fetch_proxy_daily(self.client, symbol, 400)
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch(f"gold:{symbol}_candles", False, repr(exc))
+                continue
+            db.upsert_candles(symbol, "1d", bars)
+            db.log_fetch(f"gold:{symbol}_candles", True, f"{len(bars)} bars")
+
+    async def refresh_gold_assets(self) -> None:
+        """期貨與黃金 ETF 為每日收盤資料，跟美股同頻率更新即可。"""
+        if self._gold_assets_lock.locked():
             return
-        db.upsert_candles(gold_provider.PAXG_SYMBOL, "1d", bars)
-        db.log_fetch("gold:paxg_candles", True, f"{len(bars)} bars")
+        async with self._gold_assets_lock:
+            ok = 0
+            for item in self.gold_yahoo_items:
+                symbol = item["symbol"]
+                kind = gold_provider.item_kind(item)
+                try:
+                    bars, source = await gold_provider.fetch_yahoo_daily(
+                        gold_provider.yahoo_symbol(item), 6
+                    )
+                    db.upsert_candles(symbol, "1d", bars)
+                    quote = gold_provider.quote_from_asset_bars(
+                        symbol,
+                        item.get("name") or symbol,
+                        bars,
+                        source,
+                        kind,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(f"gold:{symbol}", False, repr(exc))
+                    continue
+                db.upsert_quotes([quote])
+                ok += 1
+                await broadcaster.publish("quote", quote)
+            if self.gold_yahoo_items:
+                db.log_fetch(
+                    "gold_assets",
+                    ok > 0,
+                    f"{ok}/{len(self.gold_yahoo_items)} symbols",
+                )
 
     # ---------- 總體經濟（BLS 免金鑰） ----------
     async def refresh_macro(self) -> None:
@@ -824,6 +865,15 @@ class MarketScheduler:
             id="gold_candles",
             max_instances=1,
             coalesce=True,
+        )
+        self.scheduler.add_job(
+            self.refresh_gold_assets,
+            "interval",
+            minutes=US_REFRESH_MINUTES,
+            id="gold_assets",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
         )
         # APScheduler 的 interval 觸發第一次會延遲一個週期，
         # 所以總體指標明確指定 next_run_time＝啟動後立刻抓一次。

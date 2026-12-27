@@ -115,6 +115,8 @@ FETCH_THROTTLE_SECONDS = 0.25
 
 # 擴充資料的更新頻率（排程器與 /api/meta 共用同一組值，前端不寫死）
 US_REFRESH_MINUTES = 10
+# 社群情緒（Stocktwits）逐一抓取成本高，僅覆蓋自選清單前幾檔，其餘標的仍可正常看行情與訊號。
+US_SENTIMENT_LIMIT = 48
 # 大盤指數（加權指數即時＋美股指數收盤）：總覽頁風向球，2 分鐘更新一次
 INDICES_REFRESH_MINUTES = 2
 NEWS_REFRESH_MINUTES = 5

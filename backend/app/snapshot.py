@@ -36,7 +36,7 @@ from typing import Any
 from . import backtest as backtest_mod
 from . import engine, indicators, news_intel, overlays, screener, tech
 from . import tutorial as tutorial_mod
-from .config import SEC_FILINGS_REFRESH_MINUTES, load_symbols
+from .config import SEC_FILINGS_REFRESH_MINUTES, US_SENTIMENT_LIMIT, load_symbols
 from .knowledge import teaching_fields
 from .net import make_client
 from .providers import binance, crypto, crypto_news, gdelt, gold as gold_provider, indices, worldnews
@@ -59,7 +59,7 @@ MARKET_LABEL = {
     "twse": "台股（上市・上櫃・ETF）",
     "us": "美股（非即時）",
     "crypto": "加密貨幣",
-    "gold": "黃金（PAXG 代理／GC 期貨）",
+    "gold": "黃金（現貨代理／期貨／ETF）",
 }
 
 EVENT_LABELS = {
@@ -75,7 +75,7 @@ EVENT_LABELS = {
 OVERVIEW_MARKETS = (
     {"key": "twse", "label": "台股", "sub": "上市・上櫃・ETF 即時報價"},
     {"key": "us", "label": "美股", "sub": "每日收盤・非即時"},
-    {"key": "gold", "label": "黃金", "sub": "PAXG 即時代理／GC 期貨"},
+    {"key": "gold", "label": "黃金", "sub": "Binance 代理／期貨・ETF 收盤"},
     {"key": "crypto", "label": "加密貨幣", "sub": "Binance 即時報價"},
 )
 
@@ -164,28 +164,19 @@ async def _fetch_twse(client, cfg: dict, limit: int, months: int) -> tuple[list[
 
 async def _fetch_us(cfg: dict, limit: int, months: int) -> tuple[list[dict], dict]:
     items = _limit(cfg.get("us", []), limit)
-    sem = asyncio.Semaphore(4)
-    errors: list[str] = []
-
-    async def one(item: dict) -> dict | None:
-        code = item.get("code")
-        if not code:
-            return None
-        async with sem:
-            try:
-                bars, source = await us_provider.fetch_daily(code, months=months)
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"{code}: {type(exc).__name__}")
-                return None
-        if not bars:
-            return None
-        return {"symbol": code, "bars": bars, "source": source}
-
-    results = await asyncio.gather(*(one(item) for item in items))
-    out = [row for row in results if row]
+    codes = [str(item.get("code") or "").strip().upper() for item in items if item.get("code")]
+    fetched, errors = await us_provider.fetch_many(codes, months=months)
+    out = [
+        {"symbol": code, "bars": fetched[code][0], "source": fetched[code][1]}
+        for code in codes
+        if code in fetched and fetched[code][0]
+    ]
     if not out:
-        return [], _fail("；".join(errors) or "yfinance 沒有回傳資料")
-    return out, _ok(f"{len(out)} 檔日線（每日收盤，非即時）")
+        return [], _fail("；".join(errors[:5]) or "yfinance 沒有回傳資料")
+    detail = f"yfinance：{len(out)} 檔日線（每日收盤，非即時）"
+    if errors:
+        detail += f"；{len(errors)} 檔失敗"
+    return out, _ok(detail)
 
 
 async def _fetch_crypto(client, cfg: dict, limit: int) -> tuple[list[dict], dict]:
@@ -212,32 +203,40 @@ async def _fetch_crypto(client, cfg: dict, limit: int) -> tuple[list[dict], dict
 
 
 async def _fetch_gold(client, cfg: dict, limit: int, months: int) -> tuple[list[dict], dict, list[dict]]:
-    """黃金：PAXG（Binance 日線＋即時報價）與 GC=F（yfinance 期貨日線）。"""
+    """黃金：Binance 代幣化現貨代理＋yfinance 期貨與黃金 ETF 日線。"""
     items = _limit(cfg.get("gold", []), limit)
     rows: list[dict] = []
     quotes: list[dict] = []
     errors: list[str] = []
     for item in items:
         symbol = item.get("symbol")
+        if not symbol:
+            continue
+        kind = gold_provider.item_kind(item)
         try:
-            if symbol == gold_provider.PAXG_SYMBOL:
-                bars, source = await gold_provider.fetch_paxg_daily(client, 400)
-            elif symbol in (gold_provider.GOLD_FUTURE_CODE, gold_provider.GOLD_FUTURE_SYMBOL):
-                bars, source = await asyncio.to_thread(gold_provider.fetch_futures_daily, months)
+            if kind == "proxy":
+                bars, source = await gold_provider.fetch_proxy_daily(client, symbol, 400)
             else:
-                continue
+                bars, source = await gold_provider.fetch_yahoo_daily(
+                    gold_provider.yahoo_symbol(item), months
+                )
             if not bars:
                 continue
             rows.append({"symbol": symbol, "bars": bars, "source": source})
             try:
-                if symbol == gold_provider.PAXG_SYMBOL:
-                    quotes.append(await gold_provider.fetch_paxg_quote(client))
-                else:
-                    quotes.append(
-                        gold_provider.quote_from_futures_bars(
-                            item.get("name") or gold_provider.GOLD_FUTURE_NAME, bars, source
-                        )
+                if kind == "proxy":
+                    quote = await gold_provider.fetch_proxy_quote(
+                        client, symbol, item.get("name")
                     )
+                else:
+                    quote = gold_provider.quote_from_asset_bars(
+                        symbol,
+                        item.get("name") or symbol,
+                        bars,
+                        source,
+                        kind,
+                    )
+                quotes.append(quote)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{symbol} 報價: {type(exc).__name__}")
         except Exception as exc:  # noqa: BLE001
@@ -588,13 +587,14 @@ def _overview_payload(
         "updated_at": latest_ts or int(time.time() * 1000),
         "note": (
             "台股即時報價約延遲 5 秒；美股為 yfinance 每日收盤（非即時）；"
-            "黃金為 PAXG 即時代理與 GC 期貨結算價；加密貨幣為 Binance 即時；"
+            "黃金為 Binance 代幣化現貨代理（PAXG／XAUT）與期貨（GC=F／MGC=F）、"
+            "黃金 ETF 每日收盤；加密貨幣為 Binance 即時；"
             "指數方面加權指數為 MIS 即時、美股指數為每日收盤。"
         ),
         "sources": [
             "台股：mis.twse.com.tw（即時）、TWSE STOCK_DAY（日線）",
             "美股：yfinance（Yahoo Finance 每日收盤）",
-            "黃金：Binance PAXGUSDT（即時代理）、yfinance GC=F（期貨結算）",
+            "黃金：Binance PAXGUSDT／XAUTUSDT（即時代理）、yfinance 期貨與黃金 ETF（GC=F／MGC=F／GLD／IAU／SGOL／GLDM 收盤）",
             "加密貨幣：Binance（WebSocket ＋ REST）",
             "指數：mis.twse.com.tw（加權指數即時）、yfinance（美股指數收盤）",
         ],
@@ -706,13 +706,16 @@ async def run(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001
             sources["sec_edgar"] = _fail(f"{type(exc).__name__}: {exc}")
 
-        # 社群情緒（Stocktwits，美股）
+        # 社群情緒（Stocktwits，美股；只抓前幾檔，避免拖慢快照）
         sentiment_rows: list[dict] = []
+        sentiment_symbols = [
+            row["code"] for row in us_items if row.get("code")
+        ][:US_SENTIMENT_LIMIT]
         try:
-            sentiment_rows = await sentiment_provider.fetch_all(
-                [row["code"] for row in us_items]
+            sentiment_rows = await sentiment_provider.fetch_all(sentiment_symbols)
+            sources["stocktwits"] = _ok(
+                f"{len(sentiment_rows)} 則（前 {len(sentiment_symbols)} 檔美股）"
             )
-            sources["stocktwits"] = _ok(f"{len(sentiment_rows)} 則")
         except Exception as exc:  # noqa: BLE001
             sources["stocktwits"] = _fail(f"{type(exc).__name__}: {exc}")
 
@@ -1099,8 +1102,9 @@ async def run(args: argparse.Namespace) -> int:
             "gold": _market(
                 "gold",
                 sources.get("gold", _fail("")),
-                "PAXG/USDT 為即時代理價（Binance）；GC=F 為 COMEX 期貨每日結算價（yfinance，延遲）。"
-                "兩者皆非現貨金價官方報價；快照為排程抓取時的值。",
+                "PAXG／XAUT 為 Binance 24 小時代理價；GC=F／MGC=F 為 COMEX 期貨每日結算價；"
+                "GLD／IAU／SGOL／GLDM 為黃金 ETF 每日收盤價（yfinance，延遲）。"
+                "皆非現貨金價官方報價；快照為排程抓取時的值。",
             ),
         },
         "sources": sources,
@@ -1151,7 +1155,11 @@ async def run(args: argparse.Namespace) -> int:
                     "code": item.get("symbol"),
                     "name": item.get("name"),
                     "market": "gold",
-                    "note": item.get("note"),
+                    "kind": gold_provider.item_kind(item),
+                    "note": item.get("note")
+                    or gold_provider.note_for(
+                        item.get("symbol"), gold_provider.item_kind(item)
+                    ),
                 }
                 for item in _limit(cfg.get("gold", []), args.gold)
                 if item.get("symbol") in {r["symbol"] for r in gold_rows}

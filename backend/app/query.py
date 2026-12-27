@@ -40,12 +40,12 @@ MARKETS: dict[str, dict[str, Any]] = {
     },
     "gold": {
         "status": "available",
-        "label": "黃金（XAU/USD）",
-        "quote_source": "Binance PAXGUSDT（PAX Gold 即時代理）＋ Yahoo Finance GC=F（COMEX 期貨）",
-        "history_source": "Binance /api/v3/klines（PAXG）＋ yfinance（GC=F）",
+        "label": "黃金（現貨代理／期貨／ETF）",
+        "quote_source": "Binance PAXGUSDT／XAUTUSDT（即時代理）＋ Yahoo Finance 期貨與黃金 ETF（每日收盤）",
+        "history_source": "Binance /api/v3/klines（PAXG／XAUT）＋ yfinance（GC=F／MGC=F／GLD／IAU／SGOL／GLDM）",
         "intervals": ["1d"],
         "delayed": False,
-        "note": "PAXG 為即時代理價；GC=F 為每日結算價（延遲），兩者皆非現貨金價官方報價。",
+        "note": "PAXG／XAUT 為即時代理價；期貨與 ETF 為每日收盤價（延遲），皆非現貨金價官方報價。",
     },
     "crypto": {
         "status": "available",
@@ -1212,14 +1212,18 @@ def unbuilt_feature(feature: str) -> None:
 
 
 def get_gold() -> dict:
-    """黃金報價（PAXG 即時代理＋GC=F 期貨）與各來源的實際延遲。"""
+    """黃金報價（現貨代理／期貨／ETF）與各來源的實際延遲。"""
     from .providers import gold as gold_provider
 
+    cfg = _cfg()
     quotes = [row for row in db.get_all_quotes() if row.get("market") == "gold"]
-    notes = {
-        gold_provider.PAXG_SYMBOL: gold_provider.PAXG_NOTE,
-        gold_provider.GOLD_FUTURE_CODE: gold_provider.FUTURE_NOTE,
+    gold_order = {
+        str(item.get("symbol")): gold_provider.item_kind(item)
+        for item in cfg.get("gold", [])
+        if item.get("symbol")
     }
+    quotes.sort(key=lambda row: list(gold_order).index(row.get("symbol"))
+                if row.get("symbol") in gold_order else len(gold_order))
     sources = []
     for row in quotes:
         symbol = row.get("symbol")
@@ -1231,7 +1235,8 @@ def get_gold() -> dict:
                 "delayed": bool(row.get("delayed")),
                 "delay_minutes": gold_provider.delay_minutes(row.get("ts")),
                 "as_of": quote_as_of(row),
-                "note": notes.get(symbol, ""),
+                "note": row.get("note")
+                or gold_provider.note_for(symbol, gold_order.get(str(symbol))),
             }
         )
     return {
@@ -1928,7 +1933,7 @@ _OVERVIEW_SPARK_POINTS = 30
 _OVERVIEW_MARKETS = (
     {"key": "twse", "label": "台股", "sub": "上市・上櫃・ETF 即時報價"},
     {"key": "us", "label": "美股", "sub": "每日收盤・非即時"},
-    {"key": "gold", "label": "黃金", "sub": "PAXG 即時代理／GC 期貨"},
+    {"key": "gold", "label": "黃金", "sub": "Binance 代理／期貨・ETF 收盤"},
     {"key": "crypto", "label": "加密貨幣", "sub": "Binance 即時報價"},
 )
 
@@ -2001,7 +2006,8 @@ def get_overview() -> dict:
     """四個市場（台股／美股／黃金／加密貨幣）的總覽。
 
     每個市場回傳：所有追蹤標的的最新報價與近 30 日走勢、上漲／下跌家數、
-    平均漲跌幅、領漲／領跌前三名、大盤風向球（加權指數、美股指數、PAXG／GC、BTC…）。
+    平均漲跌幅、領漲／領跌前三名、大盤風向球（加權指數、美股指數、PAXG／GC、BTC…）
+    以及黃金（現貨代理／期貨／ETF）。
     """
     cfg = _cfg()
     quotes = {row["symbol"]: row for row in db.get_all_quotes()}
@@ -2087,13 +2093,14 @@ def get_overview() -> dict:
         "updated_at": latest_ts or int(time.time() * 1000),
         "note": (
             "台股即時報價約延遲 5 秒；美股為 yfinance 每日收盤（非即時）；"
-            "黃金為 PAXG 即時代理與 GC 期貨結算價；加密貨幣為 Binance 即時；"
+            "黃金為 Binance 代幣化現貨代理（PAXG／XAUT）與期貨（GC=F／MGC=F）、"
+            "黃金 ETF 每日收盤；加密貨幣為 Binance 即時；"
             "指數方面加權指數為 MIS 即時、美股指數為每日收盤。"
         ),
         "sources": [
             "台股：mis.twse.com.tw（即時）、TWSE STOCK_DAY（日線）",
             "美股：yfinance（Yahoo Finance 每日收盤）",
-            "黃金：Binance PAXGUSDT（即時代理）、yfinance GC=F（期貨結算）",
+            "黃金：Binance PAXGUSDT／XAUTUSDT（即時代理）、yfinance 期貨與黃金 ETF（GC=F／MGC=F／GLD／IAU／SGOL／GLDM 收盤）",
             "加密貨幣：Binance（WebSocket ＋ REST）",
             "指數：mis.twse.com.tw（加權指數即時）、yfinance（美股指數收盤）",
         ],

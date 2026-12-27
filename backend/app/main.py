@@ -150,9 +150,9 @@ async def health() -> dict:
             "crypto": {"status": "available", "label": "加密貨幣", "delayed": False},
             "gold": {
                 "status": "available",
-                "label": "黃金（PAXG 代理價／GC 期貨）",
+                "label": "黃金（現貨代理／期貨／ETF）",
                 "delayed": False,
-                "note": "PAXG/USDT 即時代理價；GC=F 為 COMEX 期貨每日結算價。",
+                "note": "PAXG/XAUT 為 Binance 即時代理價；GC=F/MGC=F 期貨與 GLD/IAU/SGOL/GLDM ETF 為每日收盤價（延遲）。",
             },
         },
         "twse_symbols": len(cfg.get("twse", [])),
@@ -225,15 +225,15 @@ async def meta() -> dict:
                 "note": f"WebSocket tick 毫秒級；REST 快取每 {BINANCE_REST_INTERVAL_SECONDS} 秒。",
             },
             "gold": {
-                "label": "黃金（PAXG 代理價／GC 期貨）",
+                "label": "黃金（現貨代理／期貨／ETF）",
                 "status": "available",
                 "delayed": False,
-                "quote_source": "data-api.binance.vision（PAXGUSDT）／Yahoo Finance（GC=F）",
-                "history_source": "Yahoo Finance（GC=F 日線）／Binance PAXGUSDT 日線",
+                "quote_source": "data-api.binance.vision（PAXGUSDT／XAUTUSDT）／Yahoo Finance（GC=F／MGC=F／GLD／IAU／SGOL／GLDM）",
+                "history_source": "Binance 代幣化黃金日線（PAXG／XAUT）／Yahoo Finance（期貨與黃金 ETF 日線）",
                 "intervals": cfg.get("gold_intervals", ["1d"]),
                 "symbol_count": len(cfg.get("gold", [])),
                 "refresh_seconds": BINANCE_REST_INTERVAL_SECONDS,
-                "note": "PAXG 為黃金代幣化代理價、非現貨官方報價；GC=F 為期貨每日結算價。",
+                "note": "PAXG／XAUT 為代幣化黃金代理價、非現貨官方報價；期貨與黃金 ETF 為每日收盤資料。",
             },
         },
         "news": {
@@ -893,7 +893,7 @@ async def fundamentals(symbol: str = Query(...)) -> dict:
 
 @app.get("/api/gold")
 async def gold() -> dict:
-    """黃金（XAU/USD）：PAXG 即時代理價＋COMEX 期貨價，含各來源實際延遲。"""
+    """黃金：PAXG／XAUT 現貨代理＋COMEX 期貨＋黃金 ETF，含各來源實際延遲。"""
     from . import query
 
     return query.get_gold()
