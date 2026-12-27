@@ -37,6 +37,7 @@ from .config import (
     INDICES_REFRESH_MINUTES,
     SEC_FILINGS_REFRESH_MINUTES,
     TW_CATALOG_REFRESH_MINUTES,
+    TW_FINANCIALS_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
@@ -53,6 +54,7 @@ from .providers import news as news_provider
 from .providers import sec_edgar as sec_edgar_provider
 from .providers import sentiment as sentiment_provider
 from .providers import tw_catalog
+from .providers import tw_financials as tw_financials_provider
 from .providers import twse, us
 from .sse import broadcaster
 
@@ -112,6 +114,7 @@ class MarketScheduler:
         self._global_flow_lock = asyncio.Lock()
         self._tw_flow_lock = asyncio.Lock()
         self._fundamentals_lock = asyncio.Lock()
+        self._tw_financials_lock = asyncio.Lock()
         self._sec_lock = asyncio.Lock()
         self._daily_report_lock = asyncio.Lock()
         self._last_publish = 0.0
@@ -627,6 +630,29 @@ class MarketScheduler:
             if ok:
                 await broadcaster.publish("fundamentals", {"count": count})
 
+    # ---------- 台股月營收與季度財報（TWSE／TPEx OpenAPI） ----------
+    async def refresh_tw_financials(self) -> None:
+        if self._tw_financials_lock.locked():
+            return
+        async with self._tw_financials_lock:
+            try:
+                payload = await tw_financials_provider.fetch_all(self.client)
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("tw_financials", False, repr(exc))
+                return
+            revenue_count = db.upsert_tw_revenue(payload.get("revenue_rows") or [])
+            financial_count = db.upsert_tw_financials(payload.get("financial_rows") or [])
+            ok = bool(revenue_count or financial_count)
+            detail = f"月營收 {revenue_count} 列／財報 {financial_count} 列"
+            if payload.get("errors"):
+                detail += "；" + "；".join(payload["errors"][:4])
+            db.log_fetch("tw_financials", ok, detail)
+            if ok:
+                await broadcaster.publish(
+                    "tw_financials",
+                    {"revenue": revenue_count, "financials": financial_count},
+                )
+
     # ---------- 美股 SEC EDGAR 申報（免金鑰官方公開 API） ----------
     async def refresh_sec_filings(self) -> None:
         if self._sec_lock.locked():
@@ -815,6 +841,15 @@ class MarketScheduler:
             "interval",
             minutes=FUNDAMENTALS_REFRESH_MINUTES,
             id="fundamentals",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),
+        )
+        self.scheduler.add_job(
+            self.refresh_tw_financials,
+            "interval",
+            minutes=TW_FINANCIALS_REFRESH_MINUTES,
+            id="tw_financials",
             max_instances=1,
             coalesce=True,
             next_run_time=datetime.now(ZoneInfo("Asia/Taipei")),

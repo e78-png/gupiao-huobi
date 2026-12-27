@@ -871,7 +871,9 @@ const staticApi = {
   }),
   fundamentals: async (symbol: string): Promise<FundamentalsPayload> => {
     throw new ApiError(
-      "靜態版（Pages）不含基本面快照；請在本機後端版查看 " + symbol + " 的本益比與殖利率。",
+      "靜態版（Pages）不含基本面快照、台股月營收與季度財報；請在本機後端版查看 " +
+        symbol +
+        " 的本益比、殖利率、月營收與季報指標。",
       404,
     );
   },

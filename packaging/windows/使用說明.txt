@@ -65,7 +65,8 @@
     scripts\cli.bat --json quote 2330
 
 其他指令：sentiment、events、gold、macro、analysis、param-test、portfolio、
-fundamentals、world、settings、settings-export、settings-import。
+fundamentals（本益比／殖利率／淨值比＋台股月營收與季報指標）、world、settings、
+settings-export、settings-import。
 CLI 可直接讀取 data\market.db 既有資料；若尚未抓過資料，先啟動一次網頁服務，
 或使用指令的 --refresh 選項即時補抓。抓不到資料時會回傳明確錯誤並以 exit code 1 結束，
 不會填入假資料。進階用法：也可直接執行 server\gupiao.exe cli <指令>。

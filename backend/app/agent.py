@@ -1157,9 +1157,10 @@ FAQ: list[dict] = [
         "tab": "策略",
         "text": (
             "基本面快照：台股上市用 TWSE OpenAPI BWIBBU_ALL、上櫃用 TPEx OpenAPI、美股用 yfinance；欄位含本益比 pe、股息殖利率 dividend_yield、股價淨值比 pb、資料日期 as_of，並與同市場自選清單中位數比較。\n"
+            "台股另從 TWSE／TPEx OpenAPI 抓月營收（t187ap05_L／mopsfin_t187ap05_O：當月營收、月增、年增、累計年增）與季報（t187ap06_L_*／t187ap07_L_* 等：營收、毛利率、營益率、淨利率、EPS、年化 ROE、負債比、每股淨值）；金融／證券業欄位不同，缺值保留 null 不補預設值。\n"
             "資料由排程更新，日期以來源標示為準；低本益比或高殖利率可能是基本面惡化（價值陷阱），不能單獨當買賣依據。"
         ),
-        "keywords": ["基本面", "本益比", "pe", "殖利率", "股息", "股利", "淨值比", "pb", "valuation", "價值", "中位數", "twse", "財報"],
+        "keywords": ["基本面", "本益比", "pe", "殖利率", "股息", "股利", "淨值比", "pb", "valuation", "價值", "中位數", "twse", "財報", "月營收", "營收", "毛利率", "營益率", "淨利率", "每股盈餘", "eps", "roe", "負債比", "每股淨值"],
     },
     {
         "id": "faq_news_events",
@@ -1849,6 +1850,10 @@ def _fundamentals_summary(symbol: str) -> dict:
         "market": raw.get("market"),
         "market_label": raw.get("market_label"),
         "fundamentals": raw.get("fundamentals"),
+        "monthly_revenue_latest": (raw.get("monthly_revenue") or {}).get("latest"),
+        "monthly_revenue_note": (raw.get("monthly_revenue") or {}).get("note"),
+        "financials_latest": (raw.get("financials") or {}).get("latest"),
+        "financials_notes": (raw.get("financials") or {}).get("notes") or [],
         "peer_summary": {
             k: table.get(k)
             for k in ("count", "pe_sample", "median_pe", "median_dividend_yield", "as_of", "source")
@@ -2510,6 +2515,25 @@ async def _prefetch_context(
                     f"殖利率 {_num_text(f.get('dividend_yield'))}%（中位數 {_num_text(peer.get('median_dividend_yield'))}%）｜"
                     f"淨值比 {_num_text(f.get('pb'))}｜資料 {f.get('as_of') or '—'}｜來源 {f.get('source') or peer.get('source') or '—'}"
                 )
+                mr = data.get("monthly_revenue_latest") or {}
+                if mr:
+                    cum = (
+                        f"，累計年增 {_num_text(mr.get('cum_yoy_pct'))}%"
+                        if mr.get("cum_yoy_pct") is not None
+                        else ""
+                    )
+                    lines.append(
+                        f"月營收 {mr.get('period') or '—'}：{_num_text(mr.get('revenue_billion'))} 億"
+                        f"（月增 {_num_text(mr.get('mom_pct'))}%、年增 {_num_text(mr.get('yoy_pct'))}%{cum}）"
+                    )
+                fin = data.get("financials_latest") or {}
+                if fin:
+                    lines.append(
+                        f"季報 {fin.get('period_label') or fin.get('period') or '—'}："
+                        f"EPS {_num_text(fin.get('eps'))}｜毛利率 {_num_text(fin.get('gross_margin_pct'))}%｜"
+                        f"營益率 {_num_text(fin.get('operating_margin_pct'))}%｜淨利率 {_num_text(fin.get('net_margin_pct'))}%｜"
+                        f"年化 ROE {_num_text(fin.get('roe_annualized_pct'))}%｜負債比 {_num_text(fin.get('debt_ratio_pct'))}%"
+                    )
                 _add_source(sources, {"label": f"基本面 {data.get('symbol') or symbol}", "kind": "data", "tab": "策略"})
                 covered.add("fundamentals")
             except Exception:
@@ -3014,11 +3038,35 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
             data = await asyncio.to_thread(_fundamentals_summary, primary_symbol)
             f = data.get("fundamentals") or {}
             peer = data.get("peer_summary") or {}
+            extra = ""
+            mr = data.get("monthly_revenue_latest") or {}
+            if mr:
+                extra += (
+                    f"\n・月營收 {mr.get('period') or '—'}：{mr.get('revenue_billion')} 億"
+                    f"（月增 {mr.get('mom_pct')}%、年增 {mr.get('yoy_pct')}%"
+                    + (
+                        f"、累計年增 {mr.get('cum_yoy_pct')}%"
+                        if mr.get("cum_yoy_pct") is not None
+                        else ""
+                    )
+                    + f"）｜來源：{mr.get('source')}"
+                )
+            fin = data.get("financials_latest") or {}
+            if fin:
+                extra += (
+                    f"\n・季報 {fin.get('period_label') or fin.get('period') or '—'}："
+                    f"營收 {fin.get('revenue_billion')} 億｜毛利率 {fin.get('gross_margin_pct')}%｜"
+                    f"營益率 {fin.get('operating_margin_pct')}%｜淨利率 {fin.get('net_margin_pct')}%｜"
+                    f"EPS {fin.get('eps')}｜年化 ROE {fin.get('roe_annualized_pct')}%｜"
+                    f"負債比 {fin.get('debt_ratio_pct')}%｜每股淨值 {fin.get('book_value_per_share')}"
+                    f"｜來源：{fin.get('source')}"
+                )
             sections.append(
                 f"**{data.get('symbol')} 基本面**\n"
                 f"・本益比：{f.get('pe')}（同市場中位數 {peer.get('median_pe')}）\n"
                 f"・殖利率：{f.get('dividend_yield')}%（中位數 {peer.get('median_dividend_yield')}%）\n"
                 f"・淨值比：{f.get('pb')}｜資料日期：{f.get('as_of')}｜來源：{f.get('source')}"
+                + extra
             )
             sources.append({"label": f"基本面 {data.get('symbol')}", "kind": "data", "tab": "策略"})
         except Exception as exc:

@@ -146,6 +146,9 @@ macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && 
 | 台股上櫃日線 | yfinance `.TWO`（每日收盤，成交量由股換算成張） | 開機回填 ＋ 盤後增量 |
 | 台股證券主檔 | TWSE／TPEx OpenAPI（上市／上櫃公司與 ETF 清單） | 內建種子＋排程更新；`/api/symbols/search` 可依代號、名稱、上市櫃、股票／ETF、產業搜尋（約 2,380 檔） |
 | 美股 | yfinance（Yahoo Finance **每日收盤**，非即時） | 排程輪詢；每筆報價附 `as_of` 資料時間 |
+| 台股月營收 | TWSE OpenAPI `t187ap05_L`（上市）、TPEx OpenAPI `mopsfin_t187ap05_O`（上櫃）；當月營收、月增、年增、累計年增 | 排程每 12 小時抓一次，寫入 SQLite `tw_revenue` |
+| 台股季度財報 | TWSE／TPEx OpenAPI `t187ap06_*`（綜合損益表）、`t187ap07_*`（資產負債表）；營收、毛利率、營益率、淨利率、EPS、年化 ROE、負債比、每股淨值 | 排程每 12 小時抓一次，寫入 SQLite `tw_financials`；金融／證券業欄位不同，缺值保留 NULL |
+| 基本面快照 | 台股上市 TWSE OpenAPI `BWIBBU_ALL`、上櫃 TPEx OpenAPI、美股 yfinance；本益比／殖利率／股價淨值比 | 排程每 6 小時抓一次，與同市場自選清單中位數比較 |
 | 美股備援 | FinMind `USStockPrice`（需 token，免 token 會回 400，失敗時回明確錯誤） | 僅在主來源失敗時嘗試 |
 | 加密貨幣 | Binance WebSocket `wss://stream.binance.com/stream` ＋ REST；REST 走備援鏈：`api.binance.com` → `data-api.binance.vision` → `api.kraken.com` → `api.exchange.coinbase.com` → `api.coingecko.com` | WS tick ＋ REST 快取 |
 | 加密 K 線 | Binance REST `/api/v3/klines`（1m／1h／1d），同樣走上面那條備援鏈（K 線備援到 Kraken／Coinbase） | 排程回填 |
@@ -216,6 +219,7 @@ scripts\cli.bat quote BTCUSDT                 :: 加密報價
 scripts\cli.bat candles BTCUSDT --interval 1h --limit 30
 scripts\cli.bat indicators 2330 --interval 1d --limit 90
 scripts\cli.bat watchlist --market us         :: 美股自選清單
+scripts\cli.bat fundamentals 2330              :: 本益比／殖利率／淨值比＋台股月營收與季報指標
 scripts\cli.bat news --market tw              :: 台股新聞（含來源與原文連結）
 scripts\cli.bat news --market us              :: 美股新聞
 scripts\cli.bat sentiment AAPL                :: Stocktwits 社群情緒（多方／空方／中性）
@@ -268,7 +272,7 @@ cd backend
 `get_strategy_tutorial(symbol, strategy, interval, limit)`（策略教學步驟：這是什麼、優點、
 缺點、適用情況，以及「在這張圖上怎麼看訊號」——最後一步的數值由實際 K 線算出）、
 `get_world_summary(query, limit)`、`get_portfolio_allocation(strategy, lookback)`、
-`get_fundamentals(symbol)`、`get_settings()`、`set_settings(settings)`。
+`get_fundamentals(symbol)`（估值快照＋台股月營收與季度財報關鍵指標）、`get_settings()`、`set_settings(settings)`。
 每個工具的回傳 JSON 都附欄位說明（`fields`），失敗時 `isError=true` 且內容為
 帶 `kind` 的 JSON；回傳值全部來自實際查詢，沒有寫死的示範資料。
 
@@ -405,7 +409,9 @@ MA5／MA20／MA60（疊在 K 線上）＋ 下方副圖可切換 MACD(12,26,9)／
 組合層級的 `rebalance_allocation` 與基本面策略 `value_dividend` 現在都有實際資料：
 前者在「跨市場配置」面板顯示目標／目前權重、偏離與再平衡判定（由各市場實際日線等權
 籃子模擬）；後者用 TWSE OpenAPI `BWIBBU_ALL`（上市）、TPEx OpenAPI（上櫃）與 yfinance
-（美股）的本益比／殖利率快照，和同市場自選清單中位數比較。兩者都不畫在單一標的的
+（美股）的本益比／殖利率快照，和同市場自選清單中位數比較；「行情」分頁的「基本面」面板
+另顯示台股官方月營收（月增／年增／累計年增）與季度財報關鍵指標（毛利率、營益率、淨利率、
+EPS、年化 ROE、負債比、每股淨值），並標示來源、公式與缺值。兩者都不畫在單一標的的
 K 線圖上，開關會停用並寫明原因。
 
 | 策略 | 類別 | 進場 | 出場 | 公開出處 |
@@ -507,7 +513,8 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
   專案知識與快取行情），不會假裝已連上模型。本機 Qoder、OmniRoute、g4f、LM Studio、
   Ollama 仍需自行啟動。靜態版自訂端點需允許瀏覽器 CORS；金鑰只存該瀏覽器
   `localStorage`，不建議在共用裝置填寫自己的付費 Key。
-- 沒有外匯、財報、推播通知（本次範圍外）。
+- 沒有外匯、推播通知；財報目前提供台股月營收與季報關鍵指標（美股尚未接入），
+  且月營收歷史僅從本機排程開始累積，不會回填多年歷史。
 
 ## 設定
 

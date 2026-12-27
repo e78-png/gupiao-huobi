@@ -123,6 +123,54 @@ CREATE TABLE IF NOT EXISTS fundamentals (
     fetched_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_fundamentals_market ON fundamentals(market);
+CREATE TABLE IF NOT EXISTS tw_revenue (
+    symbol        TEXT NOT NULL,
+    period        TEXT NOT NULL,
+    market        TEXT NOT NULL,
+    name          TEXT,
+    industry      TEXT,
+    revenue       REAL,
+    mom_pct       REAL,
+    yoy_pct       REAL,
+    cum_revenue   REAL,
+    cum_yoy_pct   REAL,
+    as_of         TEXT,
+    source        TEXT,
+    fetched_at    INTEGER,
+    PRIMARY KEY (symbol, period)
+);
+CREATE INDEX IF NOT EXISTS idx_tw_revenue_symbol ON tw_revenue(symbol, period DESC);
+CREATE TABLE IF NOT EXISTS tw_financials (
+    symbol               TEXT NOT NULL,
+    year                 INTEGER NOT NULL,
+    season               INTEGER NOT NULL,
+    market               TEXT NOT NULL,
+    name                 TEXT,
+    statement_type       TEXT,
+    statement_label      TEXT,
+    revenue              REAL,
+    gross_profit         REAL,
+    gross_margin_pct     REAL,
+    operating_income     REAL,
+    operating_margin_pct REAL,
+    pretax_income        REAL,
+    net_income           REAL,
+    parent_net_income    REAL,
+    net_margin_pct       REAL,
+    eps                  REAL,
+    total_assets         REAL,
+    total_liabilities    REAL,
+    total_equity         REAL,
+    parent_equity        REAL,
+    debt_ratio_pct       REAL,
+    book_value_per_share REAL,
+    roe_annualized_pct   REAL,
+    as_of                TEXT,
+    source               TEXT,
+    fetched_at           INTEGER,
+    PRIMARY KEY (symbol, year, season)
+);
+CREATE INDEX IF NOT EXISTS idx_tw_financials_symbol ON tw_financials(symbol, year DESC, season DESC);
 CREATE TABLE IF NOT EXISTS tw_flow (
     trade_date TEXT NOT NULL,
     code       TEXT NOT NULL,
@@ -278,7 +326,7 @@ def get_conn() -> sqlite3.Connection:
         return _conn
 
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def _meta_get(conn: sqlite3.Connection, key: str) -> str:
@@ -1069,6 +1117,80 @@ def list_fundamentals(market: str | None = None) -> list[dict]:
         ).fetchall()
     else:
         rows = conn.execute("SELECT * FROM fundamentals ORDER BY market, symbol").fetchall()
+    return [dict(r) for r in rows]
+
+
+# ---------- 台股月營收與季度財報 ----------
+
+def upsert_tw_revenue(rows: Iterable[dict]) -> int:
+    conn = get_conn()
+    columns = (
+        "market", "name", "industry", "revenue", "mom_pct", "yoy_pct",
+        "cum_revenue", "cum_yoy_pct", "as_of", "source", "fetched_at",
+    )
+    count = 0
+    with _lock:
+        for row in rows:
+            values = [row.get(column) for column in columns]
+            assignments = ", ".join(
+                f"{column} = COALESCE(excluded.{column}, {column})" for column in columns
+            )
+            conn.execute(
+                "INSERT INTO tw_revenue (symbol, period, " + ", ".join(columns) + ") "
+                "VALUES (?, ?, " + ", ".join("?" for _ in columns) + ") "
+                f"ON CONFLICT(symbol, period) DO UPDATE SET {assignments}",
+                (row["symbol"], row["period"], *values),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def tw_revenue_for_symbol(symbol: str, limit: int = 12) -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM tw_revenue WHERE symbol = ? ORDER BY period DESC LIMIT ?",
+        (symbol, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def upsert_tw_financials(rows: Iterable[dict]) -> int:
+    conn = get_conn()
+    columns = (
+        "market", "name", "statement_type", "statement_label",
+        "revenue", "gross_profit", "gross_margin_pct",
+        "operating_income", "operating_margin_pct",
+        "pretax_income", "net_income", "parent_net_income", "net_margin_pct", "eps",
+        "total_assets", "total_liabilities", "total_equity", "parent_equity",
+        "debt_ratio_pct", "book_value_per_share", "roe_annualized_pct",
+        "as_of", "source", "fetched_at",
+    )
+    count = 0
+    with _lock:
+        for row in rows:
+            values = [row.get(column) for column in columns]
+            assignments = ", ".join(
+                f"{column} = COALESCE(excluded.{column}, {column})" for column in columns
+            )
+            conn.execute(
+                "INSERT INTO tw_financials (symbol, year, season, " + ", ".join(columns) + ") "
+                "VALUES (?, ?, ?, " + ", ".join("?" for _ in columns) + ") "
+                f"ON CONFLICT(symbol, year, season) DO UPDATE SET {assignments}",
+                (row["symbol"], row["year"], row["season"], *values),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def tw_financials_for_symbol(symbol: str, limit: int = 8) -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM tw_financials WHERE symbol = ? "
+        "ORDER BY year DESC, season DESC LIMIT ?",
+        (symbol, limit),
+    ).fetchall()
     return [dict(r) for r in rows]
 
 

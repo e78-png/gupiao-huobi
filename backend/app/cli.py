@@ -686,6 +686,52 @@ def human_fundamentals(payload: dict) -> str:
         f"　股價淨值比 {fnum(row.get('pb'), 2)}",
         f"  資料日期 {row.get('as_of') or '尚未提供'}　來源 {row.get('source') or '尚未提供'}",
     ]
+    revenue = payload.get("monthly_revenue") or {}
+    latest_revenue = revenue.get("latest")
+    if revenue.get("available") and latest_revenue:
+        lines.append(
+            f"  月營收 {latest_revenue.get('period')}"
+            f"　當月 {fnum(latest_revenue.get('revenue_billion'), 2)} 億"
+            f"　月增 {signed(latest_revenue.get('mom_pct'), 2)}%"
+            f"　年增 {signed(latest_revenue.get('yoy_pct'), 2)}%"
+        )
+        lines.append(
+            f"    累計 {fnum(latest_revenue.get('cum_revenue_billion'), 2)} 億"
+            f"　累計年增 {signed(latest_revenue.get('cum_yoy_pct'), 2)}%"
+            f"　資料日期 {latest_revenue.get('as_of') or '尚未提供'}"
+            f"　來源 {latest_revenue.get('source') or '尚未提供'}"
+        )
+    else:
+        lines.append(f"  月營收 {revenue.get('note') or '尚未提供'}")
+    financials = payload.get("financials") or {}
+    latest_fin = financials.get("latest")
+    if financials.get("available") and latest_fin:
+        lines.append(
+            f"  季報 {latest_fin.get('period_label') or latest_fin.get('period')}"
+            f"（{latest_fin.get('statement_label') or latest_fin.get('statement_type') or '—'}）"
+        )
+        lines.append(
+            f"    營收 {fnum(latest_fin.get('revenue_billion'), 2)} 億"
+            f"　毛利率 {fnum(latest_fin.get('gross_margin_pct'), 2)}%"
+            f"　營益率 {fnum(latest_fin.get('operating_margin_pct'), 2)}%"
+            f"　淨利率 {fnum(latest_fin.get('net_margin_pct'), 2)}%"
+        )
+        lines.append(
+            f"    EPS {fnum(latest_fin.get('eps'), 2)}"
+            f"　ROE年化 {fnum(latest_fin.get('roe_annualized_pct'), 2)}%"
+            f"　負債比 {fnum(latest_fin.get('debt_ratio_pct'), 2)}%"
+            f"　每股淨值 {fnum(latest_fin.get('book_value_per_share'), 2)}"
+        )
+        lines.append(
+            f"    資料日期 {latest_fin.get('as_of') or '尚未提供'}"
+            f"　來源 {latest_fin.get('source') or '尚未提供'}"
+        )
+        for note in financials.get("notes") or []:
+            lines.append(f"    注意　{note}")
+        if financials.get("formula"):
+            lines.append(f"    公式　{financials.get('formula')}")
+    else:
+        lines.append(f"  季報 {financials.get('note') or '尚未提供'}")
     table = payload.get("peer_table") or {}
     lines.append(
         f"  同市場中位數：本益比 {fnum(table.get('median_pe'), 2)}"
@@ -806,7 +852,10 @@ def build_parser() -> argparse.ArgumentParser:
     pf.add_argument("--strategy", default="rebalance_allocation", help="組合層級策略 id")
     pf.add_argument("--lookback", type=int, default=180, help="回看幾個交易日")
 
-    fu = sub.add_parser("fundamentals", help="基本面：本益比／殖利率／股價淨值比與同市場表")
+    fu = sub.add_parser(
+        "fundamentals",
+        help="基本面：本益比／殖利率／股價淨值比、台股月營收與季報關鍵指標",
+    )
     fu.add_argument("symbol")
 
     wd = sub.add_parser("world", help="世界局勢摘要（GDELT 事件彙整）")

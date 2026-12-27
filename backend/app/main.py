@@ -26,6 +26,7 @@ from .config import (
     SEC_FILINGS_REFRESH_MINUTES,
     SENTIMENT_REFRESH_MINUTES,
     TW_CATALOG_REFRESH_MINUTES,
+    TW_FINANCIALS_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
@@ -247,6 +248,14 @@ async def meta() -> dict:
             "counts": catalog_counts,
             "source": catalog_meta.get("source"),
             "note": "上市股票、上櫃股票、上市／上櫃 ETF 與產業分類；可由 /api/symbols/search 搜尋。",
+        },
+        "tw_financials": {
+            "provider": "TWSE OpenAPI／TPEx OpenAPI",
+            "refresh_minutes": TW_FINANCIALS_REFRESH_MINUTES,
+            "monthly_revenue": "t187ap05_L／mopsfin_t187ap05_O",
+            "quarterly_statements": "t187ap06_L_*／t187ap07_L_*／mopsfin_t187ap06_O_*／mopsfin_t187ap07_O_*",
+            "metrics": "月營收年增／月增、累計年增；營收、毛利率、營益率、淨利率、EPS、年化 ROE、負債比、每股淨值",
+            "note": "台股月營收與季度財報關鍵指標；缺值保留 null，不補預設值。",
         },
         "sec_filings": {
             "provider": "SEC EDGAR submissions API",
@@ -809,7 +818,7 @@ async def portfolio(
 
 @app.get("/api/fundamentals")
 async def fundamentals(symbol: str = Query(...)) -> dict:
-    """單一標的基本面（本益比／殖利率／股價淨值比）＋同市場橫斷面表。"""
+    """單一標的基本面：估值快照、台股月營收、季度財報關鍵指標與同市場橫斷面表。"""
     from . import query
 
     try:

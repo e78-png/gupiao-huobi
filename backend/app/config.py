@@ -123,6 +123,8 @@ EVENTS_REFRESH_MINUTES = 5
 GDELT_MIN_INTERVAL_SECONDS = 30
 # 基本面（本益比／殖利率）變動慢：6 小時抓一次；來源是 TWSE OpenAPI 與 yfinance
 FUNDAMENTALS_REFRESH_MINUTES = 360
+# 台股月營收（每月公告）與季報（每季公告）變動慢：12 小時抓一次
+TW_FINANCIALS_REFRESH_MINUTES = 720
 # 美股 SEC EDGAR 申報（免金鑰官方公開資料）：4 小時抓一次
 SEC_FILINGS_REFRESH_MINUTES = 240
 # SEC 要求可辨識的 User-Agent（含應用與聯絡方式）；可用環境變數覆寫

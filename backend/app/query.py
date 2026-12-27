@@ -1658,8 +1658,172 @@ def get_portfolio(strategy_id: str = "rebalance_allocation", lookback: int = 180
     return portfolio.build(strategy, lookback=max(30, min(int(lookback), 600)))
 
 
+_TW_REVENUE_SOURCES = [
+    {"id": "twse_revenue", "label": "TWSE OpenAPI t187ap05_L（上市月營收）", "key_required": False},
+    {"id": "tpex_revenue", "label": "TPEx OpenAPI mopsfin_t187ap05_O（上櫃月營收）", "key_required": False},
+]
+_TW_FINANCIAL_SOURCES = [
+    {
+        "id": "twse_financials",
+        "label": "TWSE OpenAPI t187ap06_L_*／t187ap07_L_*（上市財報）",
+        "key_required": False,
+    },
+    {
+        "id": "tpex_financials",
+        "label": "TPEx OpenAPI mopsfin_t187ap06_O_*／mopsfin_t187ap07_O_*（上櫃財報）",
+        "key_required": False,
+    },
+]
+
+
+def _billion(value: float | None) -> float | None:
+    """新台幣千元 → 億元（四捨五入到小數 2 位）。"""
+    if value is None:
+        return None
+    return round(float(value) / 1e5, 2)
+
+
+def _tw_revenue_payload(symbol: str, market: str) -> dict:
+    base = {
+        "available": False,
+        "latest": None,
+        "history": [],
+        "unit": "億元（新台幣；原始資料單位為千元）",
+        "sources": _TW_REVENUE_SOURCES,
+    }
+    if market != "twse":
+        return {
+            **base,
+            "sources": [],
+            "note": "月營收僅提供台股（上市／上櫃）；美股尚未接入。",
+        }
+    rows = db.tw_revenue_for_symbol(symbol, 12)
+    if not rows:
+        return {
+            **base,
+            "note": "本機尚未取得月營收資料；後端排程每 12 小時抓一次官方 OpenAPI，稍後重新整理即可。",
+        }
+    history = [
+        {
+            "symbol": row.get("symbol"),
+            "name": row.get("name"),
+            "period": row.get("period"),
+            "market": row.get("market"),
+            "industry": row.get("industry"),
+            "revenue_billion": _billion(row.get("revenue")),
+            "mom_pct": row.get("mom_pct"),
+            "yoy_pct": row.get("yoy_pct"),
+            "cum_revenue_billion": _billion(row.get("cum_revenue")),
+            "cum_yoy_pct": row.get("cum_yoy_pct"),
+            "as_of": row.get("as_of"),
+            "source": row.get("source"),
+            "fetched_at": row.get("fetched_at"),
+        }
+        for row in rows
+    ]
+    return {
+        **base,
+        "available": True,
+        "latest": history[0],
+        "history": history,
+        "note": "月營收為官方公告數字，年增／月增依官方欄位；歷史僅保留本機歷次抓到且尚未過期的月份。",
+    }
+
+
+def _tw_financials_payload(symbol: str, market: str) -> dict:
+    base = {
+        "available": False,
+        "latest": None,
+        "history": [],
+        "unit": "億元（新台幣；原始資料單位為千元）",
+        "sources": _TW_FINANCIAL_SOURCES,
+        "formula": (
+            "ROE（年化）＝歸屬母公司累計淨利 × 4 ÷ 季別 ÷ 期末歸屬母公司權益 × 100"
+            "（以期末權益近似，未取平均權益）；負債比＝負債總計 ÷ 資產總計 × 100。"
+        ),
+    }
+    if market != "twse":
+        return {
+            **base,
+            "sources": [],
+            "note": "季度財報關鍵指標僅提供台股（上市／上櫃）；美股尚未接入。",
+        }
+    rows = db.tw_financials_for_symbol(symbol, 8)
+    if not rows:
+        return {
+            **base,
+            "note": "本機尚未取得季度財報資料；後端排程每 12 小時抓一次官方 OpenAPI，稍後重新整理即可。",
+        }
+    history = [
+        {
+            "symbol": row.get("symbol"),
+            "name": row.get("name"),
+            "year": row.get("year"),
+            "season": row.get("season"),
+            "period": f"{row.get('year')}Q{row.get('season')}",
+            "period_label": f"{row.get('year')} 年第 {row.get('season')} 季（年初至今累計）",
+            "statement_type": row.get("statement_type"),
+            "statement_label": row.get("statement_label"),
+            "revenue_billion": _billion(row.get("revenue")),
+            "gross_profit_billion": _billion(row.get("gross_profit")),
+            "gross_margin_pct": row.get("gross_margin_pct"),
+            "operating_income_billion": _billion(row.get("operating_income")),
+            "operating_margin_pct": row.get("operating_margin_pct"),
+            "pretax_income_billion": _billion(row.get("pretax_income")),
+            "net_income_billion": _billion(row.get("net_income")),
+            "parent_net_income_billion": _billion(row.get("parent_net_income")),
+            "net_margin_pct": row.get("net_margin_pct"),
+            "eps": row.get("eps"),
+            "total_assets_billion": _billion(row.get("total_assets")),
+            "total_liabilities_billion": _billion(row.get("total_liabilities")),
+            "total_equity_billion": _billion(row.get("total_equity")),
+            "debt_ratio_pct": row.get("debt_ratio_pct"),
+            "book_value_per_share": row.get("book_value_per_share"),
+            "roe_annualized_pct": row.get("roe_annualized_pct"),
+            "as_of": row.get("as_of"),
+            "source": row.get("source"),
+            "fetched_at": row.get("fetched_at"),
+        }
+        for row in rows
+    ]
+    latest = history[0]
+    notes: list[str] = []
+    if latest.get("statement_type") in ("basi", "bd", "fh"):
+        notes.append(
+            "金融／證券業財報欄位與一般業不同：毛利率、營業利益率等可能不適用；"
+            "營收採利息淨收益＋利息以外淨收益（銀行／金控）或收益（證券）。"
+        )
+    missing_labels = [
+        label
+        for field, label in (
+            ("revenue_billion", "營收"),
+            ("gross_margin_pct", "毛利率"),
+            ("operating_margin_pct", "營益率"),
+            ("net_margin_pct", "淨利率"),
+            ("eps", "EPS"),
+            ("roe_annualized_pct", "年化 ROE"),
+            ("debt_ratio_pct", "負債比"),
+            ("book_value_per_share", "每股淨值"),
+        )
+        if latest.get(field) is None
+    ]
+    if missing_labels:
+        notes.append("最新一季官方欄位未提供：" + "、".join(missing_labels))
+    return {
+        **base,
+        "available": True,
+        "latest": latest,
+        "history": history,
+        "note": (
+            "季報取自官方合併綜合損益表與資產負債表，數字為年初至今累計；"
+            "淨利率以歸屬母公司淨利計算，比率只在分子分母皆有值時計算。"
+        ),
+        "notes": notes,
+    }
+
+
 def get_fundamentals(symbol: str) -> dict:
-    """單一標的的基本面快照 ＋ 同市場自選清單的橫斷面表（來源與日期照實回傳）。"""
+    """單一標的基本面：估值快照、台股月營收與季度財報關鍵指標、同市場橫斷面表。"""
     from . import valuation
     from .strategies import DISCLAIMER
 
@@ -1672,11 +1836,13 @@ def get_fundamentals(symbol: str) -> dict:
             {"symbol": key, "market": market},
         )
     row = db.get_fundamentals(key)
-    if not row:
+    revenue_payload = _tw_revenue_payload(key, market)
+    financial_payload = _tw_financials_payload(key, market)
+    if not row and not revenue_payload.get("available") and not financial_payload.get("available"):
         raise QueryError(
             "data_not_available",
-            f"本機尚未取得 {key} 的基本面資料（本益比／股息殖利率）。"
-            "請確認後端已啟動，排程每 6 小時抓一次。",
+            f"本機尚未取得 {key} 的基本面資料（本益比／股息殖利率／股價淨值比），"
+            "台股官方月營收與季報也尚無資料。請確認後端已啟動，排程每 6 小時抓估值、每 12 小時抓月營收與季報。",
             {"symbol": key, "market": market},
         )
     table = valuation.watchlist_table(market)
@@ -1685,13 +1851,15 @@ def get_fundamentals(symbol: str) -> dict:
         "market": market,
         "market_label": table.get("market_label"),
         "fundamentals": {
-            "pe": row.get("pe"),
-            "dividend_yield": row.get("dividend_yield"),
-            "pb": row.get("pb"),
-            "as_of": row.get("as_of"),
-            "source": row.get("source"),
-            "fetched_at": row.get("fetched_at"),
+            "pe": row.get("pe") if row else None,
+            "dividend_yield": row.get("dividend_yield") if row else None,
+            "pb": row.get("pb") if row else None,
+            "as_of": row.get("as_of") if row else None,
+            "source": row.get("source") if row else None,
+            "fetched_at": row.get("fetched_at") if row else None,
         },
+        "monthly_revenue": revenue_payload,
+        "financials": financial_payload,
         "peer_table": table,
         "computed_at": int(time.time() * 1000),
         "disclaimer": DISCLAIMER,

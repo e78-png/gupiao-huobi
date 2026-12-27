@@ -602,8 +602,9 @@ def get_portfolio_allocation(strategy: str = "rebalance_allocation", lookback: i
     name="get_fundamentals",
     description=(
         "取得單一標的基本面：本益比、股息殖利率、股價淨值比、資料日期與來源，"
-        "以及同市場自選清單的中位數與逐檔比較表。"
-        "台股來源為 TWSE OpenAPI BWIBBU_ALL、美股為 yfinance；抓不到的欄位回 null，不填預設值。"
+        "以及同市場自選清單的中位數與逐檔比較表；台股另含月營收（年增／月增／累計年增）"
+        "與季度財報關鍵指標（營收、毛利率、營益率、淨利率、EPS、年化 ROE、負債比、每股淨值）。"
+        "來源為 TWSE／TPEx OpenAPI 與 yfinance；抓不到的欄位回 null，不填預設值。"
     ),
 )
 def get_fundamentals(symbol: str) -> dict:

@@ -693,6 +693,78 @@ export interface PeerTable {
   items: PeerRow[];
 }
 
+export interface MonthlyRevenueRow {
+  symbol: string;
+  name: string | null;
+  period: string;
+  market: string | null;
+  industry: string | null;
+  revenue_billion: number | null;
+  mom_pct: number | null;
+  yoy_pct: number | null;
+  cum_revenue_billion: number | null;
+  cum_yoy_pct: number | null;
+  as_of: string | null;
+  source: string | null;
+  fetched_at: number | null;
+}
+
+export interface SourceRef {
+  id: string;
+  label: string;
+  key_required?: boolean;
+}
+
+export interface MonthlyRevenuePayload {
+  available: boolean;
+  latest: MonthlyRevenueRow | null;
+  history: MonthlyRevenueRow[];
+  unit: string;
+  sources: SourceRef[];
+  note?: string;
+}
+
+export interface FinancialRow {
+  symbol: string;
+  name: string | null;
+  year: number;
+  season: number;
+  period: string;
+  period_label: string;
+  statement_type: string | null;
+  statement_label: string | null;
+  revenue_billion: number | null;
+  gross_profit_billion: number | null;
+  gross_margin_pct: number | null;
+  operating_income_billion: number | null;
+  operating_margin_pct: number | null;
+  pretax_income_billion: number | null;
+  net_income_billion: number | null;
+  parent_net_income_billion: number | null;
+  net_margin_pct: number | null;
+  eps: number | null;
+  total_assets_billion: number | null;
+  total_liabilities_billion: number | null;
+  total_equity_billion: number | null;
+  debt_ratio_pct: number | null;
+  book_value_per_share: number | null;
+  roe_annualized_pct: number | null;
+  as_of: string | null;
+  source: string | null;
+  fetched_at: number | null;
+}
+
+export interface FinancialsPayload {
+  available: boolean;
+  latest: FinancialRow | null;
+  history: FinancialRow[];
+  unit: string;
+  sources: SourceRef[];
+  note?: string;
+  notes?: string[];
+  formula?: string;
+}
+
 export interface FundamentalsPayload {
   symbol: string;
   market: string;
@@ -705,6 +777,8 @@ export interface FundamentalsPayload {
     source: string | null;
     fetched_at: number | null;
   };
+  monthly_revenue: MonthlyRevenuePayload;
+  financials: FinancialsPayload;
   peer_table: PeerTable;
   computed_at: number;
   disclaimer: string;

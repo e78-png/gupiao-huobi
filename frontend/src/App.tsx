@@ -25,6 +25,7 @@ import { MacroPanel } from "./components/panels/MacroPanel";
 import { SecFilingsPanel } from "./components/panels/SecFilingsPanel";
 import { OverviewPanel } from "./components/panels/OverviewPanel";
 import { GlobalFlowCard, TwFlowCard } from "./components/panels/FlowPanel";
+import { FundamentalsPanel } from "./components/panels/FundamentalsPanel";
 import { SettingsPanel } from "./components/panels/SettingsPanel";
 import { AgentPanel } from "./components/panels/AgentPanel";
 import { StickyNotesPanel } from "./components/panels/StickyNotesPanel";
@@ -1435,6 +1436,19 @@ export function App() {
                 ) : null}
               </Panel>
               </div>
+
+              <Panel
+                title="基本面"
+                panelKey="fundamentals"
+                open={panels.fundamentals !== false}
+                onToggle={togglePanel}
+              >
+                <FundamentalsPanel
+                  symbol={currentSymbol}
+                  market={market}
+                  refreshKey={refreshKey}
+                />
+              </Panel>
 
               {/* 手機：報價明細放到圖表下方，首屏留給圖表 */}
               <div className="xl:hidden">

@@ -178,8 +178,8 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "基本面資料來源與欄位",
     tab: "策略",
     text:
-      "基本面快照：台股上市用 TWSE OpenAPI BWIBBU_ALL、上櫃用 TPEx OpenAPI、美股用 yfinance；欄位含本益比 pe、股息殖利率 dividend_yield、股價淨值比 pb、資料日期 as_of，並與同市場自選清單中位數比較。低本益比或高殖利率可能是基本面惡化（價值陷阱），不能單獨當買賣依據。",
-    keywords: ["基本面", "本益比", "pe", "殖利率", "股息", "股利", "淨值比", "pb", "valuation", "價值", "中位數"],
+      "基本面快照：台股上市用 TWSE OpenAPI BWIBBU_ALL、上櫃用 TPEx OpenAPI、美股用 yfinance；欄位含本益比 pe、股息殖利率 dividend_yield、股價淨值比 pb、資料日期 as_of，並與同市場自選清單中位數比較。台股另從 TWSE／TPEx OpenAPI 抓月營收（當月營收、月增、年增、累計年增）與季報（營收、毛利率、營益率、淨利率、EPS、年化 ROE、負債比、每股淨值）；金融／證券業欄位不同，缺值保留 null 不補預設值。低本益比或高殖利率可能是基本面惡化（價值陷阱），不能單獨當買賣依據。",
+    keywords: ["基本面", "本益比", "pe", "殖利率", "股息", "股利", "淨值比", "pb", "valuation", "價值", "中位數", "月營收", "營收", "毛利率", "營益率", "淨利率", "每股盈餘", "eps", "roe", "負債比"],
   },
   {
     id: "faq_news_events",
