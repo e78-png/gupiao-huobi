@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import db, indicators, news_intel
+from . import db, indicators, news_intel, paper
 from .providers import translate, worldnews
 from .config import (
     BINANCE_REST_INTERVAL_SECONDS,
@@ -592,13 +595,72 @@ async def paper_order_cancel(order_id: str) -> dict:
         )
 
 
-@app.post("/api/paper/reset")
-async def paper_reset(payload: dict) -> dict:
-    """重設虛擬帳戶（可自訂初始台幣／美元現金），並清空委託與持倉。"""
-    from . import paper
+class PaperResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
+    initial_twd: float = Field(
+        default=paper.DEFAULT_TWD,
+        ge=paper.MIN_TWD,
+        le=paper.MAX_TWD,
+        allow_inf_nan=False,
+    )
+    initial_usd: float = Field(
+        default=paper.DEFAULT_USD,
+        ge=paper.MIN_USD,
+        le=paper.MAX_USD,
+        allow_inf_nan=False,
+    )
+
+    @field_validator("initial_twd", "initial_usd", mode="before")
+    @classmethod
+    def _numeric_only(cls, value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("必須是數字")
+        return value
+
+
+def _is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    candidate = host.strip().lower()
+    if candidate == "localhost":
+        return True
     try:
-        return paper.reset_account(payload)
+        return ipaddress.ip_address(candidate).is_loopback
+    except ValueError:
+        return False
+
+
+def require_paper_reset_access(request: Request) -> None:
+    client_host = request.client.host if request.client else ""
+    if not _is_loopback_host(client_host):
+        raise HTTPException(status_code=403, detail="僅允許本機呼叫虛擬帳戶重設")
+    origin = (request.headers.get("origin") or "").strip()
+    if not origin:
+        return
+    parsed = urlsplit(origin)
+    if parsed.scheme not in ("http", "https") or not _is_loopback_host(parsed.hostname):
+        raise HTTPException(status_code=403, detail="不允許跨來源重設虛擬帳戶")
+    host_header = (request.headers.get("host") or "").strip().lower()
+    if parsed.netloc.lower() == host_header:
+        return
+    allowed = {"http://localhost:5173", "http://127.0.0.1:5173"}
+    for item in CORS_ORIGINS:
+        item_host = urlsplit(item).hostname
+        if _is_loopback_host(item_host):
+            allowed.add(item.rstrip("/").lower())
+    if origin.rstrip("/").lower() not in allowed:
+        raise HTTPException(status_code=403, detail="不允許跨來源重設虛擬帳戶")
+
+
+@app.post("/api/paper/reset")
+async def paper_reset(
+    body: PaperResetRequest,
+    _access: None = Depends(require_paper_reset_access),
+) -> dict:
+    """重設虛擬帳戶（限本機或受信任本機來源）；只接受初始現金欄位。"""
+    try:
+        return paper.reset_account(body.model_dump())
     except paper.PaperError as err:
         raise HTTPException(
             status_code=400,
