@@ -296,9 +296,13 @@ export function App() {
   const marketRef = useRef(market);
   const symbolRef = useRef(selected);
   const settingsRef = useRef(settings);
+  const intervalsRef = useRef(intervals);
+  const candlesErrorRef = useRef(candlesError);
   marketRef.current = market;
   symbolRef.current = selected;
   settingsRef.current = settings;
+  intervalsRef.current = intervals;
+  candlesErrorRef.current = candlesError;
 
   const applyQuote = useCallback((quote: Quote) => {
     setSymbols((prev) => {
@@ -495,7 +499,7 @@ export function App() {
     const symbol = selected[market];
     if (!symbol) return;
     let alive = true;
-    setCandlesError(null);
+    if (candlesErrorRef.current !== null) setCandlesError(null);
     api
       .candles(
         symbol,
@@ -543,21 +547,20 @@ export function App() {
 
   /* 設定裡改各市場預設週期時同步到目前週期；該市場不支援的值退回第一個可用週期 */
   useEffect(() => {
-    setIntervals((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const key of MARKET_ORDER) {
-        const allowed = symbols?.intervals?.[key];
-        const wanted = settings.chart.intervals[key] || "1d";
-        const valid =
-          allowed && allowed.length > 0 && !allowed.includes(wanted) ? allowed[0] : wanted;
-        if (valid && next[key] !== valid) {
-          next[key] = valid;
-          changed = true;
-        }
+    const prev = intervalsRef.current;
+    const next: Record<MarketKey, string> = { ...prev };
+    let changed = false;
+    for (const key of MARKET_ORDER) {
+      const allowed = symbols?.intervals?.[key];
+      const wanted = settings.chart.intervals[key] || "1d";
+      const valid =
+        allowed && allowed.length > 0 && !allowed.includes(wanted) ? allowed[0] : wanted;
+      if (valid && next[key] !== valid) {
+        next[key] = valid;
+        changed = true;
       }
-      return changed ? next : prev;
-    });
+    }
+    if (changed) setIntervals(next);
   }, [settings.chart.intervals, symbols]);
 
   /* 設定面板增刪已套用策略時，同步回圖表疊加狀態 */
