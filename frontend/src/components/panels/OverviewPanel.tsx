@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   BarChartIcon,
   ChevronDownIcon,
@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
 import { digitsOf, formatDateTime, num, signed, toneClass } from "../../lib/format";
+import { useLiveQuotesBatched } from "../../lib/live-quotes";
 import type {
   MarketKey,
   OverviewBrief,
@@ -402,7 +403,7 @@ function tileLabels(
   return { primary: item.symbol, secondary: item.name };
 }
 
-function HeatTile({
+function HeatTileInner({
   marketKey,
   item,
   onOpen,
@@ -473,6 +474,33 @@ function HeatTile({
     </button>
   );
 }
+
+/* 整份報價每秒合併一次，但實際有跳動的磚只占少數；比較顯示欄位與走勢端點，沒變就不重畫 */
+const HeatTile = memo(
+  HeatTileInner,
+  (prev, next) => {
+    if (prev.marketKey !== next.marketKey || prev.onOpen !== next.onOpen) return false;
+    const a = prev.item;
+    const b = next.item;
+    if (
+      a.symbol !== b.symbol ||
+      a.name !== b.name ||
+      a.price !== b.price ||
+      a.change !== b.change ||
+      a.change_pct !== b.change_pct ||
+      a.as_of !== b.as_of ||
+      a.source !== b.source ||
+      a.delayed !== b.delayed ||
+      a.spark.length !== b.spark.length
+    ) {
+      return false;
+    }
+    for (let index = 0; index < a.spark.length; index += 1) {
+      if (a.spark[index] !== b.spark[index]) return false;
+    }
+    return true;
+  },
+);
 
 function MarketSection({
   market,
@@ -595,17 +623,21 @@ export function OverviewPanel({ symbols, onOpen, refreshKey = 0 }: Props) {
     return () => window.clearInterval(timer);
   }, []);
 
-  /* 即時報價：SSE 推播會更新 symbols，這裡把比較新的蓋到總覽快照上 */
+  /* 即時報價：SSE 推播進外部 store，這裡把比較新的蓋到總覽快照上；
+     數百個磚整頁重畫成本高，所以每秒同步一次就好 */
+  const liveQuotes = useLiveQuotesBatched();
   const liveMap = useMemo(() => {
     const map: Record<string, Quote> = {};
-    if (!symbols) return map;
-    MARKET_KEYS.forEach((key) => {
-      (symbols[key] ?? []).forEach((item) => {
-        if (item.quote) map[item.quote.symbol] = item.quote;
+    if (symbols) {
+      MARKET_KEYS.forEach((key) => {
+        (symbols[key] ?? []).forEach((item) => {
+          if (item.quote) map[item.quote.symbol] = item.quote;
+        });
       });
-    });
+    }
+    Object.assign(map, liveQuotes);
     return map;
-  }, [symbols]);
+  }, [symbols, liveQuotes]);
 
   const markets = useMemo<OverviewMarket[]>(() => {
     if (!payload) return [];

@@ -17,6 +17,7 @@ import { ScreenerPanel } from "./components/panels/ScreenerPanel";
 import { StrategyPanel } from "./components/panels/StrategyPanel";
 import { TutorialWorkbench } from "./components/panels/TutorialWorkbench";
 import { Watchlist, itemSymbol } from "./components/panels/Watchlist";
+import { LiveSelectedQuote } from "./components/panels/LiveQuote";
 import { AnalysisPanel } from "./components/panels/AnalysisPanel";
 import { BacktestPanel } from "./components/panels/BacktestPanel";
 import { ChartControls } from "./components/panels/ChartControls";
@@ -46,6 +47,7 @@ import { buildOverlayView } from "./lib/annotations";
 import { applyLiveQuote } from "./lib/realtime";
 import { STATIC_MODE, loadMeta, type StaticMeta } from "./lib/static";
 import { useReadLater } from "./lib/read-later";
+import { publishQuote, seedLiveQuotes } from "./lib/live-quotes";
 import { CURRENT_VERSION, checkLatestRelease, type VersionResult } from "./lib/version";
 import { cn } from "./lib/utils";
 import { formatDateTime } from "./lib/format";
@@ -193,8 +195,6 @@ export function App() {
     quote: Quote | null;
   } | null>(null);
   const [candlesError, setCandlesError] = useState<string | null>(null);
-  /** 目前選取標的的最新報價，用来即時推著最後一根 K 線走 */
-  const [liveQuote, setLiveQuote] = useState<Quote | null>(null);
   /** K 線重抓計數：SSE 的 candles 事件與定時器都會推到它 */
   const [candlesTick, setCandlesTick] = useState(0);
   const [health, setHealth] = useState<Health | null>(null);
@@ -278,19 +278,9 @@ export function App() {
     items.find((item) => itemSymbol(item) === currentSymbol) ??
     pickedItems[`${market}:${currentSymbol}`] ??
     null;
-  const rawQuote = liveQuote ?? candles?.quote ?? currentItem?.quote ?? null;
-  const quote = rawQuote && rawQuote.symbol === currentSymbol ? rawQuote : null;
-  // 報價一路走，最後一根 K 線也要跟著走，不然圖表看起來像卡住。
-  // 換股時新報價會先到、K 線後到，所以代號對不上就先不要疊，
-  // 否則新標的的價會蓋到舊標的的最後一根上。
-  const liveBars = useMemo(
-    () =>
-      candles && quote && candles.symbol === quote.symbol
-        ? applyLiveQuote(candles.bars, quote) ?? []
-        : candles?.bars ?? [],
-    [candles, quote],
-  );
-  const intervalOptions = symbols?.intervals?.[market] ?? ["1d"];
+  const symbolIntervals = symbols?.intervals;
+  const intervalOptions = symbolIntervals?.[market] ?? ["1d"];
+  const quoteFallback = candles?.quote ?? currentItem?.quote ?? null;
   const newsMarket = NEWS_MARKET[market];
 
   const marketRef = useRef(market);
@@ -304,27 +294,6 @@ export function App() {
   intervalsRef.current = intervals;
   candlesErrorRef.current = candlesError;
 
-  const applyQuote = useCallback((quote: Quote) => {
-    setSymbols((prev) => {
-      if (!prev) return prev;
-      let changed = false;
-      const next: SymbolsPayload = { ...prev };
-      MARKET_ORDER.forEach((key) => {
-        const list = prev[key] ?? [];
-        const index = list.findIndex((item) => itemSymbol(item) === quote.symbol);
-        if (index >= 0) {
-          const copy = list.slice();
-          copy[index] = { ...copy[index], quote };
-          next[key] = copy;
-          changed = true;
-        }
-      });
-      return changed ? next : prev;
-    });
-    const selectedSymbol = symbolRef.current[marketRef.current];
-    if (selectedSymbol === quote.symbol) setLiveQuote(quote);
-  }, []);
-
   /* 初始載入：標的清單 */
   useEffect(() => {
     let alive = true;
@@ -332,6 +301,11 @@ export function App() {
       .symbols()
       .then((data) => {
         if (!alive) return;
+        seedLiveQuotes(
+          MARKET_ORDER.flatMap((key) =>
+            (data[key] ?? []).map((item) => item.quote).filter((quote): quote is Quote => Boolean(quote)),
+          ),
+        );
         setSymbols(data);
         setSelected((prev) => {
           const next = { ...prev };
@@ -455,7 +429,7 @@ export function App() {
     source.addEventListener("hello", () => setConn("live"));
     source.addEventListener("quote", (event) => {
       try {
-        applyQuote(JSON.parse((event as MessageEvent).data) as Quote);
+        publishQuote(JSON.parse((event as MessageEvent).data) as Quote);
       } catch {
         /* 忽略壞掉的 payload */
       }
@@ -484,15 +458,27 @@ export function App() {
         .catch(() => undefined);
     });
     // 後端排程把新的 K 線寫進資料庫時會廣播，圖表立刻跟著重算。
-    source.addEventListener("candles", () => {
-      setCandlesTick((tick) => tick + 1);
+    // 只理目前選到的那一檔與週期；其他市場／標的的廣播不要一直重抓整頁 K 線。
+    source.addEventListener("candles", (event) => {
+      try {
+        const payload = JSON.parse((event as MessageEvent).data) as {
+          symbol?: string;
+          interval?: string;
+        };
+        const currentMarket = marketRef.current;
+        if (!payload.symbol || payload.symbol !== symbolRef.current[currentMarket]) return;
+        if (payload.interval && payload.interval !== intervalsRef.current[currentMarket]) return;
+        setCandlesTick((tick) => tick + 1);
+      } catch {
+        /* 忽略壞掉的 payload */
+      }
     });
     source.onerror = () => setConn("offline");
 
     return () => {
       source?.close();
     };
-  }, [applyQuote]);
+  }, []);
 
   /* K 線 */
   useEffect(() => {
@@ -516,8 +502,7 @@ export function App() {
           indicators: data.indicators ?? null,
           quote: data.quote ?? null,
         });
-        if (data.quote) applyQuote(data.quote);
-        if (data.quote && symbol === data.quote.symbol) setLiveQuote(data.quote);
+        if (data.quote) publishQuote(data.quote);
       })
       .catch((error) => {
         if (!alive) return;
@@ -531,7 +516,6 @@ export function App() {
     market,
     selected,
     intervals,
-    applyQuote,
     settings.indicators.maPeriods,
     settings.indicators.rsiPeriod,
     candlesTick,
@@ -545,13 +529,15 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [settings.data.autoRefresh, settings.data.refreshSeconds]);
 
-  /* 設定裡改各市場預設週期時同步到目前週期；該市場不支援的值退回第一個可用週期 */
+  /* 設定裡改各市場預設週期時同步到目前週期；該市場不支援的值退回第一個可用週期。
+     只依賴 symbols.intervals，避免高頻報價或其他 symbols 欄位變動時白跑迴圈；
+     passive effect 內只在真的有變時才 setState，避免多餘排程。 */
   useEffect(() => {
     const prev = intervalsRef.current;
     const next: Record<MarketKey, string> = { ...prev };
     let changed = false;
     for (const key of MARKET_ORDER) {
-      const allowed = symbols?.intervals?.[key];
+      const allowed = symbolIntervals?.[key];
       const wanted = settings.chart.intervals[key] || "1d";
       const valid =
         allowed && allowed.length > 0 && !allowed.includes(wanted) ? allowed[0] : wanted;
@@ -561,16 +547,16 @@ export function App() {
       }
     }
     if (changed) setIntervals(next);
-  }, [settings.chart.intervals, symbols]);
+  }, [settings.chart.intervals, symbolIntervals]);
 
   /* 設定面板增刪已套用策略時，同步回圖表疊加狀態 */
+  const activeStrategiesRef = useRef(activeStrategies);
+  activeStrategiesRef.current = activeStrategies;
   useEffect(() => {
-    setActiveStrategies((prev) => {
-      const next = settings.strategies.active;
-      return prev.length === next.length && prev.every((item, index) => item === next[index])
-        ? prev
-        : next;
-    });
+    const next = settings.strategies.active;
+    const prev = activeStrategiesRef.current;
+    const same = prev.length === next.length && prev.every((item, index) => item === next[index]);
+    if (!same) setActiveStrategies(next);
   }, [settings.strategies.active]);
 
   /* 新聞（新聞分頁與行情分頁的新聞快訊需要時才抓） */
@@ -1237,38 +1223,46 @@ export function App() {
 
               {/* 桌機：報價＋明細一張卡；手機：只留精簡一行，明細移到圖表下方，首屏留給圖表 */}
               <div className="hidden xl:block" data-tour="quote-quote">
-                <QuoteCard
-                  item={currentItem}
-                  quote={quote}
-                  marketLabel={marketLabel}
-                  symbol={currentSymbol}
-                  delayed={marketDelayed}
-                  note={marketNote}
-                  avgVolume={avgVolume}
-                  detailOpen={panels.detail !== false}
-                  onDetailChange={(open) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      layout: {
-                        ...prev.layout,
-                        panels: { ...prev.layout.panels, detail: open },
-                      },
-                    }))
-                  }
-                />
-              </div>
-              <div className="xl:hidden" data-tour="quote-quote">
-                <Card className="rise">
-                  <CardContent className="px-3 py-2">
-                    <QuoteSummary
+                <LiveSelectedQuote symbol={currentSymbol} fallback={quoteFallback}>
+                  {(quote) => (
+                    <QuoteCard
                       item={currentItem}
                       quote={quote}
                       marketLabel={marketLabel}
                       symbol={currentSymbol}
                       delayed={marketDelayed}
                       note={marketNote}
-                      compact
+                      avgVolume={avgVolume}
+                      detailOpen={panels.detail !== false}
+                      onDetailChange={(open) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          layout: {
+                            ...prev.layout,
+                            panels: { ...prev.layout.panels, detail: open },
+                          },
+                        }))
+                      }
                     />
+                  )}
+                </LiveSelectedQuote>
+              </div>
+              <div className="xl:hidden" data-tour="quote-quote">
+                <Card className="rise">
+                  <CardContent className="px-3 py-2">
+                    <LiveSelectedQuote symbol={currentSymbol} fallback={quoteFallback}>
+                      {(quote) => (
+                        <QuoteSummary
+                          item={currentItem}
+                          quote={quote}
+                          marketLabel={marketLabel}
+                          symbol={currentSymbol}
+                          delayed={marketDelayed}
+                          note={marketNote}
+                          compact
+                        />
+                      )}
+                    </LiveSelectedQuote>
                   </CardContent>
                 </Card>
               </div>
@@ -1463,25 +1457,34 @@ export function App() {
                   {candlesError ? (
                     <p className="py-6 text-label text-fg-3">{candlesError}</p>
                   ) : candles && candles.bars.length > 0 ? (
-                    <CandleChart
-                      bars={liveBars}
-                      indicators={candles.indicators}
-                      interval={intervals[market]}
-                      overlays={overlays}
-                      activeStrategies={activeStrategies}
-                      strategyNames={strategyNames}
-                      hoveredAnnotationId={hoveredAnnotationId}
-                      pulse={pulse}
-                      motionEnabled={motionEnabled}
-                      chartType={settings.chart.type}
-                      showGrid={settings.chart.grid}
-                      showVolume={settings.chart.volume}
-                      showCrosshairLegend={settings.chart.crosshairLegend}
-                      maPeriods={settings.indicators.maPeriods}
-                      extraSeries={extraSeries}
-                      theme={settings.layout.theme}
-                      fill={chartFill}
-                    />
+                    /* 報價走一步，最後一根 K 線也跟著走；換股時代號對不上就先不疊，免得新價蓋到舊線 */
+                    <LiveSelectedQuote symbol={currentSymbol} fallback={quoteFallback}>
+                      {(quote) => (
+                        <CandleChart
+                          bars={
+                            quote && candles.symbol === quote.symbol
+                              ? applyLiveQuote(candles.bars, quote) ?? []
+                              : candles.bars
+                          }
+                          indicators={candles.indicators}
+                          interval={intervals[market]}
+                          overlays={overlays}
+                          activeStrategies={activeStrategies}
+                          strategyNames={strategyNames}
+                          hoveredAnnotationId={hoveredAnnotationId}
+                          pulse={pulse}
+                          motionEnabled={motionEnabled}
+                          chartType={settings.chart.type}
+                          showGrid={settings.chart.grid}
+                          showVolume={settings.chart.volume}
+                          showCrosshairLegend={settings.chart.crosshairLegend}
+                          maPeriods={settings.indicators.maPeriods}
+                          extraSeries={extraSeries}
+                          theme={settings.layout.theme}
+                          fill={chartFill}
+                        />
+                      )}
+                    </LiveSelectedQuote>
                   ) : (
                     <p className="py-6 text-label text-fg-3">尚未提供</p>
                   )}
@@ -1522,11 +1525,15 @@ export function App() {
               <div className="xl:hidden">
                 <div className="rounded-panel border border-line bg-ink-900 px-4 py-3">
                   <p className="mb-1 text-label font-bold text-fg-3">報價明細</p>
-                  <QuoteDetail
-                    quote={quote}
-                    symbol={currentSymbol}
-                    avgVolume={avgVolume}
-                  />
+                  <LiveSelectedQuote symbol={currentSymbol} fallback={quoteFallback}>
+                    {(quote) => (
+                      <QuoteDetail
+                        quote={quote}
+                        symbol={currentSymbol}
+                        avgVolume={avgVolume}
+                      />
+                    )}
+                  </LiveSelectedQuote>
                 </div>
               </div>
             </div>

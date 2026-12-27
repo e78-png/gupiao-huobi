@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
 import { formatDateTime, num, signed, toneClass } from "../../lib/format";
+import { useLiveQuotesBatched } from "../../lib/live-quotes";
 import type {
   MarketKey,
   PaperOrder,
@@ -212,6 +213,8 @@ export function PaperTradingPanel({ symbols, strategies, currentSymbol, refreshK
   const [resetError, setResetError] = useState<string | null>(null);
 
   const formRef = useRef<HTMLDivElement | null>(null);
+  // 選單有數百個標的，跟高頻推播同步重畫會卡住主執行緒；每秒更新一次報價即可
+  const liveQuotes = useLiveQuotesBatched();
 
   const options = useMemo<SymbolOption[]>(() => {
     if (!symbols) return [];
@@ -221,17 +224,18 @@ export function PaperTradingPanel({ symbols, strategies, currentSymbol, refreshK
       rows.forEach((item) => {
         const symbol = String(item.code ?? item.symbol ?? "");
         if (!symbol) return;
+        const quote = liveQuotes[symbol] ?? item.quote;
         out.push({
           market,
           symbol,
           name: item.name || symbol,
-          price: typeof item.quote?.price === "number" ? item.quote.price : null,
-          changePct: typeof item.quote?.change_pct === "number" ? item.quote.change_pct : null,
+          price: typeof quote?.price === "number" ? quote.price : null,
+          changePct: typeof quote?.change_pct === "number" ? quote.change_pct : null,
         });
       });
     });
     return out;
-  }, [symbols]);
+  }, [symbols, liveQuotes]);
 
   // 第一次有清單時，預設帶入目前行情頁的標的（沒有就第一個台股）
   useEffect(() => {

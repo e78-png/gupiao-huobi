@@ -4,6 +4,7 @@ import { TickerPriceChange } from "../kibo/ticker";
 import { api } from "../../lib/api";
 import { cn } from "../../lib/utils";
 import { digitsOf, num, signed } from "../../lib/format";
+import { useLiveQuote, useLiveQuotes } from "../../lib/live-quotes";
 import type { ListItem, SearchSymbolsPayload } from "../../types";
 
 export function itemSymbol(item: ListItem): string {
@@ -54,6 +55,75 @@ function itemMeta(item: ListItem): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** 單列只訂閱自己的代號：其他標的跳動不會讓整張清單重畫 */
+function WatchRow({
+  item,
+  active,
+  showMeta,
+  onPick,
+}: {
+  item: ListItem;
+  active: boolean;
+  showMeta: boolean;
+  onPick: () => void;
+}) {
+  const symbol = itemSymbol(item);
+  const live = useLiveQuote(symbol);
+  const quote = live ?? item.quote ?? null;
+  const digits = digitsOf(quote?.price ?? null);
+  const changePct = quote?.change_pct ?? null;
+  const change = quote?.change ?? null;
+  const meta = showMeta ? itemMeta(item) : "";
+
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "t-fast flex w-full items-center justify-between gap-3 border-b border-line/60 px-4 py-2 text-left",
+        active ? "bg-ink-800 shadow-[inset_2px_0_0_#d9a441]" : "hover:bg-ink-800",
+      )}
+    >
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-body font-medium leading-tight text-fg">
+          {item.name}
+        </span>
+        <span className="mono truncate text-label leading-tight text-fg-3">
+          {symbol}
+          {meta ? <span className="ml-1.5 font-sans text-fg-3">{meta}</span> : null}
+        </span>
+      </span>
+
+      <span className="flex shrink-0 items-baseline gap-2">
+        <span className="mono tnum text-body font-medium leading-tight text-fg">
+          {quote?.price === null || quote?.price === undefined
+            ? "尚未提供"
+            : num(quote.price, digits)}
+        </span>
+        <span className="flex w-[62px] flex-col items-end">
+          {change === null || change === undefined ? (
+            <span className="text-label leading-tight text-fg-3">—</span>
+          ) : (
+            <span className="mono tnum text-label leading-tight text-fg-2">
+              {signed(change, digits)}
+            </span>
+          )}
+          {changePct === null ? (
+            <span className="text-label leading-tight text-fg-3">—</span>
+          ) : (
+            <TickerPriceChange
+              change={changePct}
+              isPercent
+              className="text-label leading-tight"
+            />
+          )}
+        </span>
+      </span>
+    </button>
+  );
 }
 
 /**
@@ -159,6 +229,8 @@ export function Watchlist({
   }, [groups]);
 
   const group = visibleGroups.find((item) => item.id === (activeGroup ?? "")) ?? null;
+  // 只有依漲跌排序時才需要整張清單跟著報價重排；預設排序由各列自己訂閱
+  const liveQuotes = useLiveQuotes(sort === "change" && !searchActive);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -173,15 +245,15 @@ export function Watchlist({
     });
     if (sort === "change") {
       out = [...out].sort((a, b) => {
-        const av = a.quote?.change_pct ?? null;
-        const bv = b.quote?.change_pct ?? null;
+        const av = (liveQuotes[itemSymbol(a)] ?? a.quote)?.change_pct ?? null;
+        const bv = (liveQuotes[itemSymbol(b)] ?? b.quote)?.change_pct ?? null;
         if (av === null) return 1;
         if (bv === null) return -1;
         return bv - av;
       });
     }
     return out;
-  }, [items, query, sort, group]);
+  }, [items, query, sort, group, liveQuotes]);
 
   const boards = catalog?.facets.boards?.length ? catalog.facets.boards : BOARD_FALLBACK;
   const industries = catalog?.facets.industries ?? [];
@@ -189,65 +261,6 @@ export function Watchlist({
     searchActive && (searching || trimmedQuery !== debouncedQuery);
   const searchRows = catalog?.items ?? [];
   const shownRows = searchActive ? searchRows : rows;
-
-  const renderRow = (item: ListItem, pick: () => void) => {
-    const symbol = itemSymbol(item);
-    const quote = item.quote ?? null;
-    const active = symbol === selected;
-    const digits = digitsOf(quote?.price ?? null);
-    const changePct = quote?.change_pct ?? null;
-    const change = quote?.change ?? null;
-    const meta = catalogSearch ? itemMeta(item) : "";
-
-    return (
-      <button
-        key={symbol}
-        type="button"
-        onClick={pick}
-        aria-current={active ? "true" : undefined}
-        className={cn(
-          "t-fast flex w-full items-center justify-between gap-3 border-b border-line/60 px-4 py-2 text-left",
-          active ? "bg-ink-800 shadow-[inset_2px_0_0_#d9a441]" : "hover:bg-ink-800",
-        )}
-      >
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-body font-medium leading-tight text-fg">
-            {item.name}
-          </span>
-          <span className="mono truncate text-label leading-tight text-fg-3">
-            {symbol}
-            {meta ? <span className="ml-1.5 font-sans text-fg-3">{meta}</span> : null}
-          </span>
-        </span>
-
-        <span className="flex shrink-0 items-baseline gap-2">
-          <span className="mono tnum text-body font-medium leading-tight text-fg">
-            {quote?.price === null || quote?.price === undefined
-              ? "尚未提供"
-              : num(quote.price, digits)}
-          </span>
-          <span className="flex w-[62px] flex-col items-end">
-            {change === null || change === undefined ? (
-              <span className="text-label leading-tight text-fg-3">—</span>
-            ) : (
-              <span className="mono tnum text-label leading-tight text-fg-2">
-                {signed(change, digits)}
-              </span>
-            )}
-            {changePct === null ? (
-              <span className="text-label leading-tight text-fg-3">—</span>
-            ) : (
-              <TickerPriceChange
-                change={changePct}
-                isPercent
-                className="text-label leading-tight"
-              />
-            )}
-          </span>
-        </span>
-      </button>
-    );
-  };
 
   return (
     <div className="flex flex-col">
@@ -413,15 +426,24 @@ export function Watchlist({
       ) : null}
 
       {!pending
-        ? shownRows.map((item) =>
-            renderRow(item, () =>
-              searchActive
-                ? onPickItem
-                  ? onPickItem(item)
-                  : onSelect(itemSymbol(item))
-                : onSelect(itemSymbol(item)),
-            ),
-          )
+        ? shownRows.map((item) => {
+            const symbol = itemSymbol(item);
+            return (
+              <WatchRow
+                key={symbol}
+                item={item}
+                active={symbol === selected}
+                showMeta={catalogSearch}
+                onPick={() =>
+                  searchActive
+                    ? onPickItem
+                      ? onPickItem(item)
+                      : onSelect(symbol)
+                    : onSelect(symbol)
+                }
+              />
+            );
+          })
         : null}
 
       {searchActive && !pending && catalog && catalog.total > catalog.count ? (
