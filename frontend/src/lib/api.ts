@@ -297,11 +297,13 @@ const liveApi = {
   /* 投資策略與圖表疊加（2026-12-13 規格） */
   strategies: async () =>
     normalizeStrategies(await getJson<unknown>("/api/strategies")),
-  signals: async (symbol: string, strategy?: string) =>
+  signals: async (symbol: string, strategy?: string, interval = "1d") =>
     normalizeSignals(
       await getJson<unknown>(
         "/api/signals?symbol=" +
           encodeURIComponent(symbol) +
+          "&interval=" +
+          encodeURIComponent(interval) +
           (strategy ? "&strategy=" + encodeURIComponent(strategy) : ""),
       ),
     ),
@@ -316,7 +318,13 @@ const liveApi = {
           limit,
       ),
     ),
-  backtest: async (symbol: string, strategy: string, interval: string, limit = 300) =>
+  backtest: async (
+    symbol: string,
+    strategy: string,
+    interval: string,
+    limit = 300,
+    params: Record<string, number> = {},
+  ) =>
     normalizeBacktest(
       await getJson<unknown>(
         "/api/backtest?symbol=" +
@@ -326,7 +334,9 @@ const liveApi = {
           "&interval=" +
           encodeURIComponent(interval) +
           "&limit=" +
-          limit,
+          limit +
+          "&params=" +
+          encodeURIComponent(Object.keys(params).length > 0 ? JSON.stringify(params) : ""),
       ),
     ),
   tutorial: async (symbol: string, strategy: string, interval: string, limit = 400) =>
@@ -443,13 +453,15 @@ function writeLocalReadLater(items: ReadLaterItem[]): void {
   }
 }
 
+export type ApiClient = typeof liveApi;
+
 /**
  * Pages 靜態版：讀 GitHub Actions 產出的 JSON 快照。
  *
  * 快照 JSON 的形狀與 /api/… 一致，所以同樣走正規化層；
  * 抓不到就是抓不到（下 ApiError），介面顯示「尚未提供」與原因。
  */
-const staticApi = {
+const staticApi: ApiClient = {
   health: async (): Promise<Health> => {
     const meta = await loadMeta();
     const symbols = meta.symbols ?? {};
@@ -461,6 +473,7 @@ const staticApi = {
       twse_symbols: (symbols.twse ?? []).length,
       us_symbols: (symbols.us ?? []).length,
       crypto_symbols: (symbols.crypto ?? []).length,
+      gold_symbols: (symbols.gold ?? []).length,
       sse_clients: 0,
     };
   },
@@ -635,6 +648,14 @@ const staticApi = {
     };
   },
   overview: async (): Promise<OverviewPayload> => {
+    try {
+      const snapshot = await fetchData("/overview.json");
+      if (Array.isArray(snapshot.markets) && snapshot.markets.length > 0) {
+        return snapshot as unknown as OverviewPayload;
+      }
+    } catch {
+      /* 舊版快照沒有 overview.json 時，用 meta 與自選清單自行組裝 */
+    }
     const meta = await loadMeta();
     const symbols = meta.symbols ?? {};
     const watch = meta.watchlist ?? {};
@@ -780,17 +801,89 @@ const staticApi = {
   },
   events: async (query = "economy", limit = 100) => {
     const data = await fetchData("/events.json");
+    const key = (query || "economy").trim() || "economy";
+    const categories = Array.isArray(data.categories)
+      ? (data.categories as NonNullable<EventsPayload["categories"]>)
+      : [];
+    const allArticles = Array.isArray(data.articles)
+      ? (data.articles as Record<string, unknown>[])
+      : [];
+    const articles = allArticles.filter(
+      (row) => String(row.query ?? "economy") === key,
+    );
+    const grouped = new Map<string, Record<string, unknown>>();
+    articles.forEach((row) => {
+      const code = String(row.country ?? "");
+      const entry = grouped.get(code) ?? {
+        country: code,
+        country_name: row.country_name ?? code,
+        lat: row.lat ?? null,
+        lon: row.lon ?? null,
+        count: 0,
+        title: row.title ?? null,
+        link: row.link ?? null,
+        published_at: row.published_at ?? null,
+      };
+      entry.count = Number(entry.count ?? 0) + 1;
+      grouped.set(code, entry);
+    });
+    const snapshotItems = Array.isArray(data.items) ? (data.items as unknown[]) : [];
+    const items =
+      key === "economy" && snapshotItems.length > 0
+        ? snapshotItems
+        : [...grouped.values()].sort(
+            (a, b) =>
+              Number(b.count ?? 0) - Number(a.count ?? 0) ||
+              String(a.country ?? "").localeCompare(String(b.country ?? "")),
+          );
+    const category = categories.find((item) => item.query === key);
     return {
-      query,
-      count: Number(data.count ?? 0),
-      countries: Number(data.countries ?? 0),
+      query: key,
+      label:
+        category?.label ??
+        (key === "economy" && typeof data.label === "string" ? data.label : key),
+      categories,
+      count: articles.length || (key === "economy" ? Number(data.count ?? 0) : 0),
+      countries: items.length,
       updated_at: Number(data.updated_at ?? 0),
-      items: ((data.items ?? []) as unknown[]).slice(0, limit),
-      articles: ((data.articles ?? []) as unknown[]).slice(0, limit),
+      items: items.slice(0, limit),
+      articles: articles.slice(0, limit),
     } as unknown as EventsPayload;
   },
-  gold: async () => {
-    throw new ApiError("靜態版沒有黃金即時報價（需本機後端）。", 404);
+  worldNews: async (category = "", limit = 60): Promise<WorldNewsPayload> => {
+    const data = await fetchData("/world-news.json");
+    const all = Array.isArray(data.items)
+      ? (data.items as WorldNewsPayload["items"])
+      : [];
+    const key = category.trim();
+    const filtered = key ? all.filter((item) => String(item.category ?? "") === key) : all;
+    return {
+      count: filtered.length,
+      raw_count: typeof data.raw_count === "number" ? data.raw_count : undefined,
+      category: key || "all",
+      engine: typeof data.engine === "string" ? data.engine : "none",
+      updated_at: typeof data.updated_at === "number" ? data.updated_at : null,
+      note: typeof data.note === "string" ? data.note : undefined,
+      categories: Array.isArray(data.categories)
+        ? (data.categories as WorldNewsPayload["categories"])
+        : [],
+      available_categories: Array.isArray(data.available_categories)
+        ? (data.available_categories as WorldNewsPayload["available_categories"])
+        : [],
+      items: filtered.slice(0, limit),
+    };
+  },
+  globalFlow: async (): Promise<GlobalFlowPayload> => {
+    throw new ApiError(
+      "靜態版沒有全球資金流（FRED 利率／恐懼貪婪／資金費率需本機後端）。",
+      404,
+    );
+  },
+  twFlow: async (_code?: string | null): Promise<TwFlowPayload> => {
+    throw new ApiError("靜態版沒有台股三大法人買賣超（需本機後端）。", 404);
+  },
+  gold: async (): Promise<GoldPayload> => {
+    throw new ApiError("靜態版沒有黃金即時報價（請看總覽與行情頁的黃金快照）。", 404);
   },
   macro: async () => {
     throw new ApiError("靜態版沒有總體經濟指標（需本機後端）。", 404);
@@ -798,8 +891,16 @@ const staticApi = {
   analysis: async () => {
     throw new ApiError("靜態版沒有分析結論（需本機後端）。", 404);
   },
-  paramTest: async () => {
-    throw new ApiError("靜態版沒有參數測試（需本機後端）。", 404);
+  paramTest: async (
+    _symbol: string,
+    _strategy: string,
+    _param: string,
+    _values: number[],
+    _interval = "1d",
+    _limit = 400,
+    _baseParams: Record<string, number> = {},
+  ): Promise<ParamTestPayload> => {
+    throw new ApiError("靜態版沒有參數測試（需本機後端逐組回測）。", 404);
   },
   screener: async (market = "all", limit = 60): Promise<ScreenerPayload> => {
     const data = await fetchData("/screener.json");
@@ -832,15 +933,34 @@ const staticApi = {
   saveSettings: async () => ({ ok: false, updated_at: 0 }),
 
   strategies: async () => normalizeStrategies(await loadMeta()),
-  signals: async (symbol: string) =>
-    normalizeSignals((await loadSymbolFile(symbol)).signals),
-  overlays: async (symbol: string) =>
-    normalizeOverlays((await loadSymbolFile(symbol)).overlays),
-  backtest: async (symbol: string, strategy: string) => {
+  signals: async (symbol: string, strategy?: string, interval = "1d") => {
+    if (interval !== "1d") {
+      throw new ApiError("靜態版只有日線訊號快照，請切回 1d。", 404);
+    }
+    const normalized = normalizeSignals((await loadSymbolFile(symbol)).signals);
+    if (!strategy) return normalized;
+    return {
+      ...normalized,
+      signals: normalized.signals.filter((item) => item.strategy === strategy),
+    };
+  },
+  overlays: async (symbol: string, interval: string) => {
+    if (interval !== "1d") {
+      throw new ApiError("靜態版只有日線圖表疊加快照，請切回 1d。", 404);
+    }
+    return normalizeOverlays((await loadSymbolFile(symbol)).overlays);
+  },
+  backtest: async (symbol: string, strategy: string, interval: string) => {
+    if (interval !== "1d") {
+      throw new ApiError("靜態版只有日線回測快照，請切回 1d。", 404);
+    }
     const file = await loadSymbolFile(symbol);
     const payload = ((file.backtests ?? {}) as Record<string, unknown>)[strategy];
     if (!payload) {
-      throw new ApiError("此標的尚未提供這個策略的回測快照（尚未提供）", 404);
+      throw new ApiError(
+        "此標的沒有這個策略的回測快照（不適用此市場、基本面策略或尚未提供）",
+        404,
+      );
     }
     return normalizeBacktest(payload);
   },
@@ -877,11 +997,17 @@ const staticApi = {
       404,
     );
   },
-  tutorial: async (symbol: string, strategy: string) => {
+  tutorial: async (symbol: string, strategy: string, interval: string) => {
+    if (interval !== "1d") {
+      throw new ApiError("靜態版只有日線教學快照，請切回 1d。", 404);
+    }
     const file = await loadSymbolFile(symbol);
     const payload = ((file.tutorials ?? {}) as Record<string, unknown>)[strategy];
     if (!payload) {
-      throw new ApiError("此標的尚未提供這個策略的教學內容（尚未提供）", 404);
+      throw new ApiError(
+        "此標的沒有這個策略的教學快照（不適用此市場或尚未提供）",
+        404,
+      );
     }
     return normalizeTutorial(payload);
   },
@@ -931,4 +1057,4 @@ const staticApi = {
   resetPaper: (input: PaperResetInput) => localPaperReset(input),
 };
 
-export const api = (STATIC_MODE ? staticApi : liveApi) as typeof liveApi;
+export const api: ApiClient = STATIC_MODE ? staticApi : liveApi;

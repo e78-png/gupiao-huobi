@@ -48,7 +48,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="SMA(fast) 由下往上穿越 SMA(slow) → 進場（下一根 K 線開盤執行）。",
         exit_rule="SMA(fast) 由上往下穿越 SMA(slow) → 出場。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "橫盤段假訊號多（whipsaw），連續虧損可能來自停損過緊或資金太小。",
             "落後型：訊號在轉折後才確認，回檔時可能已承受一段跌幅。",
@@ -79,7 +79,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="收盤價 > 前 N 根 K 線最高價 → 進場。",
         exit_rule="收盤價 < 前 N 根 K 線最低價 → 出場。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "突破後回假突破（假訊號）的機率不小，尤其在流動性差的標的。",
             "趨勢盤缺席時會反覆被停損，連續小虧。",
@@ -110,7 +110,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="收盤價跌破下軌 → 進場。",
         exit_rule="收盤價回到中軌（MA）以上 → 出場。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "單邊下跌時會一路接刀：下軌會持續下移，虧損可能擴大且沒有出場訊號。",
             "必須搭配停損或部位上限，否則尾部風險大。",
@@ -140,7 +140,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="RSI(window) 由上往下穿越超賣門檻（30）→ 進場。",
         exit_rule="RSI(window) 由下往上穿越超買門檻（70）→ 出場。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "強勢下跌時 RSI 可長期低於 30，「超賣不等於反彈」。",
             "加密與小型股波動大，門檻需要配合標的波動調整。",
@@ -170,7 +170,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="(close[t-skip] / close[t-lookback]) − 1 由負轉正 → 進場。",
         exit_rule="動能由正轉負 → 出場。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "動能反轉（crash）時會整批同時虧損，缺乏防禦。",
             "回顧期的長度與跳過期是主觀選擇，不同設定差異大。",
@@ -200,7 +200,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="已實現波動率(20) < 目標波動率 × 1.5 → 持有；部位大小 = 目標波動率 ÷ 實際波動率（上限 1）。",
         exit_rule="已實現波動率(20) > 目標波動率 × 2 → 出場（風險事件）。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "波動率上升往往緊接著反彈，減碼會錯過反彈。",
             "估計波動率需要足夠樣本，市場轉折初期估計會落後。",
@@ -231,7 +231,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="每 interval 根 K 線以當根收盤價買進固定金額。",
         exit_rule="無自動出場（持有；本系統不建議也不執行賣出）。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "長期單邊下跌會讓累積部位持續放大虧損。",
             "若標的無長線成長性，定期定額只會平均成本不會變有。",
@@ -262,7 +262,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="收盤價跌破下一格網格價 → 買進一格。",
         exit_rule="收盤價漲回上一格網格價 → 賣出一格。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "單邊下跌會一路加倉，網格越補越多，資金被套住。",
             "價差設定太密會被雜訊洗掉，太疏則幾乎不成交。",
@@ -298,7 +298,7 @@ STRATEGIES: tuple[Strategy, ...] = (
         ),
         entry_rule="任一市場權重與目標權重差異 > 漂移門檻 → 調回目標權重。",
         exit_rule="不適用（配置型持有，不做全數出場）。",
-        markets=("twse", "us", "crypto"),
+        markets=("twse", "us", "crypto", "gold"),
         risks=(
             "單一市場大幅下跌時，再平衡會變成加碼下跌的市場。",
             "目標權重與漂移門檻是主觀設定，不同設定差異大。",
@@ -316,7 +316,7 @@ STRATEGIES: tuple[Strategy, ...] = (
             "citation": "Ibbotson, R. G. & Kaplan, P. D. (2000). Financial Analysts Journal, 56(1), 26–33.",
             "link": "https://doi.org/10.2469/faj.v56.n1.2358",
         },
-        params={"weights": {"twse": 0.5, "us": 0.3, "crypto": 0.2}, "drift": 0.05, "interval": 20},
+        params={"weights": {"twse": 0.45, "us": 0.25, "crypto": 0.2, "gold": 0.1}, "drift": 0.05, "interval": 20},
         scope="portfolio",
     ),
     Strategy(

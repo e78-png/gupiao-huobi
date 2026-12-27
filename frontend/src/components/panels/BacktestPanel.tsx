@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "@radix-ui/react-icons";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
-import { API_BASE, api } from "../../lib/api";
+import { api } from "../../lib/api";
 import { digitsOf, formatDateTime, num, toneClass } from "../../lib/format";
 import { toMillis } from "../../lib/overlays";
 import { cn } from "../../lib/utils";
@@ -27,9 +27,13 @@ const PARAM_LABEL: Record<string, string> = {
   target_vol: "目標波動率",
   extreme_mult: "極端波動倍數",
   interval: "投入間隔",
+  drift: "偏離門檻",
   amount: "每次投入金額",
   levels: "格數",
   step_atr: "格距（ATR 倍數）",
+  pe_percentile: "本益比百分位",
+  dividend_yield: "殖利率門檻",
+  weights: "市場權重（物件）",
 };
 
 const CONTROL =
@@ -95,9 +99,30 @@ type StrategyView = {
   name: string;
   /** 後端是否提供這個策略的訊號（false＝尚未建置，不可回測） */
   available: boolean;
+  /** 適用市場（空＝未限制） */
+  markets: string[];
+  /** single_symbol／portfolio */
+  scope: string | null;
   /** 這個策略可調參數（由後端帶出，不在前端寫死） */
   params: Record<string, number>;
 };
+
+function pickStringList(rec: Rec, keys: string[]): string[] {
+  for (const key of keys) {
+    const value = rec[key];
+    if (!Array.isArray(value)) continue;
+    return value
+      .map((item) =>
+        typeof item === "string"
+          ? item.trim()
+          : typeof item === "object" && item !== null
+            ? pickStr(item as Rec, ["name", "market", "label", "id"])
+            : null,
+      )
+      .filter((item): item is string => Boolean(item));
+  }
+  return [];
+}
 
 function toStrategyView(rec: Rec): StrategyView {
   const id = typeof rec.id === "string" ? rec.id : "";
@@ -108,7 +133,14 @@ function toStrategyView(rec: Rec): StrategyView {
       : typeof rec.signal_available === "boolean"
         ? rec.signal_available
         : true;
-  return { id, name, available, params: readParams(rec) };
+  return {
+    id,
+    name,
+    available,
+    markets: pickStringList(rec, ["markets", "applicable_markets", "supported_markets"]),
+    scope: pickStr(rec, ["scope", "strategy_scope"]),
+    params: readParams(rec),
+  };
 }
 
 /** 把後端／上層傳來的策略物件轉成面板用的形狀 */
@@ -410,60 +442,6 @@ function normalizeBacktestRow(raw: unknown): BacktestRow {
   return row;
 }
 
-/** 兩個來源合併：前者的 null 欄位用後者補上 */
-function mergeBacktestRow(primary: BacktestRow, fallback: BacktestRow): BacktestRow {
-  const merged: BacktestRow = {
-    symbol: primary.symbol ?? fallback.symbol,
-    name: primary.name ?? fallback.name,
-    strategy: primary.strategy ?? fallback.strategy,
-    status: primary.status ?? fallback.status,
-    computedAt: primary.computedAt ?? fallback.computedAt,
-    barsUsed: primary.barsUsed ?? fallback.barsUsed,
-    dataFrom: primary.dataFrom ?? fallback.dataFrom,
-    dataTo: primary.dataTo ?? fallback.dataTo,
-    totalReturn: primary.totalReturn ?? fallback.totalReturn,
-    cagr: primary.cagr ?? fallback.cagr,
-    sharpe: primary.sharpe ?? fallback.sharpe,
-    sortino: primary.sortino ?? fallback.sortino,
-    calmar: primary.calmar ?? fallback.calmar,
-    maxDrawdown: primary.maxDrawdown ?? fallback.maxDrawdown,
-    maxDrawdownDurationBars:
-      primary.maxDrawdownDurationBars ?? fallback.maxDrawdownDurationBars,
-    maxDrawdownRecovered: primary.maxDrawdownRecovered ?? fallback.maxDrawdownRecovered,
-    volatility: primary.volatility ?? fallback.volatility,
-    benchmarkReturn: primary.benchmarkReturn ?? fallback.benchmarkReturn,
-    benchmarkMaxDrawdown: primary.benchmarkMaxDrawdown ?? fallback.benchmarkMaxDrawdown,
-    excessReturn: primary.excessReturn ?? fallback.excessReturn,
-    beta: primary.beta ?? fallback.beta,
-    tradeCount: primary.tradeCount ?? fallback.tradeCount,
-    winRate: primary.winRate ?? fallback.winRate,
-    avgTradeReturn: primary.avgTradeReturn ?? fallback.avgTradeReturn,
-    realizedReturn: primary.realizedReturn ?? fallback.realizedReturn,
-    unrealizedReturn: primary.unrealizedReturn ?? fallback.unrealizedReturn,
-    profitFactor: primary.profitFactor ?? fallback.profitFactor,
-    payoffRatio: primary.payoffRatio ?? fallback.payoffRatio,
-    avgWin: primary.avgWin ?? fallback.avgWin,
-    avgLoss: primary.avgLoss ?? fallback.avgLoss,
-    bestTrade: primary.bestTrade ?? fallback.bestTrade,
-    worstTrade: primary.worstTrade ?? fallback.worstTrade,
-    maxConsecutiveWins: primary.maxConsecutiveWins ?? fallback.maxConsecutiveWins,
-    maxConsecutiveLosses: primary.maxConsecutiveLosses ?? fallback.maxConsecutiveLosses,
-    var95: primary.var95 ?? fallback.var95,
-    cvar95: primary.cvar95 ?? fallback.cvar95,
-    hasOpenPosition: primary.hasOpenPosition || fallback.hasOpenPosition,
-    position: primary.position ?? fallback.position,
-    note: primary.note ?? fallback.note,
-    reason: primary.reason ?? fallback.reason,
-    disclaimer: primary.disclaimer ?? fallback.disclaimer,
-    method: primary.method ?? fallback.method,
-    trades: primary.trades.length > 0 ? primary.trades : fallback.trades,
-    monthlyReturns:
-      primary.monthlyReturns.length > 0 ? primary.monthlyReturns : fallback.monthlyReturns,
-    equityCurve: primary.equityCurve.length > 0 ? primary.equityCurve : fallback.equityCurve,
-  };
-  return merged;
-}
-
 type ParamRow = {
   params: Record<string, number>;
   status: string | null;
@@ -498,52 +476,6 @@ function normalizeParamRow(raw: unknown): ParamRow | null {
     tradeCount: pickNum(rec, ["trade_count", "tradeCount", "trades"]),
     reason: pickStr(rec, ["reason"]),
   };
-}
-
-/* ------------------------------------------------------------------ *
- * 直接讀原始端點（只在 api 層沒帶出完整統計時才補資料）
- * ------------------------------------------------------------------ */
-
-async function fetchRawStrategyParams(): Promise<Record<string, Record<string, number>>> {
-  const response = await fetch(API_BASE + "/api/strategies", {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error("後端回應 " + response.status);
-  const data: unknown = await response.json();
-  const list = Array.isArray(data)
-    ? data
-    : (asRec(data)?.strategies as unknown[]) ?? [];
-  const map: Record<string, Record<string, number>> = {};
-  for (const item of list) {
-    const rec = asRec(item);
-    if (!rec) continue;
-    const id = typeof rec.id === "string" ? rec.id : "";
-    if (id) map[id] = readParams(rec);
-  }
-  return map;
-}
-
-async function fetchRawBacktest(
-  symbol: string,
-  strategy: string,
-  interval: string,
-  limit: number,
-  params: Record<string, number>,
-): Promise<unknown> {
-  const query = new URLSearchParams({
-    symbol,
-    strategy,
-    interval,
-    limit: String(limit),
-  });
-  if (Object.keys(params).length > 0) query.set("params", JSON.stringify(params));
-  const response = await fetch(API_BASE + "/api/backtest?" + query.toString(), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error("後端回應 " + response.status);
-  return (await response.json()) as unknown;
 }
 
 /* ------------------------------------------------------------------ *
@@ -779,8 +711,12 @@ function MonthlyHeatmap({ rows }: { rows: MonthlyRow[] }) {
 
 export type BacktestPanelProps = {
   symbol: string;
+  /** 目前市場（twse / us / crypto / gold）；用來濾掉不適用的策略 */
+  market?: string;
   /** 預設 "1d" */
   interval?: string;
+  /** 該市場可選週期；沒傳就用內建清單 */
+  intervals?: string[];
   /** 從上層傳入（api.strategies() 的結果）；沒傳就自己抓 */
   strategies?: Strategy[];
   refreshKey?: number;
@@ -792,7 +728,9 @@ export type BacktestPanelProps = {
  */
 export function BacktestPanel({
   symbol,
+  market,
   interval = "1d",
+  intervals: marketIntervals,
   strategies,
   refreshKey = 0,
 }: BacktestPanelProps) {
@@ -804,6 +742,17 @@ export function BacktestPanel({
   const [strategiesError, setStrategiesError] = useState<string | null>(null);
 
   const [intervalSel, setIntervalSel] = useState(interval);
+
+  /* 上層週期變了就跟著切；市場可選週期變了則把不支援的週期退回第一個 */
+  useEffect(() => {
+    setIntervalSel(interval);
+  }, [interval]);
+
+  useEffect(() => {
+    const list = marketIntervals && marketIntervals.length > 0 ? marketIntervals : INTERVALS;
+    setIntervalSel((prev) => (list.includes(prev) ? prev : list[0]));
+  }, [marketIntervals]);
+
   const [limitText, setLimitText] = useState("400");
   const [strategyId, setStrategyId] = useState("");
   const [paramMode, setParamMode] = useState<"default" | "custom">("default");
@@ -834,7 +783,15 @@ export function BacktestPanel({
               const paramText = Object.entries(params)
                 .map(([key, value]) => key + "=" + value)
                 .join(",");
-              return String(rec.id ?? "") + "|" + paramText;
+              return (
+                String(rec.id ?? "") +
+                "|" +
+                String(item.scope ?? "") +
+                "|" +
+                item.markets.join("/") +
+                "|" +
+                paramText
+              );
             })
             .join(",")
         : "",
@@ -849,20 +806,6 @@ export function BacktestPanel({
     const apply = async (list: StrategyView[]) => {
       if (!alive) return;
       setViews(list);
-      /* 參數由後端帶出；若上層傳來的物件沒有參數，再讀一次原始端點補上 */
-      if (!list.some((item) => Object.keys(item.params).length === 0)) return;
-      try {
-        const raw = await fetchRawStrategyParams();
-        if (!alive) return;
-        setViews((prev) =>
-          prev.map((item) => ({
-            ...item,
-            params: Object.keys(item.params).length > 0 ? item.params : (raw[item.id] ?? {}),
-          })),
-        );
-      } catch {
-        /* 讀不到就沿用原樣（介面會顯示「尚未提供」） */
-      }
     };
 
     if (source && source.length > 0) {
@@ -892,7 +835,17 @@ export function BacktestPanel({
     };
   }, [strategyKey]);
 
-  const available = useMemo(() => views.filter((item) => item.available), [views]);
+  const available = useMemo(
+    () =>
+      views.filter(
+        (item) =>
+          item.available &&
+          item.scope !== "portfolio" &&
+          item.id !== "value_dividend" &&
+          (!market || item.markets.length === 0 || item.markets.includes(market)),
+      ),
+    [views, market],
+  );
   const current = useMemo(
     () => views.find((item) => item.id === strategyId) ?? null,
     [views, strategyId],
@@ -909,13 +862,30 @@ export function BacktestPanel({
     }
   }, [available, strategyId]);
 
-  /* 換策略時，自訂參數回到後端給的預設值 */
+  /* 換策略時，自訂參數回到後端給的預設值，參數測試狀態也一併清掉 */
   useEffect(() => {
-    if (!current) return;
+    setResult(null);
+    setParamRows(null);
+    setParamError(null);
+    setTestValues("");
+    if (!current) {
+      setCustomParams({});
+      setTestParam("");
+      return;
+    }
     const next: Record<string, string> = {};
     for (const [key, value] of Object.entries(current.params)) next[key] = String(value);
     setCustomParams(next);
+    const keys = Object.keys(current.params);
+    setTestParam((prev) => (keys.includes(prev) ? prev : keys[0] ?? ""));
   }, [current]);
+
+  /* 換標的或週期時，舊結果不再對應，先清掉避免誤讀 */
+  useEffect(() => {
+    setResult(null);
+    setParamRows(null);
+    setParamError(null);
+  }, [symbol, intervalSel]);
 
   /* 預設參數 = 後端帶出的值；自訂參數 = 預設值覆蓋使用者輸入 */
   const effectiveParams = useMemo(() => {
@@ -937,30 +907,14 @@ export function BacktestPanel({
     setRunning(true);
     setResult(null);
     try {
-      const call = api.backtest as unknown as (
-        symbol: string,
-        strategy: string,
-        interval: string,
-        limit?: number,
-        params?: Record<string, number>,
-      ) => Promise<unknown>;
-      const payload = await call(symbol, strategyId, intervalSel, limitValue, effectiveParams);
-      let row = normalizeBacktestRow(payload);
-      /* api 層若只給了正規化後的統計（沒有交易明細／年化／波動），補讀原始端點 */
-      if (row.trades.length === 0 && row.cagr === null && row.sortino === null) {
-        try {
-          const raw = await fetchRawBacktest(
-            symbol,
-            strategyId,
-            intervalSel,
-            limitValue,
-            effectiveParams,
-          );
-          row = mergeBacktestRow(row, normalizeBacktestRow(raw));
-        } catch {
-          /* 補不到就顯示已有的統計 */
-        }
-      }
+      const payload = await api.backtest(
+        symbol,
+        strategyId,
+        intervalSel,
+        limitValue,
+        effectiveParams,
+      );
+      const row = normalizeBacktestRow(payload);
       setResult({ row, error: null });
     } catch (err: unknown) {
       setResult({
@@ -978,7 +932,11 @@ export function BacktestPanel({
   }, [refreshKey]);
 
   async function runParamTest() {
-    if (!strategyId || !testParam) return;
+    if (!strategyId || !testParam) {
+      setParamRows(null);
+      setParamError("此策略沒有可測試的數值參數");
+      return;
+    }
     const values = testValues
       .split(",")
       .map((item) => item.trim())
@@ -993,16 +951,7 @@ export function BacktestPanel({
     setParamRunning(true);
     setParamError(null);
     try {
-      const call = api.paramTest as unknown as (
-        symbol: string,
-        strategy: string,
-        param: string,
-        values: number[],
-        interval?: string,
-        limit?: number,
-        baseParams?: Record<string, number>,
-      ) => Promise<unknown>;
-      const payload = await call(
+      const payload = await api.paramTest(
         symbol,
         strategyId,
         testParam,
@@ -1041,11 +990,12 @@ export function BacktestPanel({
     return best;
   }, [paramRows]);
 
-  const intervals = useMemo(() => {
-    const list = [...INTERVALS];
+  const intervalOptions = useMemo(() => {
+    const list =
+      marketIntervals && marketIntervals.length > 0 ? [...marketIntervals] : [...INTERVALS];
     if (intervalSel && !list.includes(intervalSel)) list.unshift(intervalSel);
     return list;
-  }, [intervalSel]);
+  }, [marketIntervals, intervalSel]);
 
   const paramKeys = Object.keys(current?.params ?? {});
 
@@ -1097,7 +1047,7 @@ export function BacktestPanel({
                   value={intervalSel}
                   onChange={(event) => setIntervalSel(event.target.value)}
                 >
-                  {intervals.map((item) => (
+                  {intervalOptions.map((item) => (
                     <option key={item} value={item}>
                       {item}
                     </option>
@@ -1149,7 +1099,7 @@ export function BacktestPanel({
               <p className="mt-2 text-label text-fg-3">策略清單載入失敗：{strategiesError}</p>
             ) : views.length > 0 && available.length === 0 ? (
               <p className="mt-2 text-label text-fg-3">
-                目前沒有可回測的策略（後端尚未建置這些策略的訊號）。
+                此市場目前沒有可回測的策略（組合配置請看「跨市場配置」、價值殖利率無歷史基本面；其餘可能不適用此市場或尚未建置）。
               </p>
             ) : null}
 

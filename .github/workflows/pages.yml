@@ -34,7 +34,7 @@ jobs:
   snapshot:
     name: 抓取資料快照
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -55,9 +55,10 @@ jobs:
         run: >
           python -m app.snapshot
           --out ../site/data
-          --twse 10
-          --us 4
-          --crypto 4
+          --twse 0
+          --us 0
+          --crypto 0
+          --gold 0
           --months 6
           --chain "$CHAIN"
           --dispatched-at "$DISPATCHED_AT"

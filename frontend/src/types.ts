@@ -310,6 +310,7 @@ export interface Health {
   twse_symbols?: number;
   us_symbols?: number;
   crypto_symbols?: number;
+  gold_symbols?: number;
   sse_clients?: number;
   recent_fetches?: unknown[];
 }
@@ -338,6 +339,10 @@ export interface Strategy {
   type: string | null;
   /** 適用市場 */
   markets: string[];
+  /** 策略層級：single_symbol（單一標的）／portfolio（跨市場配置） */
+  scope: string | null;
+  /** 預設可調參數（純數值；後端 Strategy.params；weights 等物件不列入） */
+  params: Record<string, number>;
   /** 核心原理 */
   principle: string | null;
   /** 進場規則（白話但可機器判定） */
@@ -411,6 +416,8 @@ export interface StrategyTutorial {
 
 export interface StrategiesPayload {
   strategies: Strategy[];
+  /** 後端策略分類清單（例如 trend／mean_reversion…） */
+  categories?: string[];
   /** 後端資料時間（若後端提供） */
   updatedAt: number | null;
 }
@@ -1100,10 +1107,12 @@ export interface WorldNewsCategory {
 
 export interface WorldNewsPayload {
   count: number;
+  raw_count?: number;
   category: string;
   /** 實際使用的翻譯軌：gemini／gtx／argos／none */
   engine: string;
   updated_at?: number | null;
+  note?: string;
   categories: WorldNewsCategory[];
   available_categories: { category: string; feeds: number }[];
   items: WorldNewsItem[];

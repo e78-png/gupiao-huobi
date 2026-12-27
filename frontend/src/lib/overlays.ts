@@ -129,6 +129,26 @@ function pickArray(rec: Rec, keys: string[]): unknown[] {
   return [];
 }
 
+/** 只收純數值參數（例如 weights 這種物件參數不在前端調參表裡）。 */
+function pickNumericMap(rec: Rec, keys: string[]): Record<string, number> {
+  for (const key of keys) {
+    const value = rec[key];
+    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    const out: Record<string, number> = {};
+    for (const [name, raw] of Object.entries(value as Rec)) {
+      const parsed =
+        typeof raw === "number"
+          ? raw
+          : typeof raw === "string" && raw.trim() !== ""
+            ? Number(raw)
+            : Number.NaN;
+      if (Number.isFinite(parsed)) out[name] = parsed;
+    }
+    return out;
+  }
+  return {};
+}
+
 /** 時間戳正規化：秒 → 毫秒 */
 export function toMillis(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -242,6 +262,8 @@ function normalizeStrategy(value: unknown): import("../types").Strategy | null {
     name: pickString(rec, STRATEGY_NAME_KEYS) ?? id,
     type: pickString(rec, STRATEGY_TYPE_KEYS),
     markets,
+    scope: pickString(rec, ["scope", "strategy_scope"]),
+    params: pickNumericMap(rec, ["params", "default_params", "defaults"]),
     principle: pickString(rec, STRATEGY_PRINCIPLE_KEYS),
     entryRules: pickString(rec, STRATEGY_ENTRY_KEYS),
     exitRules: pickString(rec, STRATEGY_EXIT_KEYS),
@@ -270,8 +292,16 @@ export function normalizeStrategies(raw: unknown): import("../types").Strategies
   const strategies = list
     .map(normalizeStrategy)
     .filter((item): item is import("../types").Strategy => item !== null);
+  const categories = pickArray(rec ?? {}, ["categories", "strategy_categories"])
+    .map((item) =>
+      typeof item === "string"
+        ? item.trim()
+        : pickString(asRecord(item) ?? {}, ["category", "key", "id", "type", "label"]),
+    )
+    .filter((item): item is string => Boolean(item));
   return {
     strategies,
+    categories: categories.length > 0 ? categories : undefined,
     updatedAt: rec ? toMillis(pickRaw(rec, ["updated_at", "computed_at", "generated_at"])) : null,
   };
 }

@@ -14,6 +14,7 @@ const MARKET_COLOR: Record<string, string> = {
   twse: "#d96c4e",
   us: "#7c6cf0",
   crypto: "#d9a441",
+  gold: "#e0c068",
 };
 
 function marketColor(market: string): string {

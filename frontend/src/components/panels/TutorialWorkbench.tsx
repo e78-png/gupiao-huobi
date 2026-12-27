@@ -18,6 +18,15 @@ import type { Bar, OverlaysPayload, Strategy } from "../../types";
 const MISSING = "尚未提供";
 const DISCLAIMER = "輔助判讀・非投資建議；本專案不做自動下單。";
 
+const STRATEGY_TYPE_LABEL: Record<string, string> = {
+  trend: "趨勢",
+  mean_reversion: "均值回歸",
+  momentum: "動能",
+  risk: "風險控制",
+  allocation: "部位配置",
+  value: "價值",
+};
+
 /** 八個教學區塊：每一塊都能切換，內容全部來自後端策略資料或實際計算 */
 const SECTIONS = [
   { id: "what", title: "這是什麼" },
@@ -604,7 +613,11 @@ export function TutorialWorkbench({
               <div className="mt-1 flex flex-wrap items-center gap-1">
                 {strategy?.difficulty ? <Badge variant="outline">難度 {strategy.difficulty}</Badge> : null}
                 {strategy?.riskLevel ? <Badge variant="outline">風險 {strategy.riskLevel}</Badge> : null}
-                {strategy?.type ? <Badge variant="outline">{strategy.type}</Badge> : null}
+                {strategy?.type ? (
+                  <Badge variant="outline">
+                    {STRATEGY_TYPE_LABEL[strategy.type] ?? strategy.type}
+                  </Badge>
+                ) : null}
                 {dataTo ? (
                   <span className="mono text-label text-fg-3">資料截至 {formatDateTime(dataTo)}</span>
                 ) : null}

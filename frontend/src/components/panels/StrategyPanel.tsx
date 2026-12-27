@@ -50,6 +50,7 @@ const MARKET_LABEL: Record<string, string> = {
   twse: "台股（上市・上櫃・ETF）",
   us: "美股",
   crypto: "加密貨幣",
+  gold: "黃金",
 };
 
 const STATE_LABEL: Record<string, string> = {
@@ -104,9 +105,12 @@ type BacktestState = { payload: BacktestPayload | null; error: string | null };
 
 type Props = {
   strategies: Strategy[];
+  /** 後端策略分類清單（供篩選；沒有就由策略的 type 推導） */
+  categories?: string[];
   strategiesError: string | null;
   strategiesLoading: boolean;
   strategiesUpdatedAt: number | null;
+  market: string;
   symbol: string;
   interval: string;
   /** 目前開啟的策略 id */
@@ -123,9 +127,11 @@ type Props = {
 
 export function StrategyPanel({
   strategies,
+  categories,
   strategiesError,
   strategiesLoading,
   strategiesUpdatedAt,
+  market,
   symbol,
   interval,
   active,
@@ -137,6 +143,7 @@ export function StrategyPanel({
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [teachingMode, setTeachingMode] = useState(false);
   /* 剛套用到圖表的策略：卡片短促閃一下作為回饋 */
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -148,7 +155,10 @@ export function StrategyPanel({
   const [fundamentals, setFundamentals] = useState<FundamentalsPayload | null>(null);
   const [fundamentalsError, setFundamentalsError] = useState<string | null>(null);
 
-  /* 目前訊號：整個標的一次取回，展開時不必再打後端 */
+  const marketApplicable = (strategy: Strategy) =>
+    strategy.markets.length === 0 || strategy.markets.includes(market);
+
+  /* 目前訊號：整個標的一次取回，展開時不必再打後端；週期變了要重算 */
   useEffect(() => {
     if (!symbol) {
       setSignals(null);
@@ -157,8 +167,9 @@ export function StrategyPanel({
     }
     let alive = true;
     setSignalsError(null);
+    setSignals(null);
     api
-      .signals(symbol)
+      .signals(symbol, undefined, interval)
       .then((data) => {
         if (alive) setSignals(data);
       })
@@ -170,24 +181,36 @@ export function StrategyPanel({
     return () => {
       alive = false;
     };
-  }, [symbol]);
+  }, [symbol, interval, market]);
 
-  /* 回測統計：展開單一策略時才計算 */
+  const expandedStrategy = expanded
+    ? strategies.find((item) => item.id === expanded) ?? null
+    : null;
+  const expandedEligible = Boolean(
+    expandedStrategy &&
+      expandedStrategy.signalAvailable &&
+      expandedStrategy.scope !== "portfolio" &&
+      expandedStrategy.id !== "value_dividend" &&
+      marketApplicable(expandedStrategy),
+  );
+  const backtestKey = expanded ? `${market}|${symbol}|${interval}|${expanded}` : "";
+
+  /* 回測統計：展開單一策略時才計算；快取依市場／標的／週期／策略區分 */
   useEffect(() => {
-    if (!expanded || !symbol) return;
-    if (backtests[expanded]) return;
+    if (!expanded || !symbol || !expandedEligible) return;
+    if (backtests[backtestKey]) return;
     let alive = true;
     api
       .backtest(symbol, expanded, interval)
       .then((payload) => {
         if (!alive) return;
-        setBacktests((prev) => ({ ...prev, [expanded]: { payload, error: null } }));
+        setBacktests((prev) => ({ ...prev, [backtestKey]: { payload, error: null } }));
       })
       .catch((error) => {
         if (!alive) return;
         setBacktests((prev) => ({
           ...prev,
-          [expanded]: {
+          [backtestKey]: {
             payload: null,
             error: error instanceof Error ? error.message : String(error),
           },
@@ -196,7 +219,7 @@ export function StrategyPanel({
     return () => {
       alive = false;
     };
-  }, [expanded, symbol, interval, backtests]);
+  }, [expanded, symbol, interval, market, expandedEligible, backtestKey, backtests]);
 
   useEffect(() => {
     if (expanded !== "value_dividend" || !symbol) {
@@ -233,7 +256,30 @@ export function StrategyPanel({
 
   const updated = formatDateTime(strategiesUpdatedAt);
 
-  const rows = useMemo(
+  const categoryKeys = useMemo(() => {
+    const seen: string[] = [];
+    const add = (value: string | null | undefined) => {
+      if (value && !seen.includes(value)) seen.push(value);
+    };
+    (categories ?? []).forEach(add);
+    strategies.forEach((strategy) => add(strategy.type));
+    return seen;
+  }, [categories, strategies]);
+
+  useEffect(() => {
+    if (categoryFilter && !categoryKeys.includes(categoryFilter)) setCategoryFilter("");
+  }, [categoryFilter, categoryKeys]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    strategies.forEach((strategy) => {
+      const key = strategy.type ?? "";
+      map[key] = (map[key] ?? 0) + 1;
+    });
+    return map;
+  }, [strategies]);
+
+  const allRows = useMemo(
     () =>
       strategies.map((strategy) => {
         const signal = signalOf(signals, strategy.id);
@@ -242,8 +288,17 @@ export function StrategyPanel({
     [strategies, signals],
   );
 
-  const expandedRow = rows.find((row) => row.strategy.id === expanded) ?? null;
-  const expandedBacktest = expanded ? backtests[expanded] : undefined;
+  const rows = useMemo(
+    () =>
+      categoryFilter
+        ? allRows.filter((row) => row.strategy.type === categoryFilter)
+        : allRows,
+    [allRows, categoryFilter],
+  );
+
+  const expandedRow = allRows.find((row) => row.strategy.id === expanded) ?? null;
+  const expandedBacktest = expanded ? backtests[`${market}|${symbol}|${interval}|${expanded}`] : undefined;
+  const expandedApplies = expandedRow ? marketApplicable(expandedRow.strategy) : true;
 
   return (
     <Card className="rise" data-tour="strategy-list">
@@ -324,7 +379,7 @@ export function StrategyPanel({
             <div className="flex min-w-0 flex-col gap-0.5 rounded-control border border-line bg-ink-900/70 px-3 py-2">
               <span className="text-label text-fg-3">持倉訊號</span>
               <span className="mono tnum text-title font-bold leading-tight text-accent">
-                {rows.filter((row) => row.signal?.state?.toLowerCase() === "signal").length}
+                {allRows.filter((row) => row.signal?.state?.toLowerCase() === "signal").length}
               </span>
               <span className="truncate text-label text-fg-3">其餘為無訊號／資料不足</span>
             </div>
@@ -354,6 +409,41 @@ export function StrategyPanel({
             {DISCLAIMER}
           </p>
 
+          {strategies.length > 0 ? (
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter("")}
+                aria-pressed={categoryFilter === ""}
+                className={cn(
+                  "t-fast rounded-full border px-2.5 py-1 text-label",
+                  categoryFilter === ""
+                    ? "border-accent bg-accent-soft text-accent"
+                    : "border-line text-fg-3 hover:text-fg-2",
+                )}
+              >
+                全部 <span className="mono">{strategies.length}</span>
+              </button>
+              {categoryKeys.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setCategoryFilter(key)}
+                  aria-pressed={categoryFilter === key}
+                  className={cn(
+                    "t-fast rounded-full border px-2.5 py-1 text-label",
+                    categoryFilter === key
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-line text-fg-3 hover:text-fg-2",
+                  )}
+                >
+                  {TYPE_LABEL[key] ?? key}{" "}
+                  <span className="mono">{categoryCounts[key] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           {strategiesError ? (
             <p className="py-4 text-label text-fg-3">
               {strategiesError}（策略清單 {MISSING}）
@@ -375,9 +465,11 @@ export function StrategyPanel({
                 {rows.map(({ strategy, signal }) => {
                   const isActive = active.includes(strategy.id);
                   const isOpen = expanded === strategy.id;
-                  // 能不能套用到圖表由 chartOverlay 決定；基本面策略有訊號但沒有逐日標註
-                  const available = strategy.chartOverlay;
-                  const hasSignal = strategy.signalAvailable;
+                  const applies = marketApplicable(strategy);
+                  // 能不能套用到圖表由 chartOverlay 與市場適用性決定；基本面策略有訊號但沒有逐日標註
+                  const available = strategy.chartOverlay && applies;
+                  const hasSignal = strategy.signalAvailable && applies;
+                  const signalTone = stateTone(applies ? signal?.state ?? null : null);
 
                   return (
                     <li key={strategy.id}>
@@ -465,6 +557,11 @@ export function StrategyPanel({
                               {MARKET_LABEL[item] ?? item}
                             </Badge>
                           ))}
+                          {!applies ? (
+                            <Badge variant="outline" className="border-accent/60 text-accent">
+                              不適用{MARKET_LABEL[market] ?? market}
+                            </Badge>
+                          ) : null}
                         </div>
 
                         {strategy.plain ? (
@@ -503,32 +600,46 @@ export function StrategyPanel({
                         {strategy.signalUnavailableReason ? (
                           <p className="text-label text-fg-3">{strategy.signalUnavailableReason}</p>
                         ) : null}
+                        {applies &&
+                        signal?.state?.toLowerCase() === "not_available" &&
+                        signal.reason &&
+                        signal.reason !== strategy.signalUnavailableReason ? (
+                          <p className="text-label text-fg-3">{signal.reason}</p>
+                        ) : null}
 
                         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2">
-                          <Badge variant={stateTone(signal?.state ?? null)} className="text-label">
+                          <Badge variant={signalTone} className="text-label">
                             <span
                               aria-hidden
                               className={cn(
                                 "mr-1 inline-block size-1.5 rounded-full",
-                                stateTone(signal?.state ?? null) === "up"
+                                signalTone === "up"
                                   ? "bg-up"
-                                  : stateTone(signal?.state ?? null) === "down"
+                                  : signalTone === "down"
                                     ? "bg-down"
-                                    : stateTone(signal?.state ?? null) === "accent"
+                                    : signalTone === "accent"
                                       ? "bg-accent"
                                       : "bg-fg-3",
                               )}
                             />
-                            {signal?.state
-                              ? STATE_LABEL[signal.state.toLowerCase()] ?? signal.state
-                              : signalsError
-                                ? "訊號載入失敗"
-                                : MISSING}
+                            {!applies
+                              ? "不適用此市場"
+                              : signal?.state
+                                ? STATE_LABEL[signal.state.toLowerCase()] ?? signal.state
+                                : signalsError
+                                  ? "訊號載入失敗"
+                                  : MISSING}
                           </Badge>
                           <button
                             type="button"
                             onClick={() => onOpenTutorial(strategy.id)}
-                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-accent"
+                            disabled={!applies}
+                            title={
+                              applies
+                                ? "開啟逐步教學"
+                                : "此策略不適用於目前市場"
+                            }
+                            className="t-fast flex items-center gap-1 rounded-[6px] px-2 py-1 text-label text-fg-3 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-fg-3"
                           >
                             <PlayIcon aria-hidden />
                             教學
@@ -736,7 +847,23 @@ export function StrategyPanel({
                           回測統計（{symbol} · {interval}）
                         </p>
 
-                        {expandedBacktest?.error ? (
+                        {expandedRow && !expandedApplies ? (
+                          <p className="mt-1 text-label text-fg-3">
+                            此策略不適用於{MARKET_LABEL[market] ?? market}市場（適用：
+                            {expandedRow.strategy.markets
+                              .map((item) => MARKET_LABEL[item] ?? item)
+                              .join("／") || MISSING}
+                            ）。
+                          </p>
+                        ) : expandedRow?.strategy.scope === "portfolio" ? (
+                          <p className="mt-1 text-label text-fg-3">
+                            組合層級策略（跨市場權重與再平衡）不提供單一標的回測；請看上方「跨市場配置」面板。
+                          </p>
+                        ) : expandedRow?.strategy.id === "value_dividend" ? (
+                          <p className="mt-1 text-label text-fg-3">
+                            價值與殖利率策略沒有歷史基本面序列，不提供回測；目前訊號與基本面表如上。
+                          </p>
+                        ) : expandedBacktest?.error ? (
                           <p className="mt-1 text-label text-fg-3">
                             {expandedBacktest.error}（回測統計 {MISSING}）
                           </p>

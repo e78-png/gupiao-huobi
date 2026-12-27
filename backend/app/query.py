@@ -787,12 +787,49 @@ def list_strategies() -> dict:
     }
 
 
-def get_signals(symbol: str, strategy_id: str = "") -> dict:
+def _not_applicable_signal(strategy, market: str) -> dict:
+    """策略不適用於這個市場時的回應（形狀與 engine.evaluate 一致）。"""
+    from .strategies import DISCLAIMER
+
+    return {
+        "strategy": strategy.id,
+        "name": strategy.name_zh,
+        "category": strategy.category,
+        "source": strategy.source,
+        "computed_at": int(time.time() * 1000),
+        "bars_used": 0,
+        "data_from": None,
+        "data_to": None,
+        "data_ts": None,
+        "ts": None,
+        "events": [],
+        "values": {},
+        "status": "not_available",
+        "direction": "flat",
+        "reason": (
+            f"策略 {strategy.name_zh} 不適用於 {MARKETS.get(market, {}).get('label', market)} 市場"
+            f"（適用：{', '.join(strategy.markets)}）。"
+        ),
+        "disclaimer": DISCLAIMER,
+    }
+
+
+def _require_strategy_market(strategy, market: str) -> None:
+    if strategy.markets and market not in strategy.markets:
+        raise QueryError(
+            "invalid_argument",
+            f"策略 {strategy.name_zh} 不適用於 {MARKETS.get(market, {}).get('label', market)} 市場"
+            f"（適用：{', '.join(strategy.markets)}）。",
+            {"strategy": strategy.id, "market": market, "supported": list(strategy.markets)},
+        )
+
+
+def get_signals(symbol: str, strategy_id: str = "", interval: str = "1d") -> dict:
     """各策略在這個標的目前的訊號（由實際 K 線算出）。"""
     from . import engine
     from .strategies import BY_ID, DISCLAIMER, STRATEGIES
 
-    market, key, df = _strategy_frame(symbol)
+    market, key, df = _strategy_frame(symbol, interval)
     if strategy_id and strategy_id not in BY_ID:
         raise QueryError(
             "invalid_argument",
@@ -803,7 +840,9 @@ def get_signals(symbol: str, strategy_id: str = "") -> dict:
     for strategy in STRATEGIES:
         if strategy_id and strategy.id != strategy_id:
             continue
-        if strategy.id == "value_dividend":
+        if strategy.markets and market not in strategy.markets:
+            results.append(_not_applicable_signal(strategy, market))
+        elif strategy.id == "value_dividend":
             # 基本面策略：判定來自基本面快照，不是 K 線
             from . import valuation
 
@@ -818,7 +857,7 @@ def get_signals(symbol: str, strategy_id: str = "") -> dict:
     return {
         "symbol": key,
         "market": market,
-        "interval": "1d",
+        "interval": interval,
         "signals": results,
         "computed_at": int(time.time() * 1000),
         "data_to": int(df["ts"].iloc[-1]) if len(df) else None,
@@ -1009,6 +1048,7 @@ def run_backtest(
         from . import valuation
 
         market, key, df = _strategy_frame(symbol, interval, limit)
+        _require_strategy_market(strategy_named, market)
         signal = valuation.evaluate(strategy_named, key, market, df)
         return {
             "strategy": strategy_named.id,
@@ -1033,6 +1073,7 @@ def run_backtest(
         }
 
     market, key, df = _strategy_frame(symbol, interval, limit)
+    _require_strategy_market(strategy_named, market)
     if from_ts or to_ts:
         ts = df["ts"]
         mask = pd.Series(True, index=df.index)
@@ -1475,6 +1516,18 @@ def run_param_test(
             {"strategy": strategy_id},
         )
     strategy = BY_ID[strategy_id]
+    if strategy.scope == "portfolio":
+        raise QueryError(
+            "invalid_argument",
+            "組合層級策略（跨市場權重）不提供單一標的參數測試；請看「跨市場配置」面板。",
+            {"strategy": strategy_id},
+        )
+    if strategy.id == "value_dividend":
+        raise QueryError(
+            "invalid_argument",
+            "價值與殖利率策略沒有歷史基本面序列，無法做參數測試。",
+            {"strategy": strategy_id},
+        )
     available = list((strategy.params or {}).keys())
     if param not in available:
         raise QueryError(
@@ -1516,6 +1569,7 @@ def run_param_test(
             {"strategy": strategy_id, "param": param},
         )
     market, key, df = _strategy_frame(symbol, interval, limit)
+    _require_strategy_market(strategy, market)
     rows = paramtest.sweep(strategy, df, interval, param, parsed_values, cleaned)
     return {
         "symbol": key,

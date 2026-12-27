@@ -86,7 +86,7 @@ const NEWS_TITLE: Record<NewsMarket, string> = {
   us: "美股新聞",
 };
 
-const MARKET_ORDER: MarketKey[] = ["twse", "us", "crypto"];
+const MARKET_ORDER: MarketKey[] = ["twse", "us", "crypto", "gold"];
 
 /** 頁尾顯示的市場狀態順序（含黃金；不同於上方自動輪替用的 MARKET_ORDER） */
 const FOOTER_MARKETS: MarketKey[] = ["twse", "us", "crypto", "gold"];
@@ -150,16 +150,22 @@ function message(error: unknown): string {
 }
 
 export function App() {
-  const [market, setMarket] = useState<MarketKey>("twse");
-  /* 資料重抓計數：切換標的或週期後，分析／回測等面板重新計算 */
-  const [refreshKey, setRefreshKey] = useState(0);
   /* 使用者自訂設定：localStorage ＋ 後端 SQLite，兩邊都會記住 */
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [market, setMarket] = useState<MarketKey>(() => {
+    const wanted = settings.defaults.market;
+    return MARKET_ORDER.includes(wanted as MarketKey) ? (wanted as MarketKey) : "twse";
+  });
+  /* 資料重抓計數：切換標的或週期後，分析／回測等面板重新計算 */
+  const [refreshKey, setRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutOpen, setShortcutOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(true);
-  /* 主要分頁：一次只顯示一頁，預設先看四個市場的總覽 */
-  const [tab, setTab] = useState<AppTab>("overview");
+  /* 主要分頁：一次只顯示一頁，可使用者在設定裡指定的預設分頁 */
+  const [tab, setTab] = useState<AppTab>(() => {
+    const wanted = settings.defaults.tab;
+    return TABS.some((item) => item.key === wanted) ? (wanted as AppTab) : "overview";
+  });
   const readLater = useReadLater();
   /* 手機：標的清單改由底部面板開啟（拇指可及） */
   const [symbolSheetOpen, setSymbolSheetOpen] = useState(false);
@@ -174,12 +180,12 @@ export function App() {
     crypto: "",
     gold: "",
   });
-  const [intervals, setIntervals] = useState<Record<MarketKey, string>>({
-    twse: "1d",
-    us: "1d",
-    crypto: "1d",
-    gold: "1d",
-  });
+  const [intervals, setIntervals] = useState<Record<MarketKey, string>>(() => ({
+    twse: settings.chart.intervals.twse || "1d",
+    us: settings.chart.intervals.us || "1d",
+    crypto: settings.chart.intervals.crypto || "1d",
+    gold: settings.chart.intervals.gold || "1d",
+  }));
   const [candles, setCandles] = useState<{
     symbol: string;
     bars: Bar[];
@@ -219,10 +225,13 @@ export function App() {
 
   /* 投資策略與圖表疊加 */
   const [strategies, setStrategies] = useState<Strategy[]>([]);
+  const [strategyCategories, setStrategyCategories] = useState<string[]>([]);
   const [strategiesError, setStrategiesError] = useState<string | null>(null);
   const [strategiesLoading, setStrategiesLoading] = useState(true);
   const [strategiesUpdatedAt, setStrategiesUpdatedAt] = useState<number | null>(null);
-  const [activeStrategies, setActiveStrategies] = useState<string[]>([]);
+  const [activeStrategies, setActiveStrategies] = useState<string[]>(
+    () => settings.strategies.active,
+  );
   const [overlays, setOverlays] = useState<OverlaysPayload | null>(null);
   const [overlaysError, setOverlaysError] = useState<string | null>(null);
   const [overlaysLoading, setOverlaysLoading] = useState(false);
@@ -285,8 +294,10 @@ export function App() {
 
   const marketRef = useRef(market);
   const symbolRef = useRef(selected);
+  const settingsRef = useRef(settings);
   marketRef.current = market;
   symbolRef.current = selected;
+  settingsRef.current = settings;
 
   const applyQuote = useCallback((quote: Quote) => {
     setSymbols((prev) => {
@@ -319,9 +330,15 @@ export function App() {
         setSymbols(data);
         setSelected((prev) => {
           const next = { ...prev };
+          const defaults = settingsRef.current.defaults;
           MARKET_ORDER.forEach((key) => {
             if (next[key]) return;
-            const first = (data[key] ?? [])[0];
+            const list = data[key] ?? [];
+            const preferred =
+              key === defaults.market && defaults.symbol
+                ? list.find((item) => itemSymbol(item) === defaults.symbol)
+                : undefined;
+            const first = preferred ?? list[0];
             if (first) next[key] = itemSymbol(first);
           });
           return next;
@@ -515,14 +532,42 @@ export function App() {
     candlesTick,
   ]);
 
-  /* K 線保底重抓：SSE 斷線或後端排程還沒跑到時，15 秒也夠新 */
+  /* K 線保底重抓：SSE 斷線或後端排程還沒跑到時，依設定頻率補抓 */
   useEffect(() => {
-    const timer = window.setInterval(
-      () => setCandlesTick((tick) => tick + 1),
-      15000,
-    );
+    if (!settings.data.autoRefresh) return;
+    const seconds = Math.max(5, settings.data.refreshSeconds);
+    const timer = window.setInterval(() => setCandlesTick((tick) => tick + 1), seconds * 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [settings.data.autoRefresh, settings.data.refreshSeconds]);
+
+  /* 設定裡改各市場預設週期時同步到目前週期；該市場不支援的值退回第一個可用週期 */
+  useEffect(() => {
+    setIntervals((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const key of MARKET_ORDER) {
+        const allowed = symbols?.intervals?.[key];
+        const wanted = settings.chart.intervals[key] || "1d";
+        const valid =
+          allowed && allowed.length > 0 && !allowed.includes(wanted) ? allowed[0] : wanted;
+        if (valid && next[key] !== valid) {
+          next[key] = valid;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [settings.chart.intervals, symbols]);
+
+  /* 設定面板增刪已套用策略時，同步回圖表疊加狀態 */
+  useEffect(() => {
+    setActiveStrategies((prev) => {
+      const next = settings.strategies.active;
+      return prev.length === next.length && prev.every((item, index) => item === next[index])
+        ? prev
+        : next;
+    });
+  }, [settings.strategies.active]);
 
   /* 新聞（新聞分頁與行情分頁的新聞快訊需要時才抓） */
   useEffect(() => {
@@ -589,6 +634,7 @@ export function App() {
       .then((data) => {
         if (!alive) return;
         setStrategies(data.strategies);
+        setStrategyCategories(data.categories ?? []);
         setStrategiesUpdatedAt(data.updatedAt);
         setStrategiesError(null);
         setStrategiesLoading(false);
@@ -682,9 +728,14 @@ export function App() {
         pulseToken.current += 1;
         setPulse({ strategyId: id, token: pulseToken.current });
       }
-      setActiveStrategies((prev) =>
-        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-      );
+      const next = wasOn
+        ? activeStrategies.filter((item) => item !== id)
+        : [...activeStrategies, id];
+      setActiveStrategies(next);
+      setSettings((prev) => ({
+        ...prev,
+        strategies: { ...prev.strategies, active: next },
+      }));
     },
     [activeStrategies],
   );
@@ -725,15 +776,26 @@ export function App() {
     [items, currentSymbol, market],
   );
 
+  const selectInterval = useCallback((key: MarketKey, value: string) => {
+    setIntervals((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
+    setSettings((prev) => ({
+      ...prev,
+      chart: {
+        ...prev.chart,
+        intervals: { ...prev.chart.intervals, [key]: value },
+      },
+    }));
+  }, []);
+
   /* 快捷鍵：切換 K 線週期 */
   const moveInterval = useCallback(
     (delta: number) => {
       if (intervalOptions.length === 0) return;
       const index = intervalOptions.indexOf(intervals[market]);
       const next = (index + delta + intervalOptions.length) % intervalOptions.length;
-      setIntervals((prev) => ({ ...prev, [market]: intervalOptions[next] }));
+      selectInterval(market, intervalOptions[next]);
     },
-    [intervalOptions, intervals, market],
+    [intervalOptions, intervals, market, selectInterval],
   );
 
   const closeTutorial = useCallback(() => {
@@ -764,11 +826,14 @@ export function App() {
 
   /* 全部開啟／全部關閉（只針對後端有提供訊號的策略） */
   const setAllStrategies = useCallback((enabled: boolean) => {
-    setActiveStrategies(
-      enabled
-        ? strategies.filter((item) => item.signalAvailable && item.chartOverlay).map((item) => item.id)
-        : [],
-    );
+    const next = enabled
+      ? strategies.filter((item) => item.signalAvailable && item.chartOverlay).map((item) => item.id)
+      : [];
+    setActiveStrategies(next);
+    setSettings((prev) => ({
+      ...prev,
+      strategies: { ...prev.strategies, active: next },
+    }));
   }, [strategies]);
 
   /* 面板收合狀態存在設定裡（面板 key：watchlist／chart／analysis／news／detail，
@@ -876,6 +941,7 @@ export function App() {
       twse: byMarket.twse ?? health?.twse_symbols,
       us: byMarket.us ?? health?.us_symbols,
       crypto: byMarket.crypto ?? health?.crypto_symbols,
+      gold: byMarket.gold ?? health?.gold_symbols,
     };
   }, [health]);
 
@@ -1217,9 +1283,7 @@ export function App() {
                     <button
                       key={interval}
                       type="button"
-                      onClick={() =>
-                        setIntervals((prev) => ({ ...prev, [market]: interval }))
-                      }
+                      onClick={() => selectInterval(market, interval)}
                       aria-pressed={intervals[market] === interval}
                       className={cn(
                         "t-fast rounded-[6px] px-3 py-1 text-label font-medium",
@@ -1495,7 +1559,7 @@ export function App() {
                 <NewsPanel
                   payload={news}
                   error={newsError}
-                  loading={news === null && newsError === null}
+                  loading={newsMarket !== null && news === null && newsError === null}
                   title={newsMarket ? NEWS_TITLE[newsMarket] : "新聞"}
                   onOpenSymbol={openMarketSymbol}
                 />
@@ -1517,6 +1581,8 @@ export function App() {
               strategiesLoading={strategiesLoading}
               strategiesUpdatedAt={strategiesUpdatedAt}
               symbol={currentSymbol}
+              market={market}
+              categories={strategyCategories}
               interval={intervals[market]}
               active={activeStrategies}
               onToggle={toggleStrategy}
@@ -1528,7 +1594,9 @@ export function App() {
 
             <BacktestPanel
               symbol={currentSymbol}
+              market={market}
               interval={intervals[market]}
+              intervals={intervalOptions}
               strategies={strategies}
               refreshKey={refreshKey}
             />

@@ -158,6 +158,7 @@ async def health() -> dict:
         "twse_symbols": len(cfg.get("twse", [])),
         "us_symbols": len(cfg.get("us", [])),
         "crypto_symbols": len(cfg.get("crypto", [])),
+        "gold_symbols": len(cfg.get("gold", [])),
         "counts": {
             "quotes": len(quotes),
             "quotes_by_market": by_market,
@@ -778,13 +779,14 @@ async def _ensure_symbol_data(symbol: str) -> None:
 async def signals(
     symbol: str = Query(...),
     strategy: str = Query(""),
+    interval: str = Query("1d"),
 ) -> dict:
     """各策略在該標的目前的訊號（由實際 K 線算出）。"""
     from . import query
 
     await _ensure_symbol_data(symbol)
     try:
-        return query.get_signals(symbol, strategy)
+        return query.get_signals(symbol, strategy, interval)
     except query.QueryError as err:
         raise HTTPException(status_code=400, detail=err.to_dict()["error"])
 

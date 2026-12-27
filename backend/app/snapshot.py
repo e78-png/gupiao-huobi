@@ -7,12 +7,14 @@
 輸出（形狀與 /api/… 一致，前端正規化層不用改）：
 
     meta.json                 市場狀態、各來源狀態、資料時間、更新頻率、策略目錄、自選清單
+    overview.json             市場總覽：台股／美股／黃金／加密貨幣（含大盤風向球與近 30 日走勢）
     symbol/<symbol>.json      單一標的：報價、K 線、指標、策略訊號、圖表疊加、回測、教學步驟
     screener.json             機會雷達：跨市場多因子評分排名（快照版不含基本面）
     news-tw.json / news-us.json / news-sources.json
     sec-filings.json           美股 SEC EDGAR 最新重要申報（免金鑰官方 API）
     sentiment.json
-    events.json
+    events.json               全球事件（保留分類鍵與分類標籤，靜態版可切換分類）
+    world-news.json           世界新聞便條紙（保留原文，靜態版不做即時翻譯）
 
 規則：
 
@@ -37,7 +39,7 @@ from . import tutorial as tutorial_mod
 from .config import SEC_FILINGS_REFRESH_MINUTES, load_symbols
 from .knowledge import teaching_fields
 from .net import make_client
-from .providers import binance, crypto, crypto_news, gdelt
+from .providers import binance, crypto, crypto_news, gdelt, gold as gold_provider, indices, worldnews
 from .providers import news as news_provider
 from .providers import sec_edgar as sec_edgar_provider
 from .providers import sentiment as sentiment_provider
@@ -53,7 +55,36 @@ UPDATE_INTERVAL_MINUTES = 15
 # 避免無限迴圈與過度消耗 Actions 分鐘；到達上限後排程會停下，需要重新啟動。
 MAX_CHAIN = 720
 
-MARKET_LABEL = {"twse": "台股（上市・上櫃・ETF）", "us": "美股（非即時）", "crypto": "加密貨幣"}
+MARKET_LABEL = {
+    "twse": "台股（上市・上櫃・ETF）",
+    "us": "美股（非即時）",
+    "crypto": "加密貨幣",
+    "gold": "黃金（PAXG 代理／GC 期貨）",
+}
+
+EVENT_LABELS = {
+    "economy": "總經與央行",
+    "geopolitics": "地緣衝突",
+    "politics": "政治與抗爭",
+    "tech": "科技與AI",
+    "markets": "市場與企業",
+    "crypto": "加密貨幣",
+    "taiwan": "台股與兩岸",
+}
+
+OVERVIEW_MARKETS = (
+    {"key": "twse", "label": "台股", "sub": "上市・上櫃・ETF 即時報價"},
+    {"key": "us", "label": "美股", "sub": "每日收盤・非即時"},
+    {"key": "gold", "label": "黃金", "sub": "PAXG 即時代理／GC 期貨"},
+    {"key": "crypto", "label": "加密貨幣", "sub": "Binance 即時報價"},
+)
+
+OVERVIEW_BENCHMARKS = {
+    "twse": ("TWII",),
+    "us": ("SPX", "IXIC", "DJI", "SOX", "VIX"),
+    "gold": ("PAXGUSDT", "GCF"),
+    "crypto": ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT"),
+}
 
 TW_META_KEYS = (
     "exchange",
@@ -99,70 +130,122 @@ def _market(market: str, status: dict, note: str) -> dict:
     }
 
 
+def _limit(rows: list[dict], limit: int) -> list[dict]:
+    """limit <= 0 代表不截斷，抓 config 內全部標的。"""
+    if not limit or limit <= 0:
+        return rows
+    return rows[:limit]
+
+
 async def _fetch_twse(client, cfg: dict, limit: int, months: int) -> tuple[list[dict], dict]:
-    """台股：一次抓多檔即時報價，再逐檔抓日線。"""
-    items = cfg.get("twse", [])[:limit]
-    status = _ok("")
-    quotes: list[dict] = []
-    try:
-        quotes = await twse_provider.fetch_realtime(client, items)
-        status = _ok(f"{len(quotes)} 檔即時報價")
-    except Exception as exc:  # noqa: BLE001
-        status = _fail(f"{type(exc).__name__}: {exc}")
-    bars_by_symbol: dict[str, list[dict]] = {}
-    for item in items:
+    """台股：逐檔抓日線（provider 內部有節流；以併發佇列縮短等待）。"""
+    items = _limit(cfg.get("twse", []), limit)
+    sem = asyncio.Semaphore(6)
+
+    async def one(item: dict) -> tuple[str, list[dict]] | None:
         code = item.get("code")
         if not code:
-            continue
-        try:
-            bars, _source = await twse_provider.fetch_daily_for_meta(
-                client, code, item.get("market", "tse"), months=months
-            )
-        except Exception:  # noqa: BLE001
-            bars = []
-        if bars:
-            bars_by_symbol[code] = bars
-    if not bars_by_symbol:
-        status = _fail(status.get("detail", "") + "；日線抓不到")
-    return [{"symbol": code, "bars": bars} for code, bars in bars_by_symbol.items()], status
+            return None
+        async with sem:
+            try:
+                bars, _source = await twse_provider.fetch_daily_for_meta(
+                    client, code, item.get("market", "tse"), months=months
+                )
+            except Exception:  # noqa: BLE001
+                bars = []
+        return (code, bars) if bars else None
+
+    results = await asyncio.gather(*(one(item) for item in items))
+    rows = [{"symbol": code, "bars": bars} for res in results if res for code, bars in [res]]
+    if not rows:
+        return [], _fail("台股日線都抓不到")
+    return rows, _ok(f"{len(rows)}/{len(items)} 檔日線")
 
 
 async def _fetch_us(cfg: dict, limit: int, months: int) -> tuple[list[dict], dict]:
-    items = cfg.get("us", [])[:limit]
-    out: list[dict] = []
+    items = _limit(cfg.get("us", []), limit)
+    sem = asyncio.Semaphore(4)
     errors: list[str] = []
-    for item in items:
+
+    async def one(item: dict) -> dict | None:
         code = item.get("code")
         if not code:
-            continue
-        try:
-            bars, source = await us_provider.fetch_daily(code, months=months)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{code}: {type(exc).__name__}")
-            continue
-        if bars:
-            out.append({"symbol": code, "bars": bars, "source": source})
+            return None
+        async with sem:
+            try:
+                bars, source = await us_provider.fetch_daily(code, months=months)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{code}: {type(exc).__name__}")
+                return None
+        if not bars:
+            return None
+        return {"symbol": code, "bars": bars, "source": source}
+
+    results = await asyncio.gather(*(one(item) for item in items))
+    out = [row for row in results if row]
     if not out:
         return [], _fail("；".join(errors) or "yfinance 沒有回傳資料")
     return out, _ok(f"{len(out)} 檔日線（每日收盤，非即時）")
 
 
 async def _fetch_crypto(client, cfg: dict, limit: int) -> tuple[list[dict], dict]:
-    items = cfg.get("crypto", [])[:limit]
-    out: list[dict] = []
+    items = _limit(cfg.get("crypto", []), limit)
+    sem = asyncio.Semaphore(5)
     errors: list[str] = []
-    for item in items:
+
+    async def one(item: dict) -> dict | None:
         symbol = item.get("symbol")
         if not symbol:
-            continue
-        bars, source, failures = await crypto.fetch_klines(client, symbol, "1d", 300)
+            return None
+        async with sem:
+            bars, source, failures = await crypto.fetch_klines(client, symbol, "1d", 300)
         if not bars:
             errors.append(f"{symbol}: " + ("；".join(failures) or "沒有資料"))
-            continue
-        out.append({"symbol": symbol, "bars": bars, "source": source})
+            return None
+        return {"symbol": symbol, "bars": bars, "source": source}
+
+    results = await asyncio.gather(*(one(item) for item in items))
+    out = [row for row in results if row]
     if not out:
         return [], _fail("；".join(errors) or "加密來源都沒有回傳資料")
     return out, _ok(f"{out[0].get('source', '加密來源')}：{len(out)} 檔日線")
+
+
+async def _fetch_gold(client, cfg: dict, limit: int, months: int) -> tuple[list[dict], dict, list[dict]]:
+    """黃金：PAXG（Binance 日線＋即時報價）與 GC=F（yfinance 期貨日線）。"""
+    items = _limit(cfg.get("gold", []), limit)
+    rows: list[dict] = []
+    quotes: list[dict] = []
+    errors: list[str] = []
+    for item in items:
+        symbol = item.get("symbol")
+        try:
+            if symbol == gold_provider.PAXG_SYMBOL:
+                bars, source = await gold_provider.fetch_paxg_daily(client, 400)
+            elif symbol in (gold_provider.GOLD_FUTURE_CODE, gold_provider.GOLD_FUTURE_SYMBOL):
+                bars, source = await asyncio.to_thread(gold_provider.fetch_futures_daily, months)
+            else:
+                continue
+            if not bars:
+                continue
+            rows.append({"symbol": symbol, "bars": bars, "source": source})
+            try:
+                if symbol == gold_provider.PAXG_SYMBOL:
+                    quotes.append(await gold_provider.fetch_paxg_quote(client))
+                else:
+                    quotes.append(
+                        gold_provider.quote_from_futures_bars(
+                            item.get("name") or gold_provider.GOLD_FUTURE_NAME, bars, source
+                        )
+                    )
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{symbol} 報價: {type(exc).__name__}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{symbol}: {type(exc).__name__}: {exc}")
+    if not rows:
+        return [], _fail("；".join(errors) or "黃金來源沒有回傳資料"), []
+    detail = f"{len(rows)} 檔日線" + ("；" + "；".join(errors) if errors else "")
+    return rows, _ok(detail), quotes
 
 
 def _tutorial_payload(
@@ -213,6 +296,71 @@ def _tutorial_payload(
     }
 
 
+def _snapshot_strategy_signal(strategy, market: str, df) -> dict:
+    """靜態快照的策略訊號：不適用或需要資料庫的策略明確標 not_available。"""
+    if strategy.markets and market not in strategy.markets:
+        return {
+            "strategy": strategy.id,
+            "name": strategy.name_zh,
+            "category": strategy.category,
+            "source": strategy.source,
+            "computed_at": int(time.time() * 1000),
+            "bars_used": int(len(df)),
+            "data_from": int(df["ts"].iloc[0]) if len(df) else None,
+            "data_to": int(df["ts"].iloc[-1]) if len(df) else None,
+            "data_ts": int(df["ts"].iloc[-1]) if len(df) else None,
+            "ts": None,
+            "events": [],
+            "values": {},
+            "status": "not_available",
+            "direction": "flat",
+            "reason": (
+                f"策略 {strategy.name_zh} 不適用於 {MARKET_LABEL.get(market, market)} 市場"
+                f"（適用：{', '.join(strategy.markets)}）。"
+            ),
+            "disclaimer": DISCLAIMER,
+        }
+    if strategy.scope == "portfolio":
+        return {
+            "strategy": strategy.id,
+            "name": strategy.name_zh,
+            "category": strategy.category,
+            "source": strategy.source,
+            "computed_at": int(time.time() * 1000),
+            "bars_used": 0,
+            "data_from": None,
+            "data_to": None,
+            "data_ts": None,
+            "ts": None,
+            "events": [],
+            "values": {},
+            "status": "not_available",
+            "direction": "flat",
+            "reason": "組合層級策略需跨市場日線模擬；靜態快照不含組合計算，請看「跨市場配置」面板說明。",
+            "disclaimer": DISCLAIMER,
+        }
+    if strategy.id == "value_dividend" or strategy.needs:
+        return {
+            "strategy": strategy.id,
+            "name": strategy.name_zh,
+            "category": strategy.category,
+            "source": strategy.source,
+            "computed_at": int(time.time() * 1000),
+            "bars_used": int(len(df)),
+            "data_from": int(df["ts"].iloc[0]) if len(df) else None,
+            "data_to": int(df["ts"].iloc[-1]) if len(df) else None,
+            "data_ts": int(df["ts"].iloc[-1]) if len(df) else None,
+            "ts": None,
+            "events": [],
+            "values": {},
+            "status": "not_available",
+            "direction": "flat",
+            "reason": "靜態快照不含基本面快照（本益比／股息殖利率）；請在本機後端版查看此策略訊號。",
+            "disclaimer": DISCLAIMER,
+        }
+    return engine.evaluate(strategy, df)
+
+
 def _symbol_payload(
     symbol: str,
     market: str,
@@ -233,12 +381,10 @@ def _symbol_payload(
         "data_to": int(df["ts"].iloc[-1]) if len(df) else None,
         "disclaimer": DISCLAIMER,
     }
-    if quote is not None:
-        payload["quote"] = quote
     if quote_source:
         payload["quote_source"] = quote_source
 
-    signals = [engine.evaluate(strategy, df) for strategy in STRATEGIES]
+    signals = [_snapshot_strategy_signal(strategy, market, df) for strategy in STRATEGIES]
     payload["signals"] = {
         "symbol": symbol,
         "market": market,
@@ -249,13 +395,28 @@ def _symbol_payload(
         "disclaimer": DISCLAIMER,
     }
 
-    overlay_payload = overlays.build(symbol, market, "1d", df, list(STRATEGIES))
-    overlay_payload["enabled_strategies"] = [s.id for s in STRATEGIES]
+    overlay_strategies = [
+        s for s in STRATEGIES
+        if s.scope == "single_symbol" and not s.needs and s.id != "value_dividend"
+        and (not s.markets or market in s.markets)
+    ]
+    overlay_payload = overlays.build(symbol, market, "1d", df, overlay_strategies)
+    overlay_payload["enabled_strategies"] = [s.id for s in overlay_strategies]
     payload["overlays"] = overlay_payload
 
     backtests: dict[str, Any] = {}
     tutorials: dict[str, Any] = {}
     for strategy in STRATEGIES:
+        applicable = (
+            strategy.scope == "single_symbol"
+            and not strategy.needs
+            and strategy.id != "value_dividend"
+            and (not strategy.markets or market in strategy.markets)
+        )
+        if not applicable:
+            backtests[strategy.id] = None
+            tutorials[strategy.id] = None
+            continue
         try:
             result = backtest_mod.run(strategy, df, "1d")
             result["symbol"] = symbol
@@ -276,21 +437,208 @@ def _symbol_payload(
     return payload
 
 
+def _overview_spark(bars: list[dict], price: float | None, ts: int | None) -> list[float]:
+    bars = (bars or [])[-30:]
+    closes = [float(b["close"]) for b in bars if b.get("close") is not None]
+    if price is not None:
+        price = float(price)
+        if closes and abs(closes[-1] - price) <= 1e-9:
+            pass
+        elif not closes:
+            closes.append(price)
+        else:
+            last_ts = int(bars[-1]["ts"]) if bars and bars[-1].get("ts") else None
+            if last_ts is not None and ts is not None and int(ts) > last_ts:
+                closes.append(price)
+            else:
+                closes[-1] = price
+    return [round(value, 6) for value in closes]
+
+
+def _overview_item(symbol: str, name: str, bars: list[dict], quote: dict | None) -> dict:
+    q = quote or {}
+    price = q.get("price")
+    try:
+        price = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        price = None
+    ts = q.get("ts")
+    ts_int = int(ts) if isinstance(ts, (int, float)) else None
+    return {
+        "symbol": symbol,
+        "name": name or symbol,
+        "price": price,
+        "prev_close": q.get("prev_close"),
+        "change": q.get("change"),
+        "change_pct": q.get("change_pct"),
+        "volume": q.get("volume"),
+        "ts": ts,
+        "as_of": q.get("as_of"),
+        "source": q.get("source"),
+        "delayed": bool(q.get("delayed")) if q else False,
+        "spark": _overview_spark(bars, price, ts_int),
+    }
+
+
+def _overview_payload(
+    cfg: dict,
+    rows_by_market: dict[str, list[dict]],
+    quote_by_symbol: dict[str, dict],
+    index_quotes: dict[str, dict],
+    index_candles: dict[str, list[dict]],
+) -> dict:
+    """與 /api/overview 同形狀的總覽（用快照抓到的 K 線與報價組出）。"""
+    name_of: dict[str, str] = {}
+    for market in ("twse", "us", "crypto", "gold"):
+        for item in cfg.get(market, []):
+            symbol = item.get("code") if market in ("twse", "us") else item.get("symbol")
+            if symbol:
+                name_of[str(symbol)] = item.get("name") or str(symbol)
+
+    markets: list[dict] = []
+    latest_ts = 0
+    for meta in OVERVIEW_MARKETS:
+        key = meta["key"]
+        items: list[dict] = []
+        by_symbol: dict[str, dict] = {}
+        for row in rows_by_market.get(key, []):
+            symbol = row["symbol"]
+            item = _overview_item(
+                symbol, name_of.get(symbol, symbol), row.get("bars") or [], quote_by_symbol.get(symbol)
+            )
+            items.append(item)
+            by_symbol[symbol] = item
+            if isinstance(item.get("ts"), (int, float)) and item["ts"]:
+                latest_ts = max(latest_ts, int(item["ts"]))
+
+        benchmarks: list[dict] = []
+        for bench_id in OVERVIEW_BENCHMARKS.get(key, ()):
+            if bench_id in by_symbol:
+                src = by_symbol[bench_id]
+                benchmarks.append({
+                    "id": src["symbol"],
+                    "name": src["name"],
+                    "price": src["price"],
+                    "change": src["change"],
+                    "change_pct": src["change_pct"],
+                    "as_of": src["as_of"],
+                    "source": src["source"],
+                    "delayed": src["delayed"],
+                    "spark": src["spark"],
+                })
+                continue
+            iq = index_quotes.get(bench_id)
+            if iq:
+                q = dict(iq)
+                price = q.get("price")
+                try:
+                    price = float(price) if price is not None else None
+                except (TypeError, ValueError):
+                    price = None
+                ts = q.get("ts")
+                ts_int = int(ts) if isinstance(ts, (int, float)) else None
+                benchmarks.append({
+                    "id": q.get("symbol") or bench_id,
+                    "name": q.get("name") or bench_id,
+                    "price": price,
+                    "change": q.get("change"),
+                    "change_pct": q.get("change_pct"),
+                    "as_of": q.get("as_of"),
+                    "source": q.get("source"),
+                    "delayed": bool(q.get("delayed")),
+                    "spark": _overview_spark(index_candles.get(bench_id, []), price, ts_int),
+                })
+                if ts_int:
+                    latest_ts = max(latest_ts, ts_int)
+
+        pcts = [float(it["change_pct"]) for it in items if it.get("change_pct") is not None]
+        ranked = sorted(
+            (it for it in items if it.get("change_pct") is not None),
+            key=lambda it: float(it["change_pct"]),
+            reverse=True,
+        )
+
+        def brief(it: dict) -> dict:
+            return {
+                "symbol": it["symbol"],
+                "name": it["name"],
+                "price": it["price"],
+                "change_pct": it["change_pct"],
+            }
+
+        priced = [it for it in items if it.get("price") is not None]
+        markets.append({
+            "key": key,
+            "label": meta["label"],
+            "sub": meta["sub"],
+            "delayed": bool(priced) and all(bool(it.get("delayed")) for it in priced),
+            "count": len(items),
+            "covered": len(priced),
+            "advancers": sum(1 for p in pcts if p > 0),
+            "decliners": sum(1 for p in pcts if p < 0),
+            "unchanged": sum(1 for p in pcts if p == 0),
+            "avg_change_pct": round(sum(pcts) / len(pcts), 2) if pcts else None,
+            "benchmarks": benchmarks,
+            "leaders": [brief(it) for it in ranked[:3]],
+            "laggards": [brief(it) for it in reversed(ranked[-3:])],
+            "items": items,
+        })
+    return {
+        "markets": markets,
+        "updated_at": latest_ts or int(time.time() * 1000),
+        "note": (
+            "台股即時報價約延遲 5 秒；美股為 yfinance 每日收盤（非即時）；"
+            "黃金為 PAXG 即時代理與 GC 期貨結算價；加密貨幣為 Binance 即時；"
+            "指數方面加權指數為 MIS 即時、美股指數為每日收盤。"
+        ),
+        "sources": [
+            "台股：mis.twse.com.tw（即時）、TWSE STOCK_DAY（日線）",
+            "美股：yfinance（Yahoo Finance 每日收盤）",
+            "黃金：Binance PAXGUSDT（即時代理）、yfinance GC=F（期貨結算）",
+            "加密貨幣：Binance（WebSocket ＋ REST）",
+            "指數：mis.twse.com.tw（加權指數即時）、yfinance（美股指數收盤）",
+        ],
+    }
+
+
 async def run(args: argparse.Namespace) -> int:
     out_dir = Path(args.out)
     cfg = load_symbols()
     started = int(time.time() * 1000)
     sources: dict[str, dict] = {}
 
-    async with make_client(timeout=25.0) as client:
-        # 台股
-        twse_rows, twse_status = await _fetch_twse(client, cfg, args.twse, args.months)
-        sources["twse_realtime"] = twse_status
-        sources["twse_daily"] = twse_status
+    index_quotes: dict[str, dict] = {}
+    index_candles: dict[str, list[dict]] = {}
+    world_rows: list[dict] = []
+    world_items: list[dict] = []
 
-        # 加密
-        crypto_rows, crypto_status = await _fetch_crypto(client, cfg, args.crypto)
+    async with make_client(timeout=25.0) as client:
+        twse_items = _limit(cfg.get("twse", []), args.twse)
+        us_items = _limit(cfg.get("us", []), args.us)
+
+        # 台股即時報價
+        twse_quotes: list[dict] = []
+        try:
+            twse_quotes = await twse_provider.fetch_realtime(client, twse_items)
+            sources["twse_realtime"] = _ok(f"{len(twse_quotes)} 檔即時報價")
+        except Exception as exc:  # noqa: BLE001
+            sources["twse_realtime"] = _fail(f"{type(exc).__name__}: {exc}")
+
+        # 各市場日線並行抓（不同市場互不阻塞；台股 provider 內部有節流）
+        (twse_result, us_result, crypto_result, gold_result) = await asyncio.gather(
+            _fetch_twse(client, cfg, args.twse, args.months),
+            _fetch_us(cfg, args.us, args.months),
+            _fetch_crypto(client, cfg, args.crypto),
+            _fetch_gold(client, cfg, args.gold, args.months),
+        )
+        twse_rows, twse_daily_status = twse_result
+        us_rows, us_status = us_result
+        crypto_rows, crypto_status = crypto_result
+        gold_rows, gold_status, gold_quotes = gold_result
+        sources["twse_daily"] = twse_daily_status
+        sources["yfinance"] = us_status
         sources["binance"] = crypto_status
+        sources["gold"] = gold_status
 
         # 加密即時報價（24hr）
         crypto_quotes: list[dict] = []
@@ -309,16 +657,24 @@ async def run(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001
             sources["binance_quote"] = _fail(f"{type(exc).__name__}: {exc}")
 
-        # 台股即時報價
-        twse_quotes: list[dict] = []
+        # 大盤風向球指數（加權指數、美股指數）
         try:
-            twse_quotes = await twse_provider.fetch_realtime(client, cfg.get("twse", [])[: args.twse])
-        except Exception:  # noqa: BLE001
-            twse_quotes = []
-
-        # 美股
-        us_rows, us_status = await _fetch_us(cfg, args.us, args.months)
-        sources["yfinance"] = us_status
+            idx_payload = await indices.fetch_all(client, months=args.months)
+            index_quotes = {
+                (row.get("symbol") or "").upper(): row
+                for row in (idx_payload.get("quotes") or [])
+                if row.get("symbol")
+            }
+            index_candles = idx_payload.get("candles") or {}
+            if index_quotes:
+                sources["indices"] = _ok(
+                    f"{len(index_quotes)} 個指數"
+                    + ("；" + "；".join((idx_payload.get("errors") or [])[:3]) if idx_payload.get("errors") else "")
+                )
+            else:
+                sources["indices"] = _fail("；".join(idx_payload.get("errors") or [])[:300] or "指數沒有資料")
+        except Exception as exc:  # noqa: BLE001
+            sources["indices"] = _fail(f"{type(exc).__name__}: {exc}")
 
         # 新聞（每個來源各自 try/except，provider 內部已處理單一來源失敗）
         news_rows: list[dict] = []
@@ -335,7 +691,7 @@ async def run(args: argparse.Namespace) -> int:
         # 美股 SEC EDGAR 申報（免金鑰官方公開 API；只收重要表單與中繼資料）
         sec_rows: list[dict] = []
         try:
-            us_symbols = [row["code"] for row in cfg.get("us", [])[: args.us] if row.get("code")]
+            us_symbols = [row["code"] for row in us_items if row.get("code")]
             sec_payload = await sec_edgar_provider.fetch_filings(client, us_symbols)
             sec_rows = sec_payload.get("rows") or []
             if sec_rows:
@@ -354,7 +710,7 @@ async def run(args: argparse.Namespace) -> int:
         sentiment_rows: list[dict] = []
         try:
             sentiment_rows = await sentiment_provider.fetch_all(
-                [row["code"] for row in cfg.get("us", [])[: args.us]]
+                [row["code"] for row in us_items]
             )
             sources["stocktwits"] = _ok(f"{len(sentiment_rows)} 則")
         except Exception as exc:  # noqa: BLE001
@@ -365,7 +721,11 @@ async def run(args: argparse.Namespace) -> int:
         event_rows: list[dict] = []
         try:
             buckets = await gdelt.fetch_events_raw()
-            event_rows = [row for rows in buckets.values() for row in rows]
+            for key, rows in buckets.items():
+                for row in rows:
+                    item = dict(row)
+                    item.setdefault("query", key)
+                    event_rows.append(item)
             try:
                 event_rows += await crypto_news.fetch_crypto_events()
             except Exception:  # noqa: BLE001
@@ -374,9 +734,17 @@ async def run(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001
             sources["gdelt"] = _fail(f"{type(exc).__name__}: {exc}")
 
+    # 世界新聞（便條紙；與 /api/world-news 同形狀，靜態版不做即時翻譯）
+    try:
+        world_rows = await worldnews.fetch_world_news(limit=240)
+        world_items = news_intel.annotate_world(world_rows)
+        sources["worldnews"] = _ok(f"{len(world_items)} 則（{len(world_rows)} 原始）")
+    except Exception as exc:  # noqa: BLE001
+        sources["worldnews"] = _fail(f"{type(exc).__name__}: {exc}")
+
     # 組出各市場報價對照
     quote_by_symbol: dict[str, dict] = {}
-    for row in list(twse_quotes) + list(crypto_quotes):
+    for row in list(twse_quotes) + list(crypto_quotes) + list(gold_quotes):
         if not row.get("symbol"):
             continue
         quote = dict(row)
@@ -385,7 +753,12 @@ async def run(args: argparse.Namespace) -> int:
             continue
         quote_by_symbol[row["symbol"]] = quote
     tw_items_by_code = {
-        item.get("code"): item for item in cfg.get("twse", [])[: args.twse] if item.get("code")
+        item.get("code"): item for item in twse_items if item.get("code")
+    }
+    us_names = {
+        item.get("code"): item.get("name") or item.get("code")
+        for item in us_items
+        if item.get("code")
     }
     for row in twse_rows:
         code = row["symbol"]
@@ -401,33 +774,38 @@ async def run(args: argparse.Namespace) -> int:
     for row in us_rows:
         try:
             quote = us_provider.quote_from_bars(
-                row["symbol"], row["symbol"], row["bars"], row.get("source") or "yfinance"
+                row["symbol"],
+                us_names.get(row["symbol"], row["symbol"]),
+                row["bars"],
+                row.get("source") or "yfinance",
             )
         except Exception:  # noqa: BLE001
             continue
         quote["delayed"] = True
         quote_by_symbol[row["symbol"]] = quote
 
+    rows_by_market = {
+        "twse": twse_rows,
+        "us": us_rows,
+        "gold": gold_rows,
+        "crypto": crypto_rows,
+    }
+
     # 逐檔快照
     symbol_files: list[str] = []
-    for row in twse_rows:
-        payload = _symbol_payload(
-            row["symbol"], "twse", row["bars"], quote_by_symbol.get(row["symbol"])
-        )
-        _write(out_dir / "symbol" / f"{row['symbol']}.json", payload)
-        symbol_files.append(row["symbol"])
-    for row in us_rows:
-        payload = _symbol_payload(
-            row["symbol"], "us", row["bars"], quote_by_symbol.get(row["symbol"])
-        )
-        _write(out_dir / "symbol" / f"{row['symbol']}.json", payload)
-        symbol_files.append(row["symbol"])
-    for row in crypto_rows:
-        payload = _symbol_payload(
-            row["symbol"], "crypto", row["bars"], quote_by_symbol.get(row["symbol"])
-        )
-        _write(out_dir / "symbol" / f"{row['symbol']}.json", payload)
-        symbol_files.append(row["symbol"])
+    for market in ("twse", "us", "gold", "crypto"):
+        for row in rows_by_market[market]:
+            payload = _symbol_payload(
+                row["symbol"], market, row["bars"], quote_by_symbol.get(row["symbol"])
+            )
+            _write(out_dir / "symbol" / f"{row['symbol']}.json", payload)
+            symbol_files.append(row["symbol"])
+
+    # 市場總覽（與 /api/overview 同形狀）
+    _write(
+        out_dir / "overview.json",
+        _overview_payload(cfg, rows_by_market, quote_by_symbol, index_quotes, index_candles),
+    )
 
     # 機會雷達（與 live API 同一套評分；快照未含基本面，該因子自動不計入）
     screener_names = {
@@ -435,9 +813,14 @@ async def run(args: argparse.Namespace) -> int:
         for rows in screener.symbol_catalog().values()
         for row in rows
     }
+    for market in ("twse", "us", "crypto", "gold"):
+        for item in cfg.get(market, []):
+            sym = item.get("code") if market in ("twse", "us") else item.get("symbol")
+            if sym:
+                screener_names.setdefault(str(sym), item.get("name") or str(sym))
     screener_items: list[dict] = []
     screener_warnings = ["靜態快照未含基本面資料，基本面因子不計入並已重新歸一化。"]
-    for market, rows in (("twse", twse_rows), ("us", us_rows), ("crypto", crypto_rows)):
+    for market, rows in (("twse", twse_rows), ("us", us_rows), ("crypto", crypto_rows), ("gold", gold_rows)):
         skipped = 0
         for row in rows:
             item = screener.evaluate_symbol(
@@ -573,9 +956,15 @@ async def run(args: argparse.Namespace) -> int:
         },
     )
 
-    # 全球事件
-    grouped: dict[str, dict] = {}
+    # 全球事件（保留分類鍵，讓靜態版可切換分類）
+    event_categories: dict[str, int] = {}
     for row in event_rows:
+        key = str(row.get("query") or "economy")
+        row["query"] = key
+        event_categories[key] = event_categories.get(key, 0) + 1
+    economy_rows = [row for row in event_rows if row.get("query") == "economy"]
+    grouped: dict[str, dict] = {}
+    for row in economy_rows:
         code = row.get("country") or ""
         entry = grouped.setdefault(
             code,
@@ -591,15 +980,50 @@ async def run(args: argparse.Namespace) -> int:
             },
         )
         entry["count"] += 1
+    event_now = int(time.time() * 1000)
     _write(
         out_dir / "events.json",
         {
             "query": "economy",
+            "label": EVENT_LABELS.get("economy", "economy"),
             "count": len(event_rows),
             "countries": len(grouped),
-            "updated_at": int(time.time() * 1000),
+            "updated_at": event_now,
+            "categories": [
+                {
+                    "query": key,
+                    "label": EVENT_LABELS.get(key, key),
+                    "count": count,
+                    "updated_at": event_now,
+                }
+                for key, count in sorted(event_categories.items(), key=lambda item: (-item[1], item[0]))
+            ],
             "items": sorted(grouped.values(), key=lambda x: (-x["count"], x["country"])),
             "articles": event_rows,
+        },
+    )
+
+    # 世界新聞便條紙（與 /api/world-news 同形狀；保留原文，不偽造翻譯）
+    world_counts: dict[str, int] = {}
+    for row in world_items:
+        cat = str(row.get("category") or "world")
+        world_counts[cat] = world_counts.get(cat, 0) + 1
+    world_now = int(time.time() * 1000)
+    _write(
+        out_dir / "world-news.json",
+        {
+            "count": len(world_items),
+            "raw_count": len(world_rows),
+            "category": "all",
+            "engine": "none",
+            "updated_at": world_now,
+            "categories": [
+                {"category": cat, "count": count, "updated_at": world_now}
+                for cat, count in sorted(world_counts.items(), key=lambda item: (-item[1], item[0]))
+            ],
+            "available_categories": worldnews.categories(),
+            "items": world_items,
+            "note": "靜態快照保留原文標題與摘要；即時翻譯引擎需本機後端。",
         },
     )
 
@@ -607,7 +1031,7 @@ async def run(args: argparse.Namespace) -> int:
     def _watchlist(market: str, rows: list[dict]) -> list[dict]:
         out = []
         for item in rows:
-            code = item.get("code") if market != "crypto" else item.get("symbol")
+            code = item.get("code") if market in ("twse", "us") else item.get("symbol")
             quote = quote_by_symbol.get(code) or {}
             row = {
                 "symbol": code,
@@ -627,9 +1051,10 @@ async def run(args: argparse.Namespace) -> int:
         return out
 
     watchlist = {
-        "twse": _watchlist("twse", cfg.get("twse", [])[: args.twse]),
-        "us": _watchlist("us", cfg.get("us", [])[: args.us]),
-        "crypto": _watchlist("crypto", cfg.get("crypto", [])[: args.crypto]),
+        "twse": _watchlist("twse", twse_items),
+        "us": _watchlist("us", us_items),
+        "crypto": _watchlist("crypto", _limit(cfg.get("crypto", []), args.crypto)),
+        "gold": _watchlist("gold", _limit(cfg.get("gold", []), args.gold)),
     }
 
     # 排程觸發方式：GitHub Actions 以 workflow_run 自我鏈式觸發下一次更新。
@@ -671,14 +1096,21 @@ async def run(args: argparse.Namespace) -> int:
                 "Binance 公開市場資料端點（data-api.binance.vision，備援 api.binance.com）；"
                 "快照為排程抓取時的值。",
             ),
+            "gold": _market(
+                "gold",
+                sources.get("gold", _fail("")),
+                "PAXG/USDT 為即時代理價（Binance）；GC=F 為 COMEX 期貨每日結算價（yfinance，延遲）。"
+                "兩者皆非現貨金價官方報價；快照為排程抓取時的值。",
+            ),
         },
         "sources": sources,
         "counts": {
             "quotes": len(quote_by_symbol),
             "quotes_by_market": {
-                "twse": len([s for s in symbol_files if s in {r["symbol"] for r in twse_rows}]),
-                "us": len([s for s in symbol_files if s in {r["symbol"] for r in us_rows}]),
-                "crypto": len([s for s in symbol_files if s in {r["symbol"] for r in crypto_rows}]),
+                "twse": len(twse_rows),
+                "us": len(us_rows),
+                "gold": len(gold_rows),
+                "crypto": len(crypto_rows),
             },
             "news": len(news_rows),
             "news_by_market": {
@@ -700,23 +1132,35 @@ async def run(args: argparse.Namespace) -> int:
                     "market": "twse",
                     **_tw_meta(item),
                 }
-                for item in cfg.get("twse", [])[: args.twse]
+                for item in twse_items
                 if item.get("code") in {r["symbol"] for r in twse_rows}
             ],
             "us": [
-                {"code": item.get("code"), "name": item.get("name"), "market": "us"}
-                for item in cfg.get("us", [])[: args.us]
+                {"code": item.get("code"), "symbol": item.get("code"), "name": item.get("name"), "market": "us"}
+                for item in us_items
                 if item.get("code") in {r["symbol"] for r in us_rows}
             ],
             "crypto": [
-                {"symbol": item.get("symbol"), "name": item.get("name"), "market": "crypto"}
-                for item in cfg.get("crypto", [])[: args.crypto]
+                {"symbol": item.get("symbol"), "code": item.get("symbol"), "name": item.get("name"), "market": "crypto"}
+                for item in _limit(cfg.get("crypto", []), args.crypto)
                 if item.get("symbol") in {r["symbol"] for r in crypto_rows}
             ],
+            "gold": [
+                {
+                    "symbol": item.get("symbol"),
+                    "code": item.get("symbol"),
+                    "name": item.get("name"),
+                    "market": "gold",
+                    "note": item.get("note"),
+                }
+                for item in _limit(cfg.get("gold", []), args.gold)
+                if item.get("symbol") in {r["symbol"] for r in gold_rows}
+            ],
         },
-        "intervals": {"twse": ["1d"], "us": ["1d"], "crypto": ["1d"]},
+        "intervals": {"twse": ["1d"], "us": ["1d"], "crypto": ["1d"], "gold": ["1d"]},
         "watchlist": watchlist,
         "strategies": catalog(),
+        "strategy_categories": sorted({row["category"] for row in catalog()}),
         "strategy_count": len(STRATEGIES),
         "news": {
             "refresh_minutes": UPDATE_INTERVAL_MINUTES,
@@ -744,7 +1188,12 @@ async def run(args: argparse.Namespace) -> int:
             "provider": "GDELT DOC 2.0 API",
             "query": "economy",
             "refresh_minutes": UPDATE_INTERVAL_MINUTES,
-            "note": "事件座標為 Natural Earth 國家中心點。",
+            "note": "事件座標為 Natural Earth 國家中心點；靜態版保存分類鍵供切換。",
+        },
+        "world_news": {
+            "provider": "signal-brief 公開 RSS 清單",
+            "refresh_minutes": UPDATE_INTERVAL_MINUTES,
+            "note": "靜態版保留原文，不執行即時翻譯。",
         },
     }
     _write(out_dir / "meta.json", meta)
@@ -760,9 +1209,10 @@ async def run(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="產生 GitHub Pages 版靜態資料快照")
     parser.add_argument("--out", required=True, help="輸出目錄")
-    parser.add_argument("--twse", type=int, default=10, help="台股標的數")
-    parser.add_argument("--us", type=int, default=4, help="美股標的數")
-    parser.add_argument("--crypto", type=int, default=4, help="加密標的數")
+    parser.add_argument("--twse", type=int, default=0, help="台股標的數（0＝config 全部）")
+    parser.add_argument("--us", type=int, default=0, help="美股標的數（0＝config 全部）")
+    parser.add_argument("--crypto", type=int, default=0, help="加密標的數（0＝config 全部）")
+    parser.add_argument("--gold", type=int, default=0, help="黃金標的數（0＝config 全部）")
     parser.add_argument("--months", type=int, default=6, help="日線回溯月數")
     parser.add_argument("--chain", type=int, default=0, help="自動續跑鏈編號（0＝手動／push 觸發）")
     parser.add_argument("--dispatched-at", type=int, default=0, help="本次觸發時間（epoch 毫秒）")

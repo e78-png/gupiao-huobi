@@ -11,7 +11,6 @@ import {
 import { cn } from "../../lib/utils";
 import {
   DEFAULT_SETTINGS,
-  STRATEGY_PARAM_DEFAULTS,
   exportSettings,
   importSettings,
   resetSettings,
@@ -852,77 +851,36 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
           </Section>
 
           {/* --------------------------- 策略 --------------------------- */}
-          <Section title="策略" hint="已套用的策略與參數覆寫">
+          <Section title="策略" hint="已套用的策略（與策略分頁同步）">
+            <p className="text-label text-fg-3">
+              策略參數與回測請在「策略」分頁調整；這裡只管理已套用到圖表上的策略。
+            </p>
             {settings.strategies.active.length === 0 ? (
               <p className="text-label text-fg-3">尚未套用任何策略</p>
             ) : (
               <div className="flex flex-col gap-2">
-                {settings.strategies.active.map((id) => {
-                  const defaults = STRATEGY_PARAM_DEFAULTS[id] ?? {};
-                  const overrides = settings.strategies.params[id] ?? {};
-                  const paramKeys = Object.keys(defaults);
-                  return (
-                    <div
-                      key={id}
-                      className="flex flex-col gap-2 rounded-[6px] border border-line px-2.5 py-2"
+                {settings.strategies.active.map((id) => (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 rounded-[6px] border border-line px-2.5 py-2"
+                  >
+                    <span className="mono truncate text-label text-fg">{id}</span>
+                    <IconButton
+                      onClick={() =>
+                        update({
+                          ...settings,
+                          strategies: {
+                            active: settings.strategies.active.filter((item) => item !== id),
+                            params: settings.strategies.params,
+                          },
+                        })
+                      }
+                      label={"移除策略 " + id}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="mono truncate text-label text-fg">{id}</span>
-                        <IconButton
-                          onClick={() =>
-                            update({
-                              ...settings,
-                              strategies: {
-                                active: settings.strategies.active.filter((item) => item !== id),
-                                params: settings.strategies.params,
-                              },
-                            })
-                          }
-                          label={"移除策略 " + id}
-                        >
-                          <TrashIcon aria-hidden />
-                        </IconButton>
-                      </div>
-
-                      {paramKeys.length === 0 ? (
-                        <p className="text-label text-fg-3">此策略沒有可調參數</p>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                          {paramKeys.map((key) => (
-                            <label
-                              key={key}
-                              className="flex items-center gap-2 text-label text-fg-2"
-                            >
-                              {key}
-                              <input
-                                type="number"
-                                step="any"
-                                value={overrides[key] ?? defaults[key]}
-                                onChange={(event) => {
-                                  const value = Number(event.target.value);
-                                  update({
-                                    ...settings,
-                                    strategies: {
-                                      ...settings.strategies,
-                                      params: {
-                                        ...settings.strategies.params,
-                                        [id]: {
-                                          ...overrides,
-                                          [key]: Number.isFinite(value) ? value : 0,
-                                        },
-                                      },
-                                    },
-                                  });
-                                }}
-                                className={NUM_CLASS}
-                              />
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      <TrashIcon aria-hidden />
+                    </IconButton>
+                  </div>
+                ))}
               </div>
             )}
           </Section>
@@ -948,26 +906,10 @@ export function SettingsPanel({ open, onClose, settings, onChange }: SettingsPan
             </Row>
             <div className="flex flex-col gap-2">
               <p className="text-label font-bold text-fg-2">資料來源</p>
-              <div className="flex flex-wrap gap-1.5">
-                {SOURCES.map((source) => {
-                  const active = settings.data.sources.includes(source.id);
-                  return (
-                    <Chip
-                      key={source.id}
-                      active={active}
-                      onClick={() =>
-                        setData({
-                          sources: active
-                            ? settings.data.sources.filter((item) => item !== source.id)
-                            : [...settings.data.sources, source.id],
-                        })
-                      }
-                    >
-                      {source.label}
-                    </Chip>
-                  );
-                })}
-              </div>
+              <p className="text-label text-fg-3">
+                目前由後端排程統一抓取（{SOURCES.map((source) => source.label).join("、")}），
+                無法在介面個別停用；抓取狀態請看頁尾的來源燈號。
+              </p>
             </div>
           </Section>
 
