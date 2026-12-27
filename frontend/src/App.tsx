@@ -54,6 +54,7 @@ import type {
   EventsPayload,
   Health,
   Indicators,
+  ListItem,
   MarketKey,
   NewsMarket,
   NewsPayload,
@@ -164,6 +165,8 @@ export function App() {
   /* 手機：圖表控制列預設收合，避免長控制列把圖表擠出首屏 */
   const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
   const [symbols, setSymbols] = useState<SymbolsPayload | null>(null);
+  /** 從台股目錄搜尋選取、但不在自選清單內的標的中繼資料 */
+  const [pickedItems, setPickedItems] = useState<Record<string, ListItem>>({});
   const [selected, setSelected] = useState<Record<MarketKey, string>>({
     twse: "",
     us: "",
@@ -261,8 +264,11 @@ export function App() {
 
   const items = symbols?.[market] ?? [];
   const currentSymbol = selected[market];
-  const currentItem = items.find((item) => itemSymbol(item) === currentSymbol) ?? null;
-  const quote = liveQuote ?? candles?.quote ?? currentItem?.quote ?? null;
+  const currentItem =
+    items.find((item) => itemSymbol(item) === currentSymbol) ??
+    (market === "twse" ? pickedItems[currentSymbol] ?? null : null);
+  const rawQuote = liveQuote ?? candles?.quote ?? currentItem?.quote ?? null;
+  const quote = rawQuote && rawQuote.symbol === currentSymbol ? rawQuote : null;
   // 報價一路走，最後一根 K 線也要跟著走，不然圖表看起來像卡住。
   // 換股時新報價會先到、K 線後到，所以代號對不上就先不要疊，
   // 否則新標的的價會蓋到舊標的的最後一根上。
@@ -697,8 +703,11 @@ export function App() {
 
   /* 選標的：桌機直接換；手機在底部面板裡選完就關閉面板 */
   const selectSymbol = useCallback(
-    (symbol: string) => {
+    (symbol: string, item?: ListItem) => {
       setSelected((prev) => ({ ...prev, [market]: symbol }));
+      if (item && market === "twse") {
+        setPickedItems((prev) => ({ ...prev, [symbol]: item }));
+      }
       setSymbolSheetOpen(false);
     },
     [market],
@@ -1083,7 +1092,9 @@ export function App() {
                   <Watchlist
                     items={items}
                     selected={currentSymbol}
-                    onSelect={selectSymbol}
+                    onSelect={(symbol) => selectSymbol(symbol)}
+                    onPickItem={(item) => selectSymbol(itemSymbol(item), item)}
+                    market={market}
                     groups={settings.watchlist.groups}
                     activeGroup={settings.watchlist.activeGroup}
                     onGroupChange={(id) =>
@@ -1827,7 +1838,9 @@ export function App() {
               <Watchlist
                 items={items}
                 selected={currentSymbol}
-                onSelect={selectSymbol}
+                onSelect={(symbol) => selectSymbol(symbol)}
+                onPickItem={(item) => selectSymbol(itemSymbol(item), item)}
+                market={market}
                 groups={settings.watchlist.groups}
                 activeGroup={settings.watchlist.activeGroup}
                 onGroupChange={(id) =>

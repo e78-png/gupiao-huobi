@@ -130,7 +130,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "資料即時性與延遲",
     tab: "總覽",
     text:
-      "各市場資料來源與時效不同：台股上市為 mis.twse.com.tw 官方盤中報價，約 3–5 秒延遲，由後端輪詢；加密貨幣為 Binance WebSocket 逐筆即時；美股為 yfinance 每日收盤資料，非即時；黃金 PAXGUSDT 為 24 小時加密市場報價，GCF 為 COMEX 期貨資料。靜態 GitHub Pages 模式每 15 分鐘抓一次公開來源，不是逐筆即時。",
+      "各市場資料來源與時效不同：台股（上市・上櫃・ETF）盤中為 mis.twse.com.tw 官方報價，約 3–5 秒延遲，由後端輪詢（上櫃日線為 yfinance .TWO 每日收盤）；加密貨幣為 Binance WebSocket 逐筆即時；美股為 yfinance 每日收盤資料，非即時；黃金 PAXGUSDT 為 24 小時加密市場報價，GCF 為 COMEX 期貨資料。靜態 GitHub Pages 模式每 15 分鐘抓一次公開來源，不是逐筆即時。",
     keywords: ["即時", "實時", "延遲", "多久", "更新", "頻率", "美股", "台股", "盤中", "收盤", "yfinance", "websocket"],
   },
   {
@@ -194,7 +194,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "CLI、MCP 與 API 的使用方式",
     tab: "總覽",
     text:
-      "除了網頁介面，本機／容器版還提供：CLI（scripts/cli.bat 或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測；MCP server（backend/app/mcp_server.py）提供 13 個唯讀工具；HTTP API 含 /api/health、/api/overview、/api/quote?symbol=2330、/api/strategies、/api/signals、/api/backtest 等，AI 諮詢在 /api/agent/chat。所有工具都是唯讀，不會修改資料庫或下單。靜態 GitHub Pages 版沒有這些後端端點與工具查詢。",
+      "除了網頁介面，本機／容器版還提供：CLI（scripts/cli.bat 或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測，也能搜尋台股上市／上櫃股票與 ETF；MCP server（backend/app/mcp_server.py）提供 24 個唯讀工具（含 search_symbols）；HTTP API 含 /api/health、/api/overview、/api/quote?symbol=2330、/api/symbols/search、/api/strategies、/api/signals、/api/backtest 等，AI 諮詢在 /api/agent/chat。所有工具都是唯讀，不會修改資料庫或下單。靜態 GitHub Pages 版沒有這些後端端點與工具查詢。",
     keywords: ["cli", "mcp", "api", "指令", "工具", "自動化", "串接", "端點", "endpoint", "agent", "諮詢"],
   },
   {
@@ -268,7 +268,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "支援哪些標的與代號",
     tab: "總覽",
     text:
-      "本專案支援：\n・台股：backend/config/symbols.json 的台股自選清單（預設 49 檔上市個股，如 2330 台積電、2317 鴻海、2454 聯發科）。\n・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識。靜態版快照僅包含當次建置清單內的標的。",
+      "本專案支援：\n・台股：backend/config/symbols.json 的台股自選清單（預設 67 檔上市／上櫃股票與 ETF，如 2330 台積電、2317 鴻海、2454 聯發科、0050 元大台灣50、6488 環球晶）；常駐版另可搜尋完整目錄（約 2,380 檔上市／上櫃股票與 ETF，含代號、名稱、產業與 ETF 類型），靜態版僅能搜尋快照內收錄的標的。\n・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識。",
     keywords: ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "gcf"],
   },
 ];

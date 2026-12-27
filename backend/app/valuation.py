@@ -15,7 +15,7 @@ import pandas as pd
 from . import db
 from .strategies import DISCLAIMER, Strategy
 
-MARKET_LABEL = {"twse": "台股（上市）", "us": "美股"}
+MARKET_LABEL = {"twse": "台股（上市・上櫃・ETF）", "us": "美股"}
 
 
 def _now_ms() -> int:

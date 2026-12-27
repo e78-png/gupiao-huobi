@@ -1,7 +1,7 @@
 股鰾貨幣 · Windows 自包含版使用說明
 ======================================
 
-台股（上市）＋美股＋加密貨幣的行情檢視器，包含新聞、事件地圖、策略教學、
+台股（上市・上櫃・ETF）＋美股＋加密貨幣的行情檢視器，包含新聞、事件地圖、策略教學、
 圖表疊加、虛擬交易模擬帳戶與 AI 諮詢。此發布包已內建 Python 執行環境、
 前端頁面、命令列（CLI）與 MCP stdio server，不需要另外安裝 Python、Node.js、
 瀏覽器擴充功能或任何 API Key。
@@ -53,6 +53,8 @@
     scripts\cli.bat quote 2330 --refresh
     scripts\cli.bat candles 2330 --interval 1d --limit 60
     scripts\cli.bat indicators 2330 --interval 1d --limit 90
+    scripts\cli.bat search 0050
+    scripts\cli.bat search 半導體 --category stock --exchange tpex
     scripts\cli.bat watchlist
     scripts\cli.bat news --market tw --limit 20
     scripts\cli.bat strategies
@@ -70,7 +72,7 @@ CLI 可直接讀取 data\market.db 既有資料；若尚未抓過資料，先啟
 
 五、MCP（給 AI 代理接入）
 ------------------------
-發布包內建 MCP stdio server（23 個查詢工具），不需要 Python 或設定 PYTHONPATH。
+發布包內建 MCP stdio server（24 個查詢工具，含 search_symbols 台股目錄搜尋），不需要 Python 或設定 PYTHONPATH。
 在支援 stdio MCP 的 AI 代理設定中，把 command 指向發布包內 gupiao.exe 的完整路徑，
 args 設為 ["mcp"] 即可，例如：
 
@@ -88,7 +90,7 @@ args 設為 ["mcp"] 即可，例如：
 （JSON 路徑中的反斜線要寫成雙反斜線；同資料夾已附 mcp-config.example.json 範本。）
 MCP 與網頁服務、CLI 共用發布包根目錄的 data\，會自動依 exe 所在位置尋找資料，
 不依賴工作目錄。若你自訂資料位置，可額外設定環境變數 GUP_DATA_DIR。
-工具包含：get_quote、get_candles、get_indicators、list_watchlist、
+工具包含：get_quote、get_candles、get_indicators、list_watchlist、search_symbols、
 check_service_health、get_news、get_sentiment、get_events、get_gold、get_macro、
 get_overview、get_analysis、list_strategies、get_signals、get_overlays、run_backtest、
 run_param_test、get_strategy_tutorial、get_world_summary、get_portfolio_allocation、
@@ -138,7 +140,8 @@ get_fundamentals、get_settings、set_settings。除 get_settings／set_settings
 
 6. 美股資料為何不是逐筆即時？
    美股來源為 Yahoo Finance 每日收盤資料（經 yfinance），介面會標示延遲；
-   台股上市為官方 3～5 秒延遲即時報價；加密貨幣為 WebSocket 即時串流。
+   台股（上市・上櫃・ETF）為官方 3～5 秒延遲即時報價（上櫃日線為 yfinance 每日收盤）；
+   加密貨幣為 WebSocket 即時串流。
 
 7. CLI 或 MCP 說資料庫是空的／查不到報價：
    本版資料庫由網頁服務與 --refresh 指令更新；先啟動一次「啟動股鰾.bat」讓背景

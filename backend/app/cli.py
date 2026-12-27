@@ -4,7 +4,11 @@
     python -m app.cli health
     python -m app.cli markets
     python -m app.cli watchlist --market twse
+    python -m app.cli search 2330
+    python -m app.cli search 半導體 --category stock
+    python -m app.cli search 債券 --exchange tpex --category etf
     python -m app.cli quote 2330
+    python -m app.cli quote 6488
     python -m app.cli quote AAPL
     python -m app.cli candles BTCUSDT --interval 1h --limit 30
     python -m app.cli indicators 2330 --interval 1d
@@ -52,7 +56,7 @@ def fnum(value, places: int | None = None) -> str:
     return f"{float(value):,.{p}f}"
 
 
-MARKET_LABEL = {"twse": "台股（上市）", "us": "美股", "crypto": "加密貨幣"}
+MARKET_LABEL = {"twse": "台股（上市・上櫃・ETF）", "us": "美股", "crypto": "加密貨幣"}
 
 
 def pct(value) -> float | None:
@@ -158,9 +162,16 @@ def refresh_quote(symbol: str) -> dict:
     async def run():
         try:
             if market == "twse":
-                rows = await twse.fetch_realtime(client, [{"code": key, "market": "tse"}])
-            else:
-                rows = await binance.fetch_24hr(client, [key])
+                meta = query.tw_meta(key) or {}
+                row = await twse.fetch_quote_with_fallback(
+                    client,
+                    key,
+                    meta.get("market", "tse"),
+                    meta.get("name"),
+                    months=1,
+                )
+                return [row] if row else []
+            rows = await binance.fetch_24hr(client, [key])
             return rows
         finally:
             await client.aclose()
@@ -199,7 +210,14 @@ def refresh_candles(symbol: str, interval: str, limit: int) -> int:
     async def run():
         try:
             if market == "twse":
-                return await twse.fetch_daily(client, key, months=1)
+                meta = query.tw_meta(key) or {}
+                bars, _source = await twse.fetch_daily_for_meta(
+                    client,
+                    key,
+                    meta.get("market", "tse"),
+                    months=5,
+                )
+                return bars
             return await binance.fetch_klines(client, key, interval, limit)
         finally:
             await client.aclose()
@@ -231,6 +249,32 @@ def human_quote(row: dict) -> str:
         f"  成交量   {fnum(row.get('volume'), 0)} {vol_unit(row['symbol'], market)}",
         f"  資料源   {row.get('source') or '—'}    更新   {row.get('as_of') or when(row.get('ts'))}",
     ]
+    return "\n".join(lines)
+
+
+def human_search(payload: dict) -> str:
+    filters = payload.get("filters") or {}
+    parts = [f"關鍵字={payload.get('query') or '—'}"]
+    if filters.get("exchange"):
+        parts.append("市場=" + {"twse": "上市", "tpex": "上櫃"}.get(filters["exchange"], filters["exchange"]))
+    if filters.get("category"):
+        parts.append("分類=" + {"stock": "股票", "etf": "ETF"}.get(filters["category"], filters["category"]))
+    if filters.get("industry"):
+        parts.append(f"產業={filters['industry']}")
+    lines = [
+        "股鰾貨幣 · 台股標的搜尋",
+        "  " + "　".join(parts),
+        f"  符合 {payload.get('count')} / 目錄 {payload.get('total')} 檔",
+    ]
+    for item in payload.get("items") or []:
+        lines.append(
+            f"  {item.get('symbol'):<8}{item.get('name') or ''}　"
+            f"{item.get('exchange_label') or ''}・{item.get('category_label') or ''}　"
+            f"{item.get('industry') or item.get('etf_type') or ''}"
+        )
+    if not payload.get("items"):
+        lines.append("  （沒有符合條件的標的，可放寬篩選條件）")
+    lines.append(f"  {payload.get('disclaimer')}")
     return "\n".join(lines)
 
 
@@ -673,7 +717,7 @@ def human_fundamentals(payload: dict) -> str:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="guba",
-        description="股鰾貨幣行情 CLI：台股／加密報價、K 線、技術指標、自選清單、健康狀態",
+        description="股鰾貨幣行情 CLI：台股（上市・上櫃・ETF）／美股／加密報價、搜尋、K 線、技術指標、自選清單、健康狀態",
     )
     p.add_argument("--json", action="store_true", help="輸出機器可讀 JSON")
     sub = p.add_subparsers(dest="command", required=True)
@@ -684,7 +728,14 @@ def build_parser() -> argparse.ArgumentParser:
     w = sub.add_parser("watchlist", help="自選清單與最新報價")
     w.add_argument("--market", choices=["twse", "us", "crypto"], help="只顯示某個市場")
 
-    q = sub.add_parser("quote", help="查詢最新報價")
+    fs = sub.add_parser("search", help="搜尋台股上市／上櫃股票與 ETF（代號、名稱、產業分類）")
+    fs.add_argument("query", nargs="?", default="", help="關鍵字，例如 2330、半導體、債券")
+    fs.add_argument("--exchange", default="", choices=["", "twse", "tpex"], help="twse=上市、tpex=上櫃")
+    fs.add_argument("--category", default="", choices=["", "stock", "etf"], help="stock=股票、etf=ETF")
+    fs.add_argument("--industry", default="", help="產業代碼或名稱，例如 24 或 半導體")
+    fs.add_argument("--limit", type=int, default=30)
+
+    q = sub.add_parser("quote", help="查詢最新報價（台股支援搜尋命中的上市／上櫃／ETF）")
     q.add_argument("symbol")
     q.add_argument("--refresh", action="store_true", help="用既有 provider 即時補抓一次")
 
@@ -779,6 +830,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows 管線／舊主控台預設可能是 cp950，中文與「・」會讓輸出直接爆掉。
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure and (getattr(stream, "encoding", "") or "").lower() not in ("utf-8", "utf8"):
+            try:
+                reconfigure(encoding="utf-8")
+            except Exception:
+                pass
     args = build_parser().parse_args(argv)
     as_json = args.json
 
@@ -799,6 +858,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "watchlist":
             payload = query.list_watchlist(args.market)
             emit_json({"ok": True, "command": "watchlist", "data": payload}) if as_json else emit_human(human_watchlist(payload))
+            return EXIT_OK
+
+        if args.command == "search":
+            payload = query.search_symbols(
+                args.query,
+                exchange=args.exchange,
+                category=args.category,
+                industry=args.industry,
+                limit=args.limit,
+            )
+            emit_json({"ok": True, "command": "search", "data": payload}) if as_json else emit_human(human_search(payload))
             return EXIT_OK
 
         if args.command == "quote":

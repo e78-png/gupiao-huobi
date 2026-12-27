@@ -59,6 +59,7 @@ def _default_data_dir() -> Path:
 DATA_DIR = _env_path("GUP_DATA_DIR", _default_data_dir())
 FRONTEND_DIST = _env_path("GUP_FRONTEND_DIST", ROOT / "frontend" / "dist")
 SYMBOLS_FILE = BACKEND_DIR / "config" / "symbols.json"
+TW_CATALOG_FILE = BACKEND_DIR / "config" / "tw_catalog.json"
 DB_PATH = _env_path("GUP_DB_PATH", DATA_DIR / "market.db")
 
 # 監聽位址與埠：容器與 PaaS 一定要 0.0.0.0，由平台注入的 PORT 決定。
@@ -81,6 +82,13 @@ CORS_ORIGINS = [
 TWSE_REALTIME_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
 TWSE_DAILY_URL = "https://www.twse.com.tw/exchangeReport/STOCK_DAY"
 TWSE_DAY_ALL_URL = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
+# 台股證券主檔（上市＋上櫃＋ETF）：官方 OpenAPI 與 ETF 清單
+TWSE_COMPANIES_URL = "https://openapi.twse.com.tw/v1/opendata/t187ap03_L"
+TWSE_ETF_DOMESTIC_URL = "https://www.twse.com.tw/rwd/zh/ETF/domestic?response=json"
+TWSE_ETF_FOREIGN_URL = "https://www.twse.com.tw/rwd/zh/ETF/foreign?response=json"
+TPEX_COMPANIES_URL = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"
+TPEX_SECURITIES_URL = "https://www.tpex.org.tw/openapi/v1/tpex_securities"
+TW_CATALOG_REFRESH_MINUTES = 720
 
 # Binance 公開市場資料端點（依序嘗試）。
 # api.binance.com 對部分地區／雲端 IP 回 HTTP 451（restricted location），

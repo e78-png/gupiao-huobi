@@ -16,7 +16,7 @@ from . import db
 from .config import load_symbols
 from .strategies import DISCLAIMER, Strategy
 
-MARKET_LABEL = {"twse": "台股（上市）", "us": "美股", "crypto": "加密貨幣"}
+MARKET_LABEL = {"twse": "台股（上市・上櫃・ETF）", "us": "美股", "crypto": "加密貨幣"}
 
 
 def _now_ms() -> int:

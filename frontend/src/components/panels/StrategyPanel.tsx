@@ -47,7 +47,7 @@ function typeColor(type: string | null | undefined): string {
 }
 
 const MARKET_LABEL: Record<string, string> = {
-  twse: "台股（上市）",
+  twse: "台股（上市・上櫃・ETF）",
   us: "美股",
   crypto: "加密貨幣",
 };

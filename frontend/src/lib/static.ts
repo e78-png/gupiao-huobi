@@ -38,7 +38,22 @@ export interface StaticMeta {
   markets?: Record<string, unknown>;
   sources?: Record<string, { status?: string; detail?: string }>;
   counts?: Record<string, unknown>;
-  symbols?: Record<string, { code?: string; symbol?: string; name?: string; market?: string }[]>;
+  symbols?: Record<
+    string,
+    {
+      code?: string;
+      symbol?: string;
+      name?: string;
+      market?: string;
+      exchange?: string;
+      exchange_label?: string;
+      category?: string;
+      category_label?: string;
+      industry_code?: string;
+      industry?: string;
+      etf_type?: string;
+    }[]
+  >;
   intervals?: Record<string, string[]>;
   watchlist?: Record<string, Record<string, unknown>[]>;
   strategies?: unknown[];

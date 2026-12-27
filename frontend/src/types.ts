@@ -55,6 +55,15 @@ export interface ListItem {
   name: string;
   market?: string;
   quote?: Quote | null;
+  /** 台股實際交易所：twse=上市、tpex=上櫃 */
+  exchange?: string;
+  exchange_label?: string;
+  /** 台股分類：stock=股票、etf=ETF */
+  category?: string;
+  category_label?: string;
+  industry_code?: string;
+  industry?: string;
+  etf_type?: string;
 }
 
 export interface SymbolsPayload {
@@ -64,6 +73,49 @@ export interface SymbolsPayload {
   /** 黃金：PAXG 即時代理＋COMEX 期貨 */
   gold: ListItem[];
   intervals: Record<MarketKey, string[]>;
+}
+
+export interface SearchBoardFacet {
+  key: string;
+  label: string;
+  exchange: "twse" | "tpex" | string;
+  category: "stock" | "etf" | string;
+  count: number;
+}
+
+export interface SearchIndustryFacet {
+  code: string;
+  name: string;
+  count: number;
+}
+
+export interface SearchSymbolsPayload {
+  query: string;
+  filters: {
+    exchange: string;
+    category: string;
+    industry: string;
+    limit: number;
+  };
+  count: number;
+  total: number;
+  items: ListItem[];
+  facets: {
+    total: number;
+    exchange: { key: string; label: string; count: number }[];
+    category: { key: string; label: string; count: number }[];
+    boards: SearchBoardFacet[];
+    industries: SearchIndustryFacet[];
+  };
+  disclaimer?: string;
+}
+
+export interface SearchSymbolsParams {
+  query?: string;
+  exchange?: string;
+  category?: string;
+  industry?: string;
+  limit?: number;
 }
 
 export interface Bar {

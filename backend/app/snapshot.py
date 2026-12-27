@@ -41,6 +41,7 @@ from .providers import binance, crypto, crypto_news, gdelt
 from .providers import news as news_provider
 from .providers import sec_edgar as sec_edgar_provider
 from .providers import sentiment as sentiment_provider
+from .providers import tw_catalog
 from .providers import twse as twse_provider
 from .providers import us as us_provider
 from .strategies import DISCLAIMER, STRATEGIES, catalog
@@ -52,7 +53,24 @@ UPDATE_INTERVAL_MINUTES = 15
 # 避免無限迴圈與過度消耗 Actions 分鐘；到達上限後排程會停下，需要重新啟動。
 MAX_CHAIN = 720
 
-MARKET_LABEL = {"twse": "台股（上市）", "us": "美股（非即時）", "crypto": "加密貨幣"}
+MARKET_LABEL = {"twse": "台股（上市・上櫃・ETF）", "us": "美股（非即時）", "crypto": "加密貨幣"}
+
+TW_META_KEYS = (
+    "exchange",
+    "exchange_label",
+    "category",
+    "category_label",
+    "industry_code",
+    "industry",
+    "etf_type",
+)
+
+
+def _tw_meta(item: dict) -> dict:
+    code = item.get("code")
+    catalog_row = tw_catalog.get(code) if code else None
+    source = catalog_row or item
+    return {key: source.get(key) for key in TW_META_KEYS if source.get(key) is not None}
 
 
 def _write(path: Path, payload: Any) -> None:
@@ -97,7 +115,9 @@ async def _fetch_twse(client, cfg: dict, limit: int, months: int) -> tuple[list[
         if not code:
             continue
         try:
-            bars = await twse_provider.fetch_daily(client, code, months=months)
+            bars, _source = await twse_provider.fetch_daily_for_meta(
+                client, code, item.get("market", "tse"), months=months
+            )
         except Exception:  # noqa: BLE001
             bars = []
         if bars:
@@ -361,7 +381,23 @@ async def run(args: argparse.Namespace) -> int:
             continue
         quote = dict(row)
         quote.setdefault("delayed", False)
+        if row.get("market") == "twse" and quote.get("price") is None:
+            continue
         quote_by_symbol[row["symbol"]] = quote
+    tw_items_by_code = {
+        item.get("code"): item for item in cfg.get("twse", [])[: args.twse] if item.get("code")
+    }
+    for row in twse_rows:
+        code = row["symbol"]
+        if code in quote_by_symbol or not row.get("bars"):
+            continue
+        item = tw_items_by_code.get(code) or {}
+        quote_by_symbol[code] = twse_provider.quote_from_bars(
+            code,
+            item.get("name") or code,
+            row["bars"],
+            "twse.STOCK_DAY" if item.get("market", "tse") == "tse" else "yfinance.TWO",
+        )
     for row in us_rows:
         try:
             quote = us_provider.quote_from_bars(
@@ -573,19 +609,21 @@ async def run(args: argparse.Namespace) -> int:
         for item in rows:
             code = item.get("code") if market != "crypto" else item.get("symbol")
             quote = quote_by_symbol.get(code) or {}
-            out.append(
-                {
-                    "symbol": code,
-                    "name": item.get("name") or code,
-                    "market": market,
-                    "price": quote.get("price"),
-                    "change_pct": quote.get("change_pct"),
-                    "source": quote.get("source"),
-                    "delayed": bool(quote.get("delayed", market == "us")),
-                    "as_of": quote.get("as_of"),
-                    "cached": True,
-                }
-            )
+            row = {
+                "symbol": code,
+                "code": code,
+                "name": item.get("name") or code,
+                "market": market,
+                "price": quote.get("price"),
+                "change_pct": quote.get("change_pct"),
+                "source": quote.get("source"),
+                "delayed": bool(quote.get("delayed", market == "us")),
+                "as_of": quote.get("as_of"),
+                "cached": quote.get("price") is not None,
+            }
+            if market == "twse":
+                row.update(_tw_meta(item))
+            out.append(row)
         return out
 
     watchlist = {
@@ -625,7 +663,7 @@ async def run(args: argparse.Namespace) -> int:
         ),
         "disclaimer": DISCLAIMER,
         "markets": {
-            "twse": _market("twse", sources.get("twse_realtime", _fail("")), "盤中 3–5 秒延遲；快照為排程抓取時的官方值。"),
+            "twse": _market("twse", sources.get("twse_realtime", _fail("")), "上市・上櫃・ETF：盤中 3–5 秒延遲；上櫃日線由 yfinance .TWO 提供；快照為排程抓取時的值。"),
             "us": _market("us", sources.get("yfinance", _fail("")), "每日收盤資料，非即時；每筆報價附資料時間。"),
             "crypto": _market(
                 "crypto",
@@ -655,7 +693,13 @@ async def run(args: argparse.Namespace) -> int:
         },
         "symbols": {
             "twse": [
-                {"code": item.get("code"), "name": item.get("name"), "market": "twse"}
+                {
+                    "code": item.get("code"),
+                    "symbol": item.get("code"),
+                    "name": item.get("name"),
+                    "market": "twse",
+                    **_tw_meta(item),
+                }
                 for item in cfg.get("twse", [])[: args.twse]
                 if item.get("code") in {r["symbol"] for r in twse_rows}
             ],

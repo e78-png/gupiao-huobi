@@ -36,6 +36,7 @@ from .config import (
     FUNDAMENTALS_REFRESH_MINUTES,
     INDICES_REFRESH_MINUTES,
     SEC_FILINGS_REFRESH_MINUTES,
+    TW_CATALOG_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
@@ -51,6 +52,7 @@ from .providers import tw_flow as tw_flow_provider
 from .providers import news as news_provider
 from .providers import sec_edgar as sec_edgar_provider
 from .providers import sentiment as sentiment_provider
+from .providers import tw_catalog
 from .providers import twse, us
 from .sse import broadcaster
 
@@ -86,6 +88,10 @@ class MarketScheduler:
             {"code": s["code"], "market": s.get("market", "tse")} for s in self.cfg.get("twse", [])
         ]
         self.twse_market = {s["code"]: s.get("market", "tse") for s in self.cfg.get("twse", [])}
+        # 搜尋目錄後即時追蹤的台股（不在預設自選清單也能由 MIS 群組輪詢更新）
+        self._tw_dynamic: dict[str, str] = {}
+        self._tw_ensure_locks: dict[str, asyncio.Lock] = {}
+        self._tw_dynamic_limit = 60
         self.crypto_symbols = [s["symbol"] for s in self.cfg.get("crypto", [])]
         self.us_symbols = [(s["code"].upper(), s.get("name") or s["code"].upper()) for s in self.cfg.get("us", [])]
         self.scheduler = AsyncIOScheduler(timezone="Asia/Taipei")
@@ -111,14 +117,97 @@ class MarketScheduler:
         self._last_publish = 0.0
         # 每檔最近一次 WebSocket tick 的時間（monotonic），用來判斷「現在真正在用的來源」
         self._ws_last: dict[str, float] = {}
+        self._catalog_lock = asyncio.Lock()
 
     # ---------- 台股 ----------
+    def twse_request_codes(self) -> list[dict]:
+        base = {item["code"] for item in self.twse_codes}
+        extra = [
+            {"code": code, "market": market}
+            for code, market in self._tw_dynamic.items()
+            if code not in base
+        ]
+        return self.twse_codes + extra
+
+    def track_twse(self, code: str, market: str) -> None:
+        key = code.upper()
+        if key in self.twse_market:
+            return
+        if key not in self._tw_dynamic and len(self._tw_dynamic) >= self._tw_dynamic_limit:
+            self._tw_dynamic.pop(next(iter(self._tw_dynamic)), None)
+        self._tw_dynamic[key] = market
+
+    async def ensure_tw(self, code: str, need_candles: bool = True, months: int = BACKFILL_MONTHS) -> None:
+        """搜尋選到的台股若尚無快取，即時補抓報價／日線並納入後續 MIS 輪詢。"""
+        key = code.upper()
+        meta = tw_catalog.get(key)
+        if not meta:
+            return
+        market = meta.get("market") or ("otc" if meta.get("exchange") == "tpex" else "tse")
+        self.track_twse(key, market)
+        lock = self._tw_ensure_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            existing_quote = db.get_quote(key)
+            need_quote = existing_quote is None or existing_quote.get("price") is None
+            need_bars = need_candles and not db.get_candles(key, "1d", 1)
+            if not need_quote and not need_bars:
+                return
+            quote_row: dict | None = None
+            if need_quote:
+                try:
+                    rows = await twse.fetch_realtime(self.client, [{"code": key, "market": market}])
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(f"quote:{key}", False, repr(exc))
+                    rows = []
+                if rows and rows[0].get("price") is not None:
+                    quote_row = rows[0]
+            if need_bars:
+                try:
+                    bars = await self._tw_daily({"code": key, "market": market}, months)
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(f"daily:{key}", False, repr(exc))
+                    bars = []
+                if bars:
+                    db.upsert_candles(key, "1d", bars)
+                    db.log_fetch(f"daily:{key}", True, f"{len(bars)} bars（搜尋即時補抓）")
+                    await broadcaster.publish("candles", {"symbol": key, "interval": "1d"})
+                    if quote_row is None or quote_row.get("price") is None:
+                        source = "twse.STOCK_DAY" if market == "tse" else "yfinance (.TWO)"
+                        quote_row = twse.quote_from_bars(key, meta.get("name") or key, bars, source)
+            elif need_quote and quote_row is None:
+                try:
+                    quote_row = await twse.fetch_quote_with_fallback(
+                        self.client, key, market, meta.get("name"), months=1
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(f"quote:{key}", False, repr(exc))
+                    quote_row = None
+            if quote_row:
+                db.upsert_quotes([quote_row])
+                await broadcaster.publish("quote", quote_row)
+
+    async def refresh_tw_catalog(self) -> None:
+        if self._catalog_lock.locked():
+            return
+        async with self._catalog_lock:
+            try:
+                meta = await tw_catalog.refresh_catalog(self.client)
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch("tw_catalog", False, repr(exc))
+                return
+            counts = meta.get("counts") or {}
+            db.log_fetch(
+                "tw_catalog",
+                True,
+                f"{counts.get('total', 0)} 檔（上市 {counts.get('twse', 0)}／上櫃 {counts.get('tpex', 0)}）",
+            )
+
     async def twse_realtime(self) -> None:
         if self._twse_lock.locked():
             return
         async with self._twse_lock:
             try:
-                rows = await twse.fetch_realtime(self.client, self.twse_codes)
+                rows = await twse.fetch_realtime(self.client, self.twse_request_codes())
             except Exception as exc:
                 db.log_fetch("twse_realtime", False, repr(exc))
                 return
@@ -201,11 +290,11 @@ class MarketScheduler:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _tw_daily(self, item: dict, months: int) -> list[dict]:
-        """台股日線：上市走 TWSE STOCK_DAY；上櫃（market="otc"）TWSE 查不到，改走 yfinance .TWO。"""
-        if item.get("market") == "otc":
-            bars, _source = await us.fetch_daily(f"{item['code']}.TWO", months)
-            return bars
-        return await twse.fetch_daily(self.client, item["code"], months)
+        """台股日線：上市走 TWSE STOCK_DAY；上櫃（market="otc"）走 yfinance .TWO（股→張）。"""
+        bars, _source = await twse.fetch_daily_for_meta(
+            self.client, item["code"], item.get("market", "tse"), months
+        )
+        return bars
 
     async def backfill_twse_daily(self) -> None:
         sem = asyncio.Semaphore(1)
@@ -224,7 +313,7 @@ class MarketScheduler:
                 db.upsert_candles(code, "1d", bars)
                 db.log_fetch(f"daily:{code}", True, f"{len(bars)} bars")
 
-        await asyncio.gather(*(one(c) for c in self.twse_codes), return_exceptions=True)
+        await asyncio.gather(*(one(c) for c in self.twse_request_codes()), return_exceptions=True)
 
     async def refresh_twse_daily(self) -> None:
         """盤後增量：只抓最近 1 個月的日線，補上新的交易日。"""
@@ -240,7 +329,7 @@ class MarketScheduler:
                 db.upsert_candles(item["code"], "1d", bars)
                 db.log_fetch(f"daily:{item['code']}", True, f"{len(bars)} bars")
 
-        await asyncio.gather(*(one(i) for i in self.twse_codes), return_exceptions=True)
+        await asyncio.gather(*(one(i) for i in self.twse_request_codes()), return_exceptions=True)
 
     async def backfill_crypto_daily(self) -> None:
         await self.refresh_crypto_candles()
@@ -662,6 +751,15 @@ class MarketScheduler:
             coalesce=True,
         )
         self.scheduler.add_job(
+            self.refresh_tw_catalog,
+            "interval",
+            minutes=TW_CATALOG_REFRESH_MINUTES,
+            id="tw_catalog",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")) + timedelta(seconds=45),
+        )
+        self.scheduler.add_job(
             self.refresh_crypto_candles,
             "interval",
             seconds=CANDLE_REFRESH_SECONDS,
@@ -811,6 +909,9 @@ class MarketScheduler:
     async def _bootstrap(self) -> None:
         with contextlib.suppress(Exception):
             await self.twse_realtime()
+        if tw_catalog.is_stale():
+            with contextlib.suppress(Exception):
+                await self.refresh_tw_catalog()
         with contextlib.suppress(Exception):
             await self.crypto_rest()
         # 總覽頁的風向球先抓，不要卡在後面的日線回填（台股日線要數分鐘）

@@ -12,6 +12,7 @@ from typing import Any
 
 from . import db, news_intel
 from .config import API_HOST, API_PORT, load_symbols
+from .providers import tw_catalog
 
 import pandas as pd
 
@@ -21,11 +22,12 @@ START_SERVICE_HINT = "Windows 雙擊「啟動股鰾.bat」（原始碼模式 scr
 MARKETS: dict[str, dict[str, Any]] = {
     "twse": {
         "status": "available",
-        "label": "台股（上市）",
-        "quote_source": "mis.twse.com.tw",
-        "history_source": "www.twse.com.tw/exchangeReport/STOCK_DAY",
+        "label": "台股（上市・上櫃・ETF）",
+        "quote_source": "mis.twse.com.tw（上市 tse／上櫃 otc）",
+        "history_source": "www.twse.com.tw/exchangeReport/STOCK_DAY＋yfinance（上櫃 .TWO）",
         "intervals": ["1d"],
         "delayed": False,
+        "note": "上市與上櫃股票、ETF；盤中即時報價約 3–5 秒延遲，上櫃日線為 yfinance 每日收盤。",
     },
     "us": {
         "status": "available",
@@ -98,6 +100,37 @@ def _us_codes() -> set[str]:
     return {s["code"].upper() for s in _cfg().get("us", [])}
 
 
+def _tw_cfg_codes(cfg: dict | None = None) -> set[str]:
+    cfg = cfg or _cfg()
+    return {str(s.get("code") or "").strip().upper() for s in cfg.get("twse", []) if s.get("code")}
+
+
+def tw_meta(code: str, cfg: dict | None = None) -> dict | None:
+    """台股目錄（上市／上櫃／ETF）的證券中繼資料；自選清單舊資料也能回推。"""
+    key = str(code or "").strip().upper()
+    if not key:
+        return None
+    meta = tw_catalog.get(key)
+    if meta:
+        return meta
+    cfg = cfg or _cfg()
+    for item in cfg.get("twse", []):
+        if str(item.get("code") or "").strip().upper() == key:
+            return {
+                "code": key,
+                "name": item.get("name") or key,
+                "exchange": item.get("exchange") or "twse",
+                "exchange_label": item.get("exchange_label") or ("上櫃" if item.get("market") == "otc" else "上市"),
+                "market": item.get("market") or ("otc" if item.get("exchange") == "tpex" else "tse"),
+                "category": item.get("category") or "stock",
+                "category_label": item.get("category_label") or ("ETF" if item.get("category") == "etf" else "股票"),
+                "industry_code": item.get("industry_code") or "",
+                "industry": item.get("industry") or ("ETF" if item.get("category") == "etf" else "未分類"),
+                "etf_type": item.get("etf_type"),
+            }
+    return None
+
+
 def market_of(symbol: str) -> str:
     """推斷標的所屬市場；不支援的市場直接丟明確錯誤。"""
     raw = (symbol or "").strip()
@@ -110,9 +143,22 @@ def market_of(symbol: str) -> str:
         prefix = prefix.lower()
         rest = rest.strip()
         if prefix in ("twse", "tse", "tw"):
-            if rest in {s["code"] for s in cfg.get("twse", [])}:
+            if rest in _tw_cfg_codes(cfg) or tw_catalog.get(rest):
                 return "twse"
-            raise QueryError("symbol_not_found", f"自選清單中沒有台股代號 {rest}")
+            raise QueryError(
+                "symbol_not_found",
+                f"台股目錄中沒有代號 {rest}",
+                {"market": "twse", "symbol": rest},
+            )
+        if prefix in ("tpex", "tpe", "otc"):
+            meta = tw_catalog.get(rest)
+            if meta and meta.get("exchange") == "tpex":
+                return "twse"
+            raise QueryError(
+                "symbol_not_found",
+                f"上櫃目錄中沒有代號 {rest}",
+                {"market": "twse", "exchange": "tpex", "symbol": rest},
+            )
         if prefix in ("crypto", "binance", "usdt"):
             if rest in {s["symbol"] for s in cfg.get("crypto", [])}:
                 return "crypto"
@@ -129,13 +175,16 @@ def market_of(symbol: str) -> str:
                 f"自選清單中沒有美股代號 {rest}",
                 {"market": "us", "symbol": rest},
             )
-        raise QueryError("invalid_argument", f"未知的市場前綴 {prefix}（可用：twse、crypto、us、gold）")
+        raise QueryError(
+            "invalid_argument",
+            f"未知的市場前綴 {prefix}（可用：twse、tpex／otc、crypto、us、gold）",
+        )
 
     if upper in {s["symbol"] for s in cfg.get("crypto", [])}:
         return "crypto"
     if upper in {s["symbol"] for s in cfg.get("gold", [])}:
         return "gold"
-    if upper in {s["code"] for s in cfg.get("twse", [])}:
+    if upper in _tw_cfg_codes(cfg) or tw_catalog.get(upper):
         return "twse"
     if upper in _us_codes():
         return "us"
@@ -147,19 +196,19 @@ def market_of(symbol: str) -> str:
         )
     raise QueryError(
         "symbol_not_found",
-        f"查無標的 {raw}；可先執行 watchlist 看可用清單",
+        f"查無標的 {raw}；可用 search 搜尋上市／上櫃／ETF 代號與名稱",
         {"symbol": raw},
     )
 
 
 def canonical_symbol(symbol: str) -> str:
     market = market_of(symbol)
-    cfg = _cfg()
-    if market == "crypto":
-        return symbol.strip().upper()
-    if market in ("us", "gold"):
-        return symbol.strip().upper()
-    return symbol.strip()
+    raw = symbol.strip()
+    bare = raw.split(":", 1)[1].strip() if ":" in raw else raw
+    if market == "twse":
+        meta = tw_catalog.get(bare)
+        return meta["code"] if meta else bare.upper()
+    return bare.upper()
 
 
 def list_watchlist(market: str | None = None) -> dict:
@@ -185,19 +234,31 @@ def list_watchlist(market: str | None = None) -> dict:
         for item in cfg.get(key, []):
             symbol = item["code"] if key in ("twse", "us") else item["symbol"]
             quote = quotes.get(symbol)
-            rows.append(
-                {
-                    "symbol": symbol,
-                    "name": item.get("name") or symbol,
-                    "market": key,
-                    "price": quote["price"] if quote else None,
-                    "change_pct": quote["change_pct"] if quote else None,
-                    "source": quote["source"] if quote else None,
-                    "delayed": bool(quote["delayed"]) if quote and quote.get("delayed") is not None else bool(MARKETS[key].get("delayed")),
-                    "as_of": quote.get("as_of") if quote else None,
-                    "cached": bool(quote),
-                }
-            )
+            row = {
+                "symbol": symbol,
+                "name": item.get("name") or symbol,
+                "market": key,
+                "market_label": MARKETS[key]["label"],
+                "price": quote["price"] if quote else None,
+                "change_pct": quote["change_pct"] if quote else None,
+                "source": quote["source"] if quote else None,
+                "delayed": bool(quote["delayed"]) if quote and quote.get("delayed") is not None else bool(MARKETS[key].get("delayed")),
+                "as_of": quote.get("as_of") if quote else None,
+                "cached": bool(quote),
+            }
+            if key == "twse":
+                meta = tw_meta(symbol, cfg) or {}
+                for field in (
+                    "exchange",
+                    "exchange_label",
+                    "category",
+                    "category_label",
+                    "industry_code",
+                    "industry",
+                    "etf_type",
+                ):
+                    row[field] = meta.get(field) if meta else item.get(field)
+            rows.append(row)
         out[key] = rows
     return {
         "markets": {k: v for k, v in MARKETS.items()},
@@ -266,6 +327,195 @@ def public_quote(row: dict | None) -> dict | None:
     out["as_of"] = quote_as_of(out)
     out["order_book"] = parse_order_book(out)
     return out
+
+
+def _tw_board_key(row: dict) -> str:
+    return f"{row.get('exchange')}_{row.get('category')}"
+
+
+def search_symbols(
+    query: str = "",
+    exchange: str = "",
+    category: str = "",
+    industry: str = "",
+    limit: int = 50,
+) -> dict:
+    """搜尋台股目錄（上市／上櫃股票、上市／上櫃 ETF）：代號、名稱、產業與分類篩選。"""
+    from .strategies import DISCLAIMER
+
+    exchange = (exchange or "").strip().lower()
+    category = (category or "").strip().lower()
+    industry_raw = (industry or "").strip()
+    if exchange and exchange not in ("twse", "tpex"):
+        raise QueryError(
+            "invalid_argument",
+            f"exchange 只接受 twse（上市）或 tpex（上櫃），收到 {exchange}",
+        )
+    if category and category not in ("stock", "etf"):
+        raise QueryError(
+            "invalid_argument",
+            f"category 只接受 stock 或 etf，收到 {category}",
+        )
+    limit = max(1, min(int(limit), 200))
+
+    rows = tw_catalog.all_items()
+    if not rows:
+        raise QueryError(
+            "data_not_available",
+            "台股證券目錄尚未載入；請先執行 scripts/build_tw_catalog.py 或啟動後端更新目錄。",
+        )
+
+    needle = (query or "").strip().lower()
+    tokens = [token for token in needle.split() if token]
+
+    def industry_match(row: dict) -> bool:
+        if not industry_raw:
+            return True
+        if row.get("category") != "stock":
+            return False
+        if industry_raw.isdigit():
+            return str(row.get("industry_code") or "") == industry_raw.zfill(2)
+        low = industry_raw.lower()
+        return low in str(row.get("industry") or "").lower()
+
+    def matches(
+        row: dict,
+        *,
+        skip_exchange: bool = False,
+        skip_category: bool = False,
+        skip_industry: bool = False,
+    ) -> bool:
+        if not skip_exchange and exchange and row.get("exchange") != exchange:
+            return False
+        if not skip_category and category and row.get("category") != category:
+            return False
+        if not skip_industry and not industry_match(row):
+            return False
+        if not tokens:
+            return True
+        haystack = " ".join(
+            str(row.get(key) or "")
+            for key in (
+                "code",
+                "name",
+                "exchange_label",
+                "category_label",
+                "industry",
+                "industry_code",
+                "etf_type",
+            )
+        ).lower()
+        return all(token in haystack for token in tokens)
+
+    def score(row: dict) -> int:
+        if not needle:
+            return 0
+        code = str(row.get("code") or "").lower()
+        name = str(row.get("name") or "").lower()
+        value = 0
+        if code == needle:
+            value += 1000
+        elif code.startswith(needle):
+            value += 500
+        elif needle in code:
+            value += 200
+        if name == needle:
+            value += 800
+        elif name.startswith(needle):
+            value += 300
+        elif needle in name:
+            value += 150
+        if row.get("category") == "stock":
+            value += 5
+        return value
+
+    matched = [row for row in rows if matches(row)]
+    matched.sort(key=lambda row: (-score(row), row.get("code") or ""))
+    quotes = {q["symbol"]: q for q in db.get_all_quotes()}
+
+    def result_row(row: dict) -> dict:
+        symbol = row["code"]
+        return {
+            "symbol": symbol,
+            "code": symbol,
+            "name": row.get("name") or symbol,
+            "market": "twse",
+            "exchange": row.get("exchange"),
+            "exchange_label": row.get("exchange_label"),
+            "category": row.get("category"),
+            "category_label": row.get("category_label"),
+            "industry_code": row.get("industry_code"),
+            "industry": row.get("industry"),
+            "etf_type": row.get("etf_type"),
+            "quote": public_quote(quotes.get(symbol)),
+        }
+
+    board_order = [
+        ("twse", "stock", "上市股票"),
+        ("tpex", "stock", "上櫃股票"),
+        ("twse", "etf", "上市 ETF"),
+        ("tpex", "etf", "上櫃 ETF"),
+    ]
+    boards = []
+    for ex, cat, label in board_order:
+        boards.append(
+            {
+                "key": f"{ex}_{cat}",
+                "label": label,
+                "exchange": ex,
+                "category": cat,
+                "count": sum(1 for row in rows if row.get("exchange") == ex and row.get("category") == cat),
+            }
+        )
+    industry_counts: dict[tuple[str, str], int] = {}
+    for row in rows:
+        if row.get("category") != "stock":
+            continue
+        # 產業選單不受目前 category／industry 篩選影響，否則切到 ETF 後選項會整批消失。
+        if not matches(row, skip_category=True, skip_industry=True):
+            continue
+        key = (str(row.get("industry_code") or ""), str(row.get("industry") or "未分類"))
+        industry_counts[key] = industry_counts.get(key, 0) + 1
+    industries = [
+        {"code": code, "name": name, "count": count}
+        for (code, name), count in sorted(industry_counts.items(), key=lambda item: item[0][0])
+    ]
+
+    return {
+        "query": query or "",
+        "filters": {
+            "exchange": exchange,
+            "category": category,
+            "industry": industry_raw,
+            "limit": limit,
+        },
+        "count": min(len(matched), limit),
+        "total": len(matched),
+        "items": [result_row(row) for row in matched[:limit]],
+        "facets": {
+            "total": len(rows),
+            "exchange": [
+                {
+                    "key": ex,
+                    "label": label,
+                    "count": sum(1 for row in rows if row.get("exchange") == ex),
+                }
+                for ex, label in (("twse", "上市"), ("tpex", "上櫃"))
+            ],
+            "category": [
+                {
+                    "key": cat,
+                    "label": label,
+                    "count": sum(1 for row in rows if row.get("category") == cat),
+                }
+                for cat, label in (("stock", "股票"), ("etf", "ETF"))
+            ],
+            "boards": boards,
+            "industries": industries,
+        },
+        "catalog": tw_catalog.meta(),
+        "disclaimer": DISCLAIMER,
+    }
 
 
 def get_quote(symbol: str) -> dict:
@@ -1454,7 +1704,7 @@ def get_fundamentals(symbol: str) -> dict:
 _OVERVIEW_SPARK_POINTS = 30
 
 _OVERVIEW_MARKETS = (
-    {"key": "twse", "label": "台股", "sub": "上市個股・即時報價"},
+    {"key": "twse", "label": "台股", "sub": "上市・上櫃・ETF 即時報價"},
     {"key": "us", "label": "美股", "sub": "每日收盤・非即時"},
     {"key": "gold", "label": "黃金", "sub": "PAXG 即時代理／GC 期貨"},
     {"key": "crypto", "label": "加密貨幣", "sub": "Binance 即時報價"},

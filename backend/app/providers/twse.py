@@ -12,11 +12,14 @@ import asyncio
 import datetime as dt
 import re
 import time
+from datetime import timedelta, timezone
 from typing import Iterable
 
 import httpx
 
 from ..config import TWSE_DAILY_URL, TWSE_REALTIME_URL
+
+TAIPEI = timezone(timedelta(hours=8))
 
 _ROW_FIELDS = {
     "日期": "date",
@@ -230,3 +233,71 @@ async def fetch_daily(client: httpx.AsyncClient, code: str, months: int = 5) -> 
         year, month = _prev_month(year, month)
         await asyncio.sleep(0.6)
     return [bars[k] for k in sorted(bars)]
+
+
+async def fetch_daily_for_meta(
+    client: httpx.AsyncClient, code: str, market: str = "tse", months: int = 5
+) -> tuple[list[dict], str]:
+    """依上市／上櫃取得日線。上櫃（otc）走 yfinance .TWO，成交量由股換算成張。"""
+    if market == "otc":
+        from . import us as us_provider
+
+        bars, source = await us_provider.fetch_daily(f"{code}.TWO", months)
+        converted = []
+        for bar in bars:
+            volume = bar.get("volume")
+            converted.append(
+                {
+                    **bar,
+                    "volume": round(float(volume) / 1000, 3) if volume is not None else None,
+                }
+            )
+        return converted, f"{source} (.TWO)"
+    return await fetch_daily(client, code, months), "twse.STOCK_DAY"
+
+
+def quote_from_bars(symbol: str, name: str, bars: list[dict], source: str) -> dict:
+    """由日線最後兩根組出收盤報價（MIS 沒有即時值時的備援）。"""
+    last = bars[-1]
+    prev_close = bars[-2]["close"] if len(bars) >= 2 else last.get("open")
+    price = float(last["close"]) if last.get("close") is not None else None
+    prev = float(prev_close) if prev_close is not None else None
+    change = round(price - prev, 4) if price is not None and prev else None
+    change_pct = round(change / prev * 100, 4) if change is not None and prev else None
+    ts = int(last["ts"])
+    session = dt.datetime.fromtimestamp(ts / 1000, tz=TAIPEI).strftime("%Y-%m-%d")
+    return {
+        "symbol": symbol,
+        "market": "twse",
+        "name": name or symbol,
+        "price": price,
+        "prev_close": prev,
+        "change": change,
+        "change_pct": change_pct,
+        "open": last.get("open"),
+        "high": last.get("high"),
+        "low": last.get("low"),
+        "volume": last.get("volume"),
+        "turnover": None,
+        "ts": ts,
+        "source": source,
+        "delayed": 1,
+        "as_of": f"{session} 收盤",
+    }
+
+
+async def fetch_quote_with_fallback(
+    client: httpx.AsyncClient,
+    code: str,
+    market: str = "tse",
+    name: str | None = None,
+    months: int = 1,
+) -> dict | None:
+    """先抓 MIS 即時報價；抓不到或沒有成交價時退回日線收盤。"""
+    rows = await fetch_realtime(client, [{"code": code, "market": market}])
+    if rows and rows[0].get("price") is not None:
+        return rows[0]
+    bars, source = await fetch_daily_for_meta(client, code, market, months)
+    if bars:
+        return quote_from_bars(code, name or code, bars, source)
+    return rows[0] if rows else None

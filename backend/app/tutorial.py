@@ -21,7 +21,7 @@ STATE_LABEL = {
 }
 
 MARKET_LABEL = {
-    "twse": "台股（上市）",
+    "twse": "台股（上市・上櫃・ETF）",
     "us": "美股",
     "crypto": "加密貨幣",
 }

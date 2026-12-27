@@ -27,7 +27,7 @@ server = MCPServer(
     name="guba-market",
     version="1.0.0",
     instructions=(
-        "股鰾貨幣行情查詢（台股上市＋美股＋加密貨幣＋黃金＋新聞＋社群情緒＋全球事件＋總體）。"
+        "股鰾貨幣行情查詢（台股上市・上櫃・ETF＋美股＋加密貨幣＋黃金＋新聞＋社群情緒＋全球事件＋總體）。"
         "除 get_settings／set_settings 會讀寫前端設定外，其餘工具都是唯讀查詢，資料來自本機 SQLite 快取"
         "（由啟動股鰾.bat／scripts\\start-all.bat 啟動的後端服務持續寫入）。"
         "美股為 yfinance 每日收盤的非即時資料，介面與回傳都必須標示延遲。"
@@ -37,8 +37,8 @@ server = MCPServer(
 )
 
 FIELD_NOTES_QUOTE = {
-    "symbol": "標的代號（台股為 4 位數字、加密為幣對）",
-    "market": "市場代號：twse=台股上市、crypto=加密貨幣",
+    "symbol": "標的代號（台股為 4–6 碼，含上市／上櫃股票與 ETF；加密為幣對）",
+    "market": "市場代號：twse=台股（上市・上櫃・ETF）、us=美股、crypto=加密貨幣",
     "price": "最新成交價",
     "prev_close": "昨收價",
     "change": "漲跌價差 = price - prev_close",
@@ -81,7 +81,7 @@ def _fail(err: QueryError) -> Exception:
 @server.tool(
     name="get_quote",
     description=(
-        "查單一標的的最新報價（台股上市或加密貨幣）。"
+        "查單一標的的最新報價（台股上市・上櫃・ETF、美股或加密貨幣）。"
         "回傳欄位：" + "；".join(f"{k}={v}" for k, v in FIELD_NOTES_QUOTE.items())
     ),
 )
@@ -142,8 +142,8 @@ def get_indicators(symbol: str, interval: str = "1d", limit: int = 120) -> dict:
 @server.tool(
     name="list_watchlist",
     description=(
-        "列出自選清單（32 檔台股＋8 檔加密）與各檔最新報價。"
-        "market 留空＝全部；填 twse 或 crypto＝只看該市場。"
+        "列出自選清單（台股上市／上櫃／ETF、美股、加密等設定檔追蹤標的）與各檔最新報價。"
+        "market 留空＝全部；填 twse、us 或 crypto＝只看該市場。"
     ),
 )
 def list_watchlist(market: str = "") -> dict:
@@ -165,6 +165,52 @@ def list_watchlist(market: str = "") -> dict:
             "source": "資料來源標籤",
             "cached": "本機快取是否已有這檔報價",
         },
+    }
+
+
+@server.tool(
+    name="search_symbols",
+    description=(
+        "搜尋台股目錄（上市股票／上櫃股票／上市 ETF／上櫃 ETF）：可用代號、名稱、產業或 ETF 類型關鍵字，"
+        "並以 exchange（twse=上市、tpex=上櫃）、category（stock／etf）、industry（產業代碼或名稱）篩選。"
+        "回傳 items 與 facets（各市場／分類／產業筆數）。"
+    ),
+)
+def search_symbols(
+    query: str = "",
+    exchange: str = "",
+    category: str = "",
+    industry: str = "",
+    limit: int = 50,
+) -> dict:
+    """query：關鍵字（如 2330、半導體、債券）；exchange／category／industry 為選填篩選；limit 1–200。"""
+    try:
+        payload = _query.search_symbols(
+            query,
+            exchange=exchange,
+            category=category,
+            industry=industry,
+            limit=limit,
+        )
+    except QueryError as err:
+        raise _fail(err)
+    return {
+        "query": payload["query"],
+        "filters": payload["filters"],
+        "count": payload["count"],
+        "total": payload["total"],
+        "items": payload["items"],
+        "facets": payload["facets"],
+        "catalog": payload["catalog"],
+        "fields": {
+            "symbol": "台股代號（市場鍵固定為 twse，實際交易所看 exchange）",
+            "exchange": "twse=上市、tpex=上櫃",
+            "category": "stock=股票、etf=ETF",
+            "industry": "產業分類（股票）",
+            "etf_type": "ETF 類型（國內成分／國外成分／債券等）",
+            "quote": "本機已快取的報價；尚未快取時為 null",
+        },
+        "disclaimer": payload["disclaimer"],
     }
 
 

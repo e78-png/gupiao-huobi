@@ -25,6 +25,7 @@ from .config import (
     REALTIME_INTERVAL_SECONDS,
     SEC_FILINGS_REFRESH_MINUTES,
     SENTIMENT_REFRESH_MINUTES,
+    TW_CATALOG_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
     load_symbols,
 )
@@ -130,7 +131,12 @@ async def health() -> dict:
     return {
         "status": "ok",
         "markets": {
-            "twse": {"status": "available", "label": "台股（上市）", "delayed": False},
+            "twse": {
+                "status": "available",
+                "label": "台股（上市・上櫃・ETF）",
+                "delayed": False,
+                "note": "上市與上櫃股票、ETF；盤中 3–5 秒延遲，上櫃日線為 yfinance 每日收盤。",
+            },
             "us": {
                 "status": "available",
                 "label": "美股（非即時）",
@@ -172,21 +178,24 @@ async def meta() -> dict:
     不可在前端寫死。
     """
     cfg = load_symbols()
-    from .providers import gdelt, news as news_provider
+    from .providers import gdelt, news as news_provider, tw_catalog
 
     feeds = news_provider.FEEDS
+    catalog_meta = tw_catalog.meta()
+    catalog_counts = catalog_meta.get("counts") or {}
     return {
         "markets": {
             "twse": {
-                "label": "台股（上市）",
+                "label": "台股（上市・上櫃・ETF）",
                 "status": "available",
                 "delayed": False,
-                "quote_source": "mis.twse.com.tw",
-                "history_source": "www.twse.com.tw/exchangeReport/STOCK_DAY",
+                "quote_source": "mis.twse.com.tw（上市 tse／上櫃 otc）",
+                "history_source": "www.twse.com.tw/exchangeReport/STOCK_DAY＋yfinance（上櫃 .TWO）",
                 "intervals": cfg.get("twse_intervals", ["1d"]),
                 "symbol_count": len(cfg.get("twse", [])),
+                "catalog_count": catalog_counts.get("total", 0),
                 "refresh_seconds": REALTIME_INTERVAL_SECONDS,
-                "note": "盤中 3–5 秒延遲；盤後為官方收盤快照。",
+                "note": "上市與上櫃股票、ETF；盤中 3–5 秒延遲，上櫃日線為 yfinance 每日收盤（非即時）。",
             },
             "us": {
                 "label": "美股（非即時）",
@@ -231,6 +240,14 @@ async def meta() -> dict:
             "stores": ["title", "summary", "source", "published_at", "link"],
             "note": "只存標題、摘要、來源、發布時間與原文連結，不存全文。",
         },
+        "tw_catalog": {
+            "provider": "TWSE OpenAPI／TPEx OpenAPI",
+            "refresh_minutes": TW_CATALOG_REFRESH_MINUTES,
+            "generated_at": catalog_meta.get("generated_at"),
+            "counts": catalog_counts,
+            "source": catalog_meta.get("source"),
+            "note": "上市股票、上櫃股票、上市／上櫃 ETF 與產業分類；可由 /api/symbols/search 搜尋。",
+        },
         "sec_filings": {
             "provider": "SEC EDGAR submissions API",
             "refresh_minutes": SEC_FILINGS_REFRESH_MINUTES,
@@ -268,6 +285,7 @@ async def meta() -> dict:
 @app.get("/api/symbols")
 async def symbols() -> dict:
     from . import query
+    from .providers import tw_catalog
 
     cfg = load_symbols()
     quotes = {q["symbol"]: q for q in db.get_all_quotes()}
@@ -287,7 +305,25 @@ async def symbols() -> dict:
             "crypto": cfg.get("crypto_intervals", ["1m", "1h", "1d"]),
             "gold": cfg.get("gold_intervals", ["1d"]),
         },
+        "catalog": tw_catalog.meta(),
     }
+
+
+@app.get("/api/symbols/search")
+async def symbols_search(
+    q: str = Query("", description="代號、名稱或產業關鍵字"),
+    exchange: str = Query("", description="twse=上市／tpex=上櫃"),
+    category: str = Query("", description="stock=股票／etf=ETF"),
+    industry: str = Query("", description="產業代碼或名稱，例如 24 或 半導體"),
+    limit: int = Query(50, ge=1, le=200),
+) -> dict:
+    """搜尋台股目錄：上市／上櫃股票與 ETF，支援代號、名稱、產業與分類篩選。"""
+    from . import query
+
+    try:
+        return query.search_symbols(q, exchange, category, industry, limit)
+    except query.QueryError as err:
+        raise HTTPException(status_code=400, detail=err.to_dict()["error"])
 
 
 @app.get("/api/overview")
@@ -307,6 +343,14 @@ async def quote(symbol: str = Query(...)) -> dict:
     try:
         return query.get_quote(symbol)
     except query.QueryError as err:
+        if err.kind == "data_not_available":
+            key = err.detail.get("symbol")
+            if key and query.tw_meta(key):
+                try:
+                    await scheduler.ensure_tw(key, need_candles=False)
+                    return query.get_quote(symbol)
+                except query.QueryError as retry_err:
+                    err = retry_err
         raise HTTPException(status_code=404, detail=err.to_dict()["error"])
 
 
@@ -321,21 +365,32 @@ async def candles(
     """K 線＋指標。ma_periods（逗號分隔）與 rsi_period 由使用者設定決定。"""
     from . import query
 
+    try:
+        market = query.market_of(symbol)
+        key = query.canonical_symbol(symbol)
+    except query.QueryError as err:
+        status = 400 if err.kind == "invalid_argument" else 404
+        raise HTTPException(status_code=status, detail=err.to_dict()["error"])
     periods = _parse_ma_periods(ma_periods)
-    bars = db.get_candles(symbol, interval, limit)
+    if market == "twse" and query.tw_meta(key):
+        try:
+            await scheduler.ensure_tw(key, need_candles=True)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ensure tw data failed for %s: %r", key, exc)
+    bars = db.get_candles(key, interval, limit)
     # 報價走 public_quote：五檔解析成結構、資料時間與延遲標記都補好，
     # 與 /api/quote 回同一個形狀。
-    quote = query.public_quote(db.get_quote(symbol))
+    quote = query.public_quote(db.get_quote(key))
     if not bars:
         return {
-            "symbol": symbol,
+            "symbol": key,
             "interval": interval,
             "bars": [],
             "indicators": indicators.compute([], periods, rsi_period),
             "quote": quote,
         }
     return {
-        "symbol": symbol,
+        "symbol": key,
         "interval": interval,
         "bars": bars,
         "indicators": indicators.compute(bars, periods, rsi_period),
@@ -632,6 +687,22 @@ async def strategies() -> dict:
     return query.list_strategies()
 
 
+async def _ensure_symbol_data(symbol: str) -> None:
+    """搜尋選到的台股目錄標的在讀取分析前先即時補抓，避免與 /api/candles 競態。"""
+    from . import query
+
+    try:
+        market = query.market_of(symbol)
+        key = query.canonical_symbol(symbol)
+    except query.QueryError:
+        return
+    if market == "twse" and query.tw_meta(key):
+        try:
+            await scheduler.ensure_tw(key, need_candles=True)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ensure tw data failed for %s: %r", key, exc)
+
+
 @app.get("/api/signals")
 async def signals(
     symbol: str = Query(...),
@@ -640,6 +711,7 @@ async def signals(
     """各策略在該標的目前的訊號（由實際 K 線算出）。"""
     from . import query
 
+    await _ensure_symbol_data(symbol)
     try:
         return query.get_signals(symbol, strategy)
     except query.QueryError as err:
@@ -656,6 +728,7 @@ async def overlays(
     """K 線圖疊加標註：支撐壓力、趨勢線、進出場與停損停利、買賣標記。"""
     from . import query
 
+    await _ensure_symbol_data(symbol)
     try:
         return query.get_overlays(symbol, interval, limit, strategies)
     except query.QueryError as err:
@@ -690,6 +763,7 @@ async def backtest(
         overrides = parsed
     from_ts = _date_to_ms(from_date)
     to_ts = _date_to_ms(to_date, end_of_day=True)
+    await _ensure_symbol_data(symbol)
     try:
         return query.run_backtest(
             symbol, strategy, interval, limit, overrides, from_ts, to_ts
@@ -712,6 +786,7 @@ async def tutorial(
     """
     from . import query
 
+    await _ensure_symbol_data(symbol)
     try:
         return query.get_strategy_tutorial(symbol, strategy, interval, limit)
     except query.QueryError as err:
@@ -788,6 +863,7 @@ async def analysis(
     """分析結論：趨勢／動能／波動／支撐壓力／量價，含依據與失效條件。"""
     from . import query
 
+    await _ensure_symbol_data(symbol)
     try:
         return query.get_analysis(symbol, interval, limit)
     except query.QueryError as err:
@@ -831,6 +907,7 @@ async def param_test(
         if not isinstance(parsed, dict):
             raise HTTPException(status_code=400, detail="base_params 必須是 JSON 物件")
         base = parsed
+    await _ensure_symbol_data(symbol)
     try:
         return query.run_param_test(
             symbol, strategy, param, raw_values, interval, limit, base

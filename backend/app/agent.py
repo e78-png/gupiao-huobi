@@ -1095,7 +1095,7 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "各市場的資料來源與時效不同：\n"
-            "・台股上市：mis.twse.com.tw 官方盤中報價，約 3–5 秒延遲，由後端排程輪詢；盤後資料源只提供當日快照。\n"
+            "・台股（上市・上櫃・ETF）：mis.twse.com.tw 官方盤中報價（ex_ch 支援 tse-／otc-），約 3–5 秒延遲，由後端排程輪詢；上市日線用 TWSE STOCK_DAY、上櫃日線用 yfinance .TWO；盤後資料源只提供當日快照。\n"
             "・加密貨幣：Binance WebSocket 逐筆即時。\n"
             "・美股：yfinance 的每日收盤資料，非即時（盤中不會跳動），每筆報價附 as_of 並標示延遲。\n"
             "・黃金：PAXGUSDT 為 24 小時加密市場報價；GCF 為 COMEX 期貨資料，有自身延遲。\n"
@@ -1223,8 +1223,8 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "除了網頁介面，本專案還提供：\n"
-            "・CLI：scripts/cli.bat（或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測。\n"
-            "・MCP server：backend/app/mcp_server.py 提供 13 個唯讀工具，可接支援 MCP 的 AI 客戶端。\n"
+            "・CLI：scripts/cli.bat（或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測，也能用 search 搜尋台股上市／上櫃股票與 ETF。\n"
+            "・MCP server：backend/app/mcp_server.py 提供 24 個唯讀工具（含 search_symbols），可接支援 MCP 的 AI 客戶端。\n"
             "・HTTP API：GET /api/health、/api/overview、/api/quote?symbol=2330、/api/strategies、/api/signals、/api/backtest、/api/screener 等；AI 諮詢在 /api/agent/chat。\n"
             "所有工具都是唯讀，不會修改資料庫或下單。"
         ),
@@ -1297,7 +1297,7 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "本專案支援：\n"
-            "・台股：backend/config/symbols.json 的台股自選清單（預設 49 檔上市個股，如 2330 台積電、2317 鴻海、2454 聯發科）。\n"
+            "・台股：完整目錄涵蓋上市／上櫃股票與 ETF（約 2,380 檔，可用代號或中文名稱搜尋，如 2330 台積電、6488 環球晶、0050 元大台灣50、00679B 元大美債20年）；backend/config/symbols.json 另有預設自選清單（67 檔台股／ETF）。\n"
             "・美股：清單內個股與 ETF（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n"
             "・加密貨幣與黃金：BTCUSDT、ETHUSDT、SOLUSDT、PAXGUSDT 等 Binance 交易對；黃金可用 PAXGUSDT 或 GCF。\n"
             "・輸入中文名稱（台積電、比特幣、黃金）也能辨識；自訂清單可改 symbols.json 後重啟後端。"
@@ -1616,7 +1616,7 @@ def _quote_any(symbol: str) -> dict:
     if raw.get("market") == "us":
         out["note"] = "美股為 yfinance 每日收盤資料，非即時。"
     elif raw.get("market") == "twse":
-        out["note"] = "台股上市報價為官方盤中資料，約 3–5 秒延遲；盤後為當日快照。"
+        out["note"] = "台股（上市・上櫃・ETF）報價為官方盤中資料，約 3–5 秒延遲；盤後為當日快照。"
     return out
 
 

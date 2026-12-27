@@ -1,6 +1,6 @@
 # 股鰾貨幣 · 投資行情 Web 檢視器
 
-台股（上市）＋美股＋加密貨幣的行情檢視器，外加新聞、Stocktwits 社群情緒與 GDELT 全球事件地圖。
+台股（上市・上櫃・ETF）＋美股＋加密貨幣的行情檢視器，外加新聞、Stocktwits 社群情緒與 GDELT 全球事件地圖。
 可在本機跑（127.0.0.1）、也可用容器部署到外部常駐平台（Docker／Compose 都備好了）。
 公開的實作說明與規格放在 `docs/`（例如 `docs/2026-12-13-擴充實作規格.md`）。
 
@@ -141,8 +141,10 @@ macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && 
 
 | 市場／資料 | 來源 | 更新方式 |
 |---|---|---|
-| 台股上市 | `mis.twse.com.tw`（官方，盤中 3–5 秒延遲） | 排程輪詢（間隔見 `/api/meta`） |
+| 台股（上市・上櫃・ETF） | `mis.twse.com.tw`（官方，`ex_ch` 支援 `tse_`／`otc_`，盤中 3–5 秒延遲） | 排程輪詢（間隔見 `/api/meta`）＋搜尋標的即時補抓 |
 | 台股上市日線 | `www.twse.com.tw/exchangeReport/STOCK_DAY` | 開機回填 ＋ 盤後增量 |
+| 台股上櫃日線 | yfinance `.TWO`（每日收盤，成交量由股換算成張） | 開機回填 ＋ 盤後增量 |
+| 台股證券主檔 | TWSE／TPEx OpenAPI（上市／上櫃公司與 ETF 清單） | 內建種子＋排程更新；`/api/symbols/search` 可依代號、名稱、上市櫃、股票／ETF、產業搜尋（約 2,380 檔） |
 | 美股 | yfinance（Yahoo Finance **每日收盤**，非即時） | 排程輪詢；每筆報價附 `as_of` 資料時間 |
 | 美股備援 | FinMind `USStockPrice`（需 token，免 token 會回 400，失敗時回明確錯誤） | 僅在主來源失敗時嘗試 |
 | 加密貨幣 | Binance WebSocket `wss://stream.binance.com/stream` ＋ REST；REST 走備援鏈：`api.binance.com` → `data-api.binance.vision` → `api.kraken.com` → `api.exchange.coinbase.com` → `api.coingecko.com` | WS tick ＋ REST 快取 |
@@ -252,8 +254,10 @@ cd backend
 ../.venv/bin/python -m app.mcp_server
 ```
 
-工具（23 個）：`get_quote(symbol)`、`get_candles(symbol, interval, limit)`、
-`get_indicators(symbol, interval, limit)`、`list_watchlist(market)`、`check_service_health()`、
+工具（24 個）：`get_quote(symbol)`、`get_candles(symbol, interval, limit)`、
+`get_indicators(symbol, interval, limit)`、`list_watchlist(market)`、
+`search_symbols(query, exchange, category, industry, limit)`（台股目錄搜尋：代號／名稱／上市櫃／股票與 ETF／產業）、
+`check_service_health()`、
 `get_news(market, limit)`（台股／美股 RSS）、`get_sentiment(symbol, limit)`（Stocktwits）、
 `get_events(query, limit)`（GDELT 事件）、`get_gold()`、`get_macro()`、`get_overview()`、
 `get_analysis(symbol, interval, limit)`、`list_strategies()`（策略目錄與公開出處）、
@@ -473,16 +477,19 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
 
 ## 已知限制
 
-- **櫃買（上櫃）只有即時、沒有日線**：`mis.tpex.org.tw` 的參數化端點已失效，但
-  `mis.twse.com.tw` 仍接受 `ex_ch=otc_XXXX.tw`，所以櫃買個股（如清單中的 6488 環球晶）
-  **有即時報價**（實測 505 元、-8.01%）。不過 TWSE `STOCK_DAY` 不涵蓋櫃買，
-  櫃買個股的日線 K 棒為 0 根。
+- **上櫃日線走 yfinance `.TWO`**：`mis.tpex.org.tw` 的參數化端點已失效，但
+  `mis.twse.com.tw` 仍接受 `ex_ch=otc_XXXX.tw`，所以上櫃股票與 ETF（如 6488 環球晶）
+  **有盤中即時報價**；日線因為 TWSE `STOCK_DAY` 不涵蓋上櫃，改抓 yfinance `.TWO`
+  的每日收盤並把成交量由股換算成張，非盤中逐筆。
+- **搜尋目錄即時補抓**：從搜尋選到預設自選清單以外的台股時，後端會即時補抓報價與日線
+  （上櫃走 `.TWO`，可能需要數秒），並暫時納入 MIS 輪詢；靜態 GitHub Pages 版只能搜尋
+  快照內收錄的標的。
 - **TWSE 憑證**：本機 Python/OpenSSL 對 TWSE 憑證鏈報
   `Missing Subject Key Identifier`。`net.py` 保留一般 CA 驗證，只關閉
   `VERIFY_X509_STRICT`，不做完全略過驗證。
 - **TWSE 日線有節流**：短時間併發請求會被回 308（重新導向）。日線抓取已改為
-  全域序列化 ＋ 每次間隔 1.1 秒 ＋ 遇 308 冷卻 4 秒，因此開機回填 32 檔 × 4 個月
-  需要約 2–3 分鐘，期間各檔的 K 線會陸續出現。
+  全域序列化 ＋ 每次間隔 1.1 秒 ＋ 遇 308 冷卻 4 秒，因此開機回填上市 56 檔 × 4 個月
+  約需數分鐘（上櫃走 yfinance `.TWO`），期間各檔的 K 線會陸續出現。
 - **台股盤後**資料源只提供「當日」快照，盤中才有 3–5 秒延遲的即時價。
 - **美股是非即時資料**：yfinance 只提供每日收盤，介面一律標示延遲；FinMind 備援需要
   token（免 token 會回 400），因此未設定 token 時備援不可用，會回明確錯誤。

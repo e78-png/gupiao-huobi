@@ -2,200 +2,807 @@
   "twse": [
     {
       "code": "2330",
-      "name": "台積電"
+      "name": "台積電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2317",
-      "name": "鴻海"
+      "name": "鴻海",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "31",
+      "industry": "其他電子業",
+      "etf_type": null
     },
     {
       "code": "2454",
-      "name": "聯發科"
+      "name": "聯發科",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2308",
-      "name": "台達電"
+      "name": "台達電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
     },
     {
       "code": "2382",
-      "name": "廣達"
+      "name": "廣達",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
     },
     {
       "code": "3231",
-      "name": "緯創"
+      "name": "緯創",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
     },
     {
       "code": "6669",
-      "name": "緯穎"
+      "name": "緯穎",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
     },
     {
       "code": "3661",
-      "name": "世芯-KY"
+      "name": "世芯-KY",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "3034",
-      "name": "聯詠"
+      "name": "聯詠",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2376",
-      "name": "技嘉"
+      "name": "技嘉",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
     },
     {
       "code": "2345",
-      "name": "智邦"
+      "name": "智邦",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "27",
+      "industry": "通信網路業",
+      "etf_type": null
     },
     {
       "code": "2379",
-      "name": "瑞昱"
+      "name": "瑞昱",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "3711",
-      "name": "日月光投控"
+      "name": "日月光投控",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "3037",
-      "name": "欣興"
+      "name": "欣興",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
     },
     {
       "code": "2357",
-      "name": "華碩"
+      "name": "華碩",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
     },
     {
       "code": "2412",
-      "name": "中華電"
+      "name": "中華電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "27",
+      "industry": "通信網路業",
+      "etf_type": null
     },
     {
       "code": "2881",
-      "name": "富邦金"
+      "name": "富邦金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2882",
-      "name": "國泰金"
+      "name": "國泰金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2884",
-      "name": "玉山金"
+      "name": "玉山金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2891",
-      "name": "中信金"
+      "name": "中信金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "5880",
-      "name": "合庫金"
+      "name": "合庫金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2603",
-      "name": "長榮"
+      "name": "長榮",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "15",
+      "industry": "航運業",
+      "etf_type": null
     },
     {
       "code": "2609",
-      "name": "陽明"
+      "name": "陽明",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "15",
+      "industry": "航運業",
+      "etf_type": null
     },
     {
       "code": "2002",
-      "name": "中鋼"
+      "name": "中鋼",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "10",
+      "industry": "鋼鐵工業",
+      "etf_type": null
     },
     {
       "code": "2408",
-      "name": "南亞科"
+      "name": "南亞科",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "3036",
-      "name": "文曄"
+      "name": "文曄",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "29",
+      "industry": "電子通路業",
+      "etf_type": null
     },
     {
       "code": "2327",
-      "name": "國巨"
+      "name": "國巨",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "28",
+      "industry": "電子零組件業",
+      "etf_type": null
     },
     {
       "code": "2301",
-      "name": "光寶科"
+      "name": "光寶科",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
     },
     {
       "code": "2337",
-      "name": "旺宏"
+      "name": "旺宏",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2344",
-      "name": "華邦電"
+      "name": "華邦電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2006",
-      "name": "東和鋼鐵"
+      "name": "東和鋼鐵",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "10",
+      "industry": "鋼鐵工業",
+      "etf_type": null
     },
     {
       "code": "6488",
       "name": "環球晶",
-      "market": "otc"
+      "market": "otc",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2303",
-      "name": "聯電"
+      "name": "聯電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "1301",
-      "name": "台塑"
+      "name": "台塑",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "03",
+      "industry": "塑膠工業",
+      "etf_type": null
     },
     {
       "code": "1303",
-      "name": "南亞"
+      "name": "南亞",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "03",
+      "industry": "塑膠工業",
+      "etf_type": null
     },
     {
       "code": "1326",
-      "name": "台化"
+      "name": "台化",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "03",
+      "industry": "塑膠工業",
+      "etf_type": null
     },
     {
       "code": "1216",
-      "name": "統一"
+      "name": "統一",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "02",
+      "industry": "食品工業",
+      "etf_type": null
     },
     {
       "code": "2885",
-      "name": "元大金"
+      "name": "元大金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2886",
-      "name": "兆豐金"
+      "name": "兆豐金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2892",
-      "name": "第一金"
+      "name": "第一金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2883",
-      "name": "凱基金"
+      "name": "凱基金",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "17",
+      "industry": "金融保險",
+      "etf_type": null
     },
     {
       "code": "2618",
-      "name": "長榮航"
+      "name": "長榮航",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "15",
+      "industry": "航運業",
+      "etf_type": null
     },
     {
       "code": "2610",
-      "name": "華航"
+      "name": "華航",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "15",
+      "industry": "航運業",
+      "etf_type": null
     },
     {
       "code": "2615",
-      "name": "萬海"
+      "name": "萬海",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "15",
+      "industry": "航運業",
+      "etf_type": null
     },
     {
       "code": "2207",
-      "name": "和泰車"
+      "name": "和泰車",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "12",
+      "industry": "汽車工業",
+      "etf_type": null
     },
     {
       "code": "3443",
-      "name": "創意"
+      "name": "創意",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "3035",
-      "name": "智原"
+      "name": "智原",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "6770",
-      "name": "力積電"
+      "name": "力積電",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     },
     {
       "code": "2377",
-      "name": "微星"
+      "name": "微星",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "25",
+      "industry": "電腦及週邊設備業",
+      "etf_type": null
+    },
+    {
+      "code": "0050",
+      "name": "元大台灣50",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "0056",
+      "name": "元大高股息",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00878",
+      "name": "國泰永續高股息",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00919",
+      "name": "群益台灣精選高息",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "006208",
+      "name": "富邦台50",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00713",
+      "name": "元大台灣高息低波",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00646",
+      "name": "元大S&P500",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國外成分ETF"
+    },
+    {
+      "code": "00940",
+      "name": "元大台灣價值高息",
+      "exchange": "twse",
+      "exchange_label": "上市",
+      "market": "tse",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "國內成分ETF"
+    },
+    {
+      "code": "00679B",
+      "name": "元大美債20年",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "債券ETF"
+    },
+    {
+      "code": "00937B",
+      "name": "群益ESG投等債20+",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "債券ETF"
+    },
+    {
+      "code": "00720B",
+      "name": "元大投資級公司債",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "etf",
+      "category_label": "ETF",
+      "industry_code": "00",
+      "industry": "ETF",
+      "etf_type": "債券ETF"
+    },
+    {
+      "code": "8069",
+      "name": "元太",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "26",
+      "industry": "光電業",
+      "etf_type": null
+    },
+    {
+      "code": "5347",
+      "name": "世界",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
+    },
+    {
+      "code": "8299",
+      "name": "群聯",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
+    },
+    {
+      "code": "5483",
+      "name": "中美晶",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
+    },
+    {
+      "code": "3105",
+      "name": "穩懋",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
+    },
+    {
+      "code": "5274",
+      "name": "信驊",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
+    },
+    {
+      "code": "3529",
+      "name": "力旺",
+      "exchange": "tpex",
+      "exchange_label": "上櫃",
+      "market": "otc",
+      "category": "stock",
+      "category_label": "股票",
+      "industry_code": "24",
+      "industry": "半導體業",
+      "etf_type": null
     }
   ],
   "us": [
