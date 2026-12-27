@@ -2183,6 +2183,8 @@ _CONCEPT_HINTS = _RULE_HINTS + ("怎麼看", "怎麼解讀", "有哪些", "欄�
 _NOW_HINTS = ("現在", "目前", "當前", "今天", "最新", "近期", "這檔", "這支", "這隻", "這一個", "該股", "手上", "持股")
 _CTX_REF = ("這檔", "這支", "這隻", "這一個", "該股", "它", "這家公司", "這家")
 _MARKET_SUBJECTS = ("美股", "台股", "大盤", "市場", "加密", "比特幣", "黃金", "油價", "日股", "陸股", "港股", "全球")
+_OVERVIEW_SUBJECTS = ("美股", "台股", "大盤", "市場", "加密", "虛擬貨幣", "比特幣", "黃金", "日股", "陸股", "港股")
+_BROAD_MARKET_HINTS = ("行情", "股市", "盤中", "盤後")
 _RULE_LIVE_OVERRIDE = ("價格", "股價", "報價", "現價", "漲跌", "漲幅", "跌幅", "收盤", "行情", "走勢", "price", "quote")
 _QUOTE_HINTS = _RULE_LIVE_OVERRIDE + ("多少",)
 _SIGNAL_HINTS = ("訊號", "signal", "進場", "出場", "持倉", "空手", "該買", "可以買", "能買", "值得買", "買點", "賣點", "持有", "看多", "看空", "方向", "策略怎麼看")
@@ -2241,6 +2243,43 @@ def _signed_pct(value, digits: int = 2) -> str:
         return "—"
 
 
+def _overview_market_line(market: dict) -> str:
+    label = market.get("label") or market.get("key") or "市場"
+    delayed = "（延遲／收盤）" if market.get("delayed") else ""
+    parts = [
+        f"{label}{delayed}：{market.get('count') if market.get('count') is not None else '—'} 檔",
+        f"漲 {market.get('advancers') or 0} 跌 {market.get('decliners') or 0} 平 {market.get('unchanged') or 0}",
+    ]
+    if market.get("avg_change_pct") is not None:
+        parts.append(f"平均 {_signed_pct(market.get('avg_change_pct'))}")
+    benches = [b for b in (market.get("benchmarks") or []) if isinstance(b, dict)]
+    if benches:
+        parts.append(
+            "風向球 "
+            + "、".join(
+                f"{b.get('name') or b.get('id')} {_num_text(b.get('price'))}（{_signed_pct(b.get('change_pct'))}）"
+                for b in benches
+            )
+        )
+    leaders = [x for x in (market.get("leaders") or []) if isinstance(x, dict)]
+    if leaders:
+        parts.append(
+            "領漲 "
+            + "、".join(
+                f"{x.get('name') or x.get('symbol')} {_signed_pct(x.get('change_pct'))}" for x in leaders[:3]
+            )
+        )
+    laggards = [x for x in (market.get("laggards") or []) if isinstance(x, dict)]
+    if laggards:
+        parts.append(
+            "領跌 "
+            + "、".join(
+                f"{x.get('name') or x.get('symbol')} {_signed_pct(x.get('change_pct'))}" for x in laggards[:3]
+            )
+        )
+    return "，".join(parts)
+
+
 def _ratio_pct(value, digits: int = 2, signed: bool = True) -> str:
     try:
         number = float(value) * 100
@@ -2261,6 +2300,26 @@ def _screener_hint(low: str) -> bool:
     )
 
 
+def _is_broad_market_query(low: str) -> bool:
+    """未指定個股、也未用「這檔」指涉畫面標的的整體市場問句。"""
+    if any(k in low for k in _CTX_REF):
+        return False
+    return any(k in low for k in _MARKET_SUBJECTS) or any(k in low for k in _BROAD_MARKET_HINTS)
+
+
+def _overview_market_filter(low: str) -> str:
+    hits: list[str] = []
+    if any(k in low for k in ("台股", "台積電", "台灣", "上市", "上櫃", "加權", "大盤", "twse", "taiwan")):
+        hits.append("twse")
+    if any(k in low for k in ("美股", "美國", "nasdaq", "s&p", "道瓊", "那斯達克", "費半", "nyse")):
+        hits.append("us")
+    if any(k in low for k in ("黃金", "金價", "gold", "xau", "paxg")):
+        hits.append("gold")
+    if any(k in low for k in ("加密", "虛擬貨幣", "比特幣", "比特", "btc", "eth", "crypto")):
+        hits.append("crypto")
+    return hits[0] if len(hits) == 1 else ""
+
+
 def _is_rule_question(message: str, strategy_ids: list[str]) -> bool:
     if not strategy_ids:
         return False
@@ -2276,6 +2335,7 @@ def _is_rule_question(message: str, strategy_ids: list[str]) -> bool:
         or any(k in low for k in _NEWS_HINTS)
         or any(k in low for k in _EVENT_HINTS)
         or any(k in low for k in _OVERVIEW_HINTS)
+        or _is_broad_market_query(low)
         or _screener_hint(low)
     )
     return not live_override
@@ -2293,7 +2353,7 @@ def _resolve_target_symbols(message: str, explicit_symbols: list[str], rule_only
         return []
     low = (message or "").lower()
     explicit_ctx_ref = any(k in low for k in _CTX_REF)
-    if any(k in low for k in _MARKET_SUBJECTS) and not explicit_ctx_ref:
+    if _is_broad_market_query(low) and not explicit_ctx_ref:
         return []
     if not explicit_ctx_ref and not any(k in low for k in _NOW_HINTS) and any(k in low for k in _CONCEPT_HINTS):
         return []
@@ -2312,6 +2372,22 @@ def _detect_live_intents(message: str, symbols: list[str], strategy_ids: list[st
     compare = len(symbols) >= 2 and any(k in low for k in _COMPARE_HINTS)
     signal = has_symbol and (any(k in low for k in _SIGNAL_HINTS) or bool(strategy_ids))
     analysis = has_symbol and (any(k in low for k in _ANALYSIS_HINTS) or signal or compare)
+    news = any(k in low for k in _NEWS_HINTS)
+    events = any(k in low for k in _EVENT_HINTS)
+    portfolio = "rebalance_allocation" in strategy_ids or any(k in low for k in _PORTFOLIO_HINTS)
+    screener = _screener_hint(low)
+    broad_scope = (
+        not has_symbol
+        and not any(k in low for k in _CTX_REF)
+        and not news
+        and not events
+        and not portfolio
+        and not screener
+        and (
+            any(k in low for k in _OVERVIEW_SUBJECTS)
+            or any(k in low for k in _BROAD_MARKET_HINTS)
+        )
+    )
     return {
         "quote": has_symbol,
         "signals": signal,
@@ -2319,11 +2395,11 @@ def _detect_live_intents(message: str, symbols: list[str], strategy_ids: list[st
         "fundamentals": has_symbol and (_fund_hint(low) or compare),
         "backtest": has_symbol and any(k in low for k in _BACKTEST_HINTS),
         "tutorial": has_symbol and any(k in low for k in ("教學", "帶我", "步驟")) and bool(strategy_ids),
-        "news": any(k in low for k in _NEWS_HINTS),
-        "events": any(k in low for k in _EVENT_HINTS),
-        "portfolio": "rebalance_allocation" in strategy_ids or any(k in low for k in _PORTFOLIO_HINTS),
-        "overview": any(k in low for k in _OVERVIEW_HINTS),
-        "screener": _screener_hint(low),
+        "news": news,
+        "events": events,
+        "portfolio": portfolio,
+        "overview": any(k in low for k in _OVERVIEW_HINTS) or broad_scope,
+        "screener": screener,
     }
 
 
@@ -2652,30 +2728,25 @@ async def _prefetch_context(
     if intents.get("overview"):
         try:
             data = await asyncio.to_thread(_overview_summary)
-            market_bits = []
-            for market in data.get("markets") or []:
-                if not isinstance(market, dict):
-                    continue
-                label = market.get("label") or market.get("key") or "市場"
-                bits = [
-                    f"{label} {market.get('count') or '—'} 檔",
-                    f"漲 {market.get('advancers') or 0} 跌 {market.get('decliners') or 0} 平 {market.get('unchanged') or 0}",
-                ]
-                if market.get("avg_change_pct") is not None:
-                    bits.append(f"平均 {_signed_pct(market.get('avg_change_pct'))}")
-                benches = market.get("benchmarks") or []
-                if benches and isinstance(benches[0], dict):
-                    bench = benches[0]
-                    bits.append(f"基準 {bench.get('name') or bench.get('id')} {_num_text(bench.get('price'))}（{_signed_pct(bench.get('change_pct'))}）")
-                leaders = market.get("leaders") or []
-                laggards = market.get("laggards") or []
-                if leaders and isinstance(leaders[0], dict):
-                    bits.append(f"領漲 {leaders[0].get('name') or leaders[0].get('symbol')} {_signed_pct(leaders[0].get('change_pct'))}")
-                if laggards and isinstance(laggards[0], dict):
-                    bits.append(f"領跌 {laggards[0].get('name') or laggards[0].get('symbol')} {_signed_pct(laggards[0].get('change_pct'))}")
-                market_bits.append("，".join(bits))
+            market_filter = _overview_market_filter(low)
+            markets = [m for m in (data.get("markets") or []) if isinstance(m, dict)]
+            if market_filter:
+                selected = [m for m in markets if m.get("key") == market_filter]
+                if selected:
+                    markets = selected
+            market_bits = [_overview_market_line(m) for m in markets]
             if market_bits:
-                lines.append("四市場總覽：" + "；".join(market_bits) + f"｜更新 {_fmt_time(data.get('updated_at'))}")
+                header = "四市場總覽" if len(markets) > 1 else f"{markets[0].get('label') or markets[0].get('key') or '市場'}總覽"
+                line = (
+                    header
+                    + "（更新 "
+                    + _fmt_time(data.get("updated_at"))
+                    + "）："
+                    + "；".join(market_bits)
+                )
+                if data.get("note"):
+                    line += f"｜資料時效：{data.get('note')}"
+                lines.append(line)
                 _add_source(sources, {"label": "四市場總覽", "kind": "data", "tab": "總覽"})
                 covered.add("overview")
         except Exception:
@@ -2727,7 +2798,7 @@ def _system_prompt(
         "規則：",
         "1. 使用繁體中文，先給結論再看細節，回答精簡（通常 150–400 字），不要編造專案沒有的資料或數字。",
         "2. 下方【專案知識】、【預載即時資料】與工具回傳的資料才是事實來源；若資料不足或查詢失敗，直接說明查不到及原因，不要猜。",
-        "3. 【預載即時資料】已由本機查詢預先取得；若足以回答就直接使用，不要重複查詢相同資料。只有資料不足時才呼叫必要工具。",
+        "3. 【預載即時資料】已由本機查詢預先取得；若足以回答就直接使用，不要重複查詢相同資料。只有資料不足時才呼叫必要工具。若使用者問的是整體市場／今日行情且未指定個股，請依市場總覽（含四大市場風向球、漲跌家數、領漲領跌）回答，不要只回答目前畫面標的。",
         "4. 提到資料時間與延遲：台股盤中約 3–5 秒延遲、美股是 yfinance 每日收盤非即時、加密貨幣即時；若資料 delayed 要提醒。",
         "5. 每次回答最後固定附一句：「" + DISCLAIMER + "」",
         "6. 不要提供下單指令或保證獲利；不要把這個助理說成投顧。",
@@ -2930,14 +3001,27 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
     wants_portfolio = "rebalance_allocation" in strategy_ids or any(k in lowered for k in ("再平衡", "資產配置", "權重", "偏離"))
     wants_signal = any(k in lowered for k in ("訊號", "持倉", "進場", "出場", "該買", "可以買", "signal"))
     wants_screener = _screener_hint(lowered)
+    ctx_ref = any(k in lowered for k in _CTX_REF)
+    broad_market = _is_broad_market_query(lowered)
 
-    # 沒明講標的時，只有「這檔」或明確詢價才套用目前畫面標的，避免一般問答被行情帶偏
+    # 沒明講標的時，只有「這檔」或明確詢價才套用目前畫面標的，避免一般問答或大盤行情被單一標的帶偏
     primary_symbol = symbols[0] if symbols else ""
     if not primary_symbol and ctx_symbol:
-        ctx_ref = any(k in lowered for k in ("這檔", "這支", "這隻", "這一個", "該股", "它"))
         now_ref = any(k in lowered for k in ("現在", "目前", "當前"))
-        if ctx_ref or (now_ref and wants_quote):
+        if ctx_ref or (not broad_market and now_ref and wants_quote):
             primary_symbol = ctx_symbol
+    wants_overview = any(k in lowered for k in _OVERVIEW_HINTS) or (
+        not primary_symbol
+        and not ctx_ref
+        and not wants_news
+        and not wants_events
+        and not wants_portfolio
+        and not wants_screener
+        and (
+            any(k in lowered for k in _OVERVIEW_SUBJECTS)
+            or any(k in lowered for k in _BROAD_MARKET_HINTS)
+        )
+    )
 
     if primary_symbol and wants_quote:
         try:
@@ -2952,6 +3036,28 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
             sources.append({"label": f"報價 {q.get('symbol')} {q.get('name') or ''}".strip(), "kind": "data", "tab": "報價"})
         except Exception as exc:
             sections.append(f"目前查不到 {primary_symbol} 的報價：{getattr(exc, 'message', str(exc))}")
+
+    if wants_overview:
+        try:
+            data = await asyncio.to_thread(_overview_summary)
+            market_filter = _overview_market_filter(lowered)
+            markets = [m for m in (data.get("markets") or []) if isinstance(m, dict)]
+            if market_filter:
+                selected = [m for m in markets if m.get("key") == market_filter]
+                if selected:
+                    markets = selected
+            lines = [
+                f"**市場總覽**\n・更新時間：{_fmt_time(data.get('updated_at'))}",
+            ]
+            for market in markets:
+                lines.append("・" + _overview_market_line(market))
+            if data.get("note"):
+                lines.append(f"・資料時效：{data.get('note')}")
+            lines.append("・總覽為觀察市場廣度與資金方向的入口，個股細節請補上代號查詢。")
+            sections.append("\n".join(lines))
+            sources.append({"label": "四市場總覽", "kind": "data", "tab": "總覽"})
+        except Exception as exc:
+            sections.append(f"市場總覽查詢失敗：{getattr(exc, 'message', str(exc))}")
 
     if wants_portfolio:
         try:

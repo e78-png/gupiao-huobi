@@ -304,6 +304,8 @@ const CONCEPT_HINT = /(規則|是什麼|什麼是|怎麼算|如何計算|原理|
 const NOW_HINT = /(現在|目前|當前|今天|最新|近期|這檔|這支|這隻|這一個|該股|手上|持股)/;
 const CTX_REF = /(這檔|這支|這隻|這一個|該股|它|這家公司|這家)/;
 const MARKET_SUBJECT = /(美股|台股|大盤|市場|加密|比特幣|黃金|油價|日股|陸股|港股|全球)/;
+const OVERVIEW_SUBJECT = /(美股|台股|大盤|市場|加密|虛擬貨幣|比特幣|黃金|日股|陸股|港股)/;
+const BROAD_MARKET_HINT = /(行情|股市|盤中|盤後)/;
 const SIGNAL_HINT = /(訊號|signal|進場|出場|持倉|空手|該買|可以買|能買|值得買|買點|賣點|持有|看多|看空|方向|策略怎麼看)/i;
 const ANALYSIS_HINT = /(技術分析|技術面|綜合分析|支撐|壓力|量價|atr|macd|analy|trend|momentum)/i;
 const BACKTEST_HINT = /(回測|backtest|績效|年化|cagr|夏普|sharpe|sortino|勝率|最大回撤)/i;
@@ -406,7 +408,7 @@ function resolveTargetSymbols(
   if (explicitSymbols.length) return explicitSymbols.slice(0, 2);
   const ctxSymbol = String(context?.symbol || "").trim().toUpperCase();
   if (!ctxSymbol) return [];
-  if (MARKET_SUBJECT.test(message) && !CTX_REF.test(message)) return [];
+  if ((MARKET_SUBJECT.test(message) || BROAD_MARKET_HINT.test(message)) && !CTX_REF.test(message)) return [];
   const ctxRef = CTX_REF.test(message);
   if (!ctxRef && !NOW_HINT.test(message) && CONCEPT_HINT.test(message)) return [];
   const liveWords =
@@ -809,7 +811,98 @@ type SnapshotContext = {
   strategyLines: string[];
   newsLines: string[];
   screenerLines: string[];
+  overviewLines: string[];
+  wantsOverview: boolean;
 };
+
+const STATIC_OVERVIEW_MARKETS: { key: string; label: string; benchmarks: string[] }[] = [
+  { key: "twse", label: "台股", benchmarks: ["TWII"] },
+  { key: "us", label: "美股", benchmarks: ["SPX", "IXIC", "DJI", "SOX", "VIX"] },
+  { key: "gold", label: "黃金", benchmarks: ["PAXGUSDT", "GCF"] },
+  { key: "crypto", label: "加密貨幣", benchmarks: ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT"] },
+];
+
+function formatOverviewNumber(value: unknown): string {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return number.toLocaleString("zh-TW", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function signedPct(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
+}
+
+function buildStaticOverviewLines(meta: StaticMeta | null): string[] {
+  const watch = meta?.watchlist ?? {};
+  const lines: string[] = [];
+  for (const def of STATIC_OVERVIEW_MARKETS) {
+    const rows = Array.isArray(watch[def.key]) ? watch[def.key] : [];
+    const items: {
+      symbol: string;
+      name: string;
+      price: number | null;
+      changePct: number | null;
+      delayed: boolean;
+    }[] = [];
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const rec = row as Record<string, unknown>;
+      const symbol = String(rec.symbol ?? rec.code ?? "").trim().toUpperCase();
+      if (!symbol) continue;
+      const price = typeof rec.price === "number" && Number.isFinite(rec.price) ? rec.price : null;
+      const rawPct = rec.change_pct ?? rec.changePct;
+      const changePct = typeof rawPct === "number" && Number.isFinite(rawPct) ? rawPct : null;
+      items.push({
+        symbol,
+        name: String(rec.name ?? symbol),
+        price,
+        changePct,
+        delayed: Boolean(rec.delayed),
+      });
+    }
+    const pcts = items.map((item) => item.changePct).filter((value): value is number => value !== null);
+    if (!items.length) continue;
+    const leaders = items
+      .filter((item) => item.changePct !== null)
+      .slice()
+      .sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0));
+    const laggards = leaders.slice(-3).reverse();
+    const benches = items.filter((item) => def.benchmarks.includes(item.symbol));
+    const delayed = items.every((item) => item.delayed) ? "（延遲／非即時）" : "";
+    const parts = [
+      `${def.label}${delayed}：${items.length} 檔`,
+      `漲 ${pcts.filter((p) => p > 0).length} 跌 ${pcts.filter((p) => p < 0).length} 平 ${pcts.filter((p) => p === 0).length}`,
+    ];
+    if (pcts.length) {
+      const avg = pcts.reduce((sum, value) => sum + value, 0) / pcts.length;
+      parts.push(`平均 ${signedPct(avg)}`);
+    }
+    if (benches.length) {
+      parts.push(
+        `風向球 ${benches
+          .map((b) => `${b.name} ${formatOverviewNumber(b.price)}（${b.changePct !== null ? signedPct(b.changePct) : "—"}）`)
+          .join("、")}`,
+      );
+    }
+    if (leaders.length) {
+      parts.push(
+        `領漲 ${leaders
+          .slice(0, 3)
+          .map((item) => `${item.name} ${item.changePct !== null ? signedPct(item.changePct) : "—"}`)
+          .join("、")}`,
+      );
+    }
+    if (laggards.length) {
+      parts.push(
+        `領跌 ${laggards
+          .map((item) => `${item.name} ${item.changePct !== null ? signedPct(item.changePct) : "—"}`)
+          .join("、")}`,
+      );
+    }
+    lines.push(parts.join("，"));
+  }
+  return lines;
+}
 
 function detectSymbols(message: string, meta: StaticMeta | null): string[] {
   const found: string[] = [];
@@ -848,6 +941,7 @@ async function loadSnapshotContext(
   const strategyLines: string[] = [];
   const newsLines: string[] = [];
   const screenerLines: string[] = [];
+  const overviewLines: string[] = [];
   let meta: StaticMeta | null = null;
   try {
     meta = await loadMeta();
@@ -858,6 +952,15 @@ async function loadSnapshotContext(
   const ruleOnly = isRuleQuestion(message, strategyIds);
   const explicitSymbols = detectSymbols(message, meta);
   const symbols = resolveTargetSymbols(message, explicitSymbols, ruleOnly, context);
+  const wantsOverview =
+    !ruleOnly &&
+    (OVERVIEW_HINT.test(message) ||
+      (symbols.length === 0 &&
+        !CTX_REF.test(message) &&
+        !NEWS_HINT.test(message) &&
+        !EVENTS_HINT.test(message) &&
+        !screenerHint(message) &&
+        (OVERVIEW_SUBJECT.test(message) || BROAD_MARKET_HINT.test(message))));
   const strategyById = new Map(listStrategies(meta).map((item) => [item.id, item]));
   for (const id of strategyIds) {
     const info = strategyById.get(id);
@@ -880,9 +983,15 @@ async function loadSnapshotContext(
     }
   }
   const hasLiveData =
-    symbols.length > 0 || NEWS_HINT.test(message) || EVENTS_HINT.test(message) || screenerHint(message);
+    symbols.length > 0 || NEWS_HINT.test(message) || EVENTS_HINT.test(message) || screenerHint(message) || wantsOverview;
   if (meta?.generated_at && hasLiveData) {
     textLines.push(`靜態快照產生時間：${formatTime(meta.generated_at)}（每 15 分鐘更新，非逐筆即時）`);
+  }
+  if (wantsOverview && meta) {
+    overviewLines.push(...buildStaticOverviewLines(meta));
+    if (overviewLines.length) {
+      sources.push({ label: "靜態快照市場總覽", kind: "data", tab: "總覽" });
+    }
   }
   const wantsSignals = SIGNAL_HINT.test(message) || (strategyIds.length > 0 && symbols.length > 0);
   for (const symbol of symbols) {
@@ -1040,7 +1149,7 @@ async function loadSnapshotContext(
       // 沒有機會雷達快照
     }
   }
-  return { textLines, sources, quotes, strategyLines, newsLines, screenerLines };
+  return { textLines, sources, quotes, strategyLines, newsLines, screenerLines, overviewLines, wantsOverview };
 }
 
 function scoreFaq(message: string): { faq: (typeof STATIC_FAQS)[number]; score: number }[] {
@@ -1102,7 +1211,7 @@ function buildSystemPrompt(
     "規則：",
     "1. 使用繁體中文，先給結論再看細節，回答精簡（通常 150–400 字），不要編造專案沒有的資料或數字。",
     "2. 下方【專案知識】與【預載快照資料】才是事實來源；資料不足或查不到時直接說明，不要猜測即時數字。",
-    "3. 目前是靜態版：沒有後端查詢工具，行情、訊號與新聞來自每 15 分鐘更新的頁面快照，不是逐筆即時；美股為每日收盤。提到數字時要說明資料時間。",
+    "3. 目前是靜態版：沒有後端查詢工具，行情、訊號與新聞來自每 15 分鐘更新的頁面快照，不是逐筆即時；美股為每日收盤。提到數字時要說明資料時間。若使用者問的是整體市場／今日行情且未指定個股，請依市場總覽回答，不要只回答目前畫面標的。",
     `4. 每次回答最後固定附一句：「${STATIC_DISCLAIMER}」`,
     "5. 不要提供下單指令或保證獲利；不要把這個助理說成投顧。",
     "6. 若使用者要求即時資料或後端才有的事件、基本面、回測工具查詢，請說明靜態版限制並建議改用本機後端版或查看對應分頁。",
@@ -1115,10 +1224,15 @@ function buildSystemPrompt(
     if (context.tab) bits.push(`分頁 ${context.tab}`);
     parts.push(`【使用者目前畫面】${bits.join("、")}`);
   }
-  if (snapshot.textLines.length || snapshot.newsLines.length || snapshot.screenerLines.length) {
+  if (
+    snapshot.textLines.length ||
+    snapshot.overviewLines.length ||
+    snapshot.newsLines.length ||
+    snapshot.screenerLines.length
+  ) {
     parts.push(
       "【預載快照資料】\n" +
-        [...snapshot.textLines, ...snapshot.newsLines, ...snapshot.screenerLines].join("\n"),
+        [...snapshot.textLines, ...snapshot.overviewLines, ...snapshot.newsLines, ...snapshot.screenerLines].join("\n"),
     );
   }
   if (snapshot.strategyLines.length) {
@@ -1152,6 +1266,21 @@ function buildBuiltinAnswer(
 ): AgentChatResponse {
   const sections: string[] = [];
   const sources: AgentSource[] = [...sourcesInput];
+  if (snapshot.wantsOverview) {
+    if (snapshot.overviewLines.length) {
+      const generated = meta?.generated_at ? `（快照時間 ${formatTime(meta.generated_at)}，非逐筆即時）` : "";
+      sections.push(
+        `**市場總覽${generated}**\n` +
+          snapshot.overviewLines.map((line) => `・${line}`).join("\n") +
+          "\n・台股為盤中即時（約 3–5 秒延遲）；美股為每日收盤非即時；靜態快照每 15 分鐘更新。個股細節請補上代號查詢。",
+      );
+      if (!sources.some((source) => source.label === "靜態快照市場總覽")) {
+        sources.push({ label: "靜態快照市場總覽", kind: "data", tab: "總覽" });
+      }
+    } else {
+      sections.push("目前靜態快照沒有市場總覽資料，請查看「總覽」分頁或改用本機後端版。");
+    }
+  }
   if (QUOTE_HINT.test(message) && snapshot.quotes.length) {
     for (const quote of snapshot.quotes.slice(0, 2)) {
       sections.push(
@@ -1324,6 +1453,8 @@ export const staticAgentApi = {
     if (!sources.length) sources.push({ ...FALLBACK_SOURCE });
     const knowledgeOnly =
       snapshot.textLines.length === 0 &&
+      snapshot.overviewLines.length === 0 &&
+      !snapshot.wantsOverview &&
       snapshot.newsLines.length === 0 &&
       snapshot.quotes.length === 0 &&
       snapshot.screenerLines.length === 0;
