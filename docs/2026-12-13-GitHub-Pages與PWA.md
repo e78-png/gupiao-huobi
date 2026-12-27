@@ -43,6 +43,7 @@ workflow：`.github/workflows/pages.yml`（排程 `7,22,37,52 * * * *` ＝ 每 1
 | 檔案 | 內容 |
 |---|---|
 | `data/meta.json` | 市場狀態、**各來源的可用狀態與原因**、資料時間、更新頻率、策略目錄、自選清單 |
+| `data/catalog.json` | 完整市場目錄（台股／美股／加密貨幣／黃金），靜態版搜尋用；目錄中非快照標的僅能查詢基本資料 |
 | `data/symbol/<code>.json` | 單一標的：報價、K 線、指標、策略訊號、圖表疊加、回測、六步教學 |
 | `data/news-tw.json` / `news-us.json` | 新聞（只存標題、摘要、來源、發布時間、原文連結） |
 | `data/sentiment.json` | Stocktwits 情緒 |

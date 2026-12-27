@@ -194,7 +194,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "CLI、MCP 與 API 的使用方式",
     tab: "總覽",
     text:
-      "除了網頁介面，本機／容器版還提供：CLI（scripts/cli.bat 或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測，也能搜尋台股上市／上櫃股票與 ETF；MCP server（backend/app/mcp_server.py）提供 24 個唯讀工具（含 search_symbols）；HTTP API 含 /api/health、/api/overview、/api/quote?symbol=2330、/api/symbols/search、/api/strategies、/api/signals、/api/backtest 等，AI 諮詢在 /api/agent/chat。所有工具都是唯讀，不會修改資料庫或下單。靜態 GitHub Pages 版沒有這些後端端點與工具查詢。",
+      "除了網頁介面，本機／容器版還提供：CLI（scripts/cli.bat 或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測，search 可用 --market 指定 twse／us／crypto／gold／all 搜尋完整市場目錄；MCP server（backend/app/mcp_server.py）提供 24 個唯讀工具（含 search_symbols，支援 market 參數）；HTTP API 含 /api/health、/api/overview、/api/quote?symbol=2330、/api/symbols/search?market=us&q=AAPL、/api/strategies、/api/signals、/api/backtest 等，AI 諮詢在 /api/agent/chat。所有工具都是唯讀，不會修改資料庫或下單。靜態 GitHub Pages 版沒有這些後端端點與工具查詢。",
     keywords: ["cli", "mcp", "api", "指令", "工具", "自動化", "串接", "端點", "endpoint", "agent", "諮詢"],
   },
   {
@@ -244,7 +244,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "各市場資料來源與更新頻率",
     tab: "總覽",
     text:
-      "・台股：本機版上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時。\n・加密貨幣：Binance WebSocket 逐筆即時；黃金 PAXGUSDT／XAUTUSDT 為 24 小時加密市場代理報價，GCF／MGC 期貨與 GLD／IAU／SGOL／GLDM 等 ETF 為 yfinance 收盤資料。\n・新聞與事件：台股與美股 RSS、GDELT DOC 2.0 全球事件、Stocktwits 美股情緒（前 48 檔美股）。\n・靜態 GitHub Pages 版：由 GitHub Actions 每 15 分鐘產出快照 JSON，行情、訊號、新聞與事件都是快照，不是逐筆即時。",
+      "・台股：本機版上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI；目錄約 2,380 檔。\n・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時；完整目錄來自 SEC company_tickers.json（約 10,300 檔），搜尋選取非自選標的時即時補抓日線。\n・加密貨幣：Binance WebSocket 逐筆即時；完整目錄為 Binance 全部 USDT 現貨交易對（約 540 檔）；黃金 PAXGUSDT／XAUTUSDT 為 24 小時加密市場代理報價，GCF／MGC 期貨與 GLD／IAU／SGOL／GLDM 等 ETF 為 yfinance 收盤資料。\n・新聞與事件：台股與美股 RSS、GDELT DOC 2.0 全球事件、Stocktwits 美股情緒（並行抓取全部美股自選標的，選填 Reddit OAuth 補充）。\n・靜態 GitHub Pages 版：由 GitHub Actions 每 15 分鐘產出快照 JSON，行情、訊號、新聞與事件都是快照，不是逐筆即時；catalog.json 收錄完整市場目錄供搜尋。",
     keywords: ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "xaut", "gcf", "gld", "gdelt", "stocktwits", "rss", "抓資料"],
   },
   {
@@ -268,7 +268,7 @@ const STATIC_FAQS: { id: string; title: string; tab: string; text: string; keywo
     title: "支援哪些標的與代號",
     tab: "總覽",
     text:
-      "本專案支援：\n・台股：backend/config/symbols.json 的台股自選清單（預設 100 檔上市／上櫃股票與 ETF，含成交熱門個股與 ETF，如 2330 台積電、2317 鴻海、2454 聯發科、0050 元大台灣50、6488 環球晶）；常駐版另可搜尋完整目錄（約 2,380 檔上市／上櫃股票與 ETF，含代號、名稱、產業與 ETF 類型），靜態版僅能搜尋快照內收錄的標的。\n・美股：以 NASDAQ-100 成分股為主並保留熱門個股與 ETF，共約 118 檔（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n・加密貨幣與黃金：70 檔 Binance 主要 USDT 交易對（如 BTCUSDT、ETHUSDT、SOLUSDT、BNBUSDT）；黃金含 PAXGUSDT、XAUTUSDT 現貨代理、GCF／MGC 期貨與 GLD／IAU／SGOL／GLDM 等 ETF。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識。",
+      "本專案支援：\n・台股：完整目錄涵蓋上市／上櫃股票與 ETF（約 2,380 檔，如 2330 台積電、2317 鴻海、2454 聯發科、6488 環球晶、0050 元大台灣50）；backend/config/symbols.json 另有預設自選清單（100 檔）。靜態版搜尋快照的 catalog.json，單檔分析仍以快照收錄標的為主。\n・美股：完整目錄來自 SEC company_tickers.json（約 10,300 檔，如 AAPL、MSFT、NVDA、TSLA、XEL、SPY、QQQ）與指數 TWII、SPX、IXIC、DJI、SOX、VIX；自選清單預設約 118 檔熱門個股與 ETF。\n・加密貨幣：完整目錄為 Binance 全部 USDT 現貨交易對（約 540 檔，如 BTCUSDT、ETHUSDT、SOLUSDT、FETUSDT）；自選清單預設 70 檔。黃金含 PAXGUSDT、XAUTUSDT 現貨代理、GCF／MGC 期貨與 GLD／IAU／SGOL／GLDM 等 ETF。\n・輸入中文名稱（台積電、比特幣、黃金）也能辨識；目錄內未收錄於自選清單的標的，常駐版選取後會即時補抓報價與 K 線。",
     keywords: ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "xaut", "gcf", "gld"],
   },
 ];

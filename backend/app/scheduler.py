@@ -4,7 +4,7 @@
 加密：REST 快取（15 秒）＋ WebSocket 串流、K 線回填。
 美股：yfinance 批次每日收盤（10 分鐘，非即時）。
 新聞：RSS 輪詢（10 分鐘）。
-社群：Stocktwits 輪詢（15 分鐘；僅前幾檔美股）。
+社群：Stocktwits 輪詢（10 分鐘；全部美股，並行抓取）。
 事件：GDELT 輪詢（5 分鐘；API 本身限每 5 秒 1 次，provider 內有間隔保護）。
 黃金：PAXGUSDT／XAUTUSDT 即時代理（10 秒）＋期貨與黃金 ETF 每日收盤（10 分鐘）。
 總體：BLS 免金鑰 API（6 小時）。
@@ -25,6 +25,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from . import db
 from .config import (
+    ASSET_CATALOG_REFRESH_MINUTES,
     BACKFILL_MONTHS,
     BINANCE_REST_INTERVAL_SECONDS,
     CANDLE_REFRESH_SECONDS,
@@ -39,11 +40,10 @@ from .config import (
     TW_CATALOG_REFRESH_MINUTES,
     TW_FINANCIALS_REFRESH_MINUTES,
     US_REFRESH_MINUTES,
-    US_SENTIMENT_LIMIT,
     load_symbols,
 )
 from .net import make_client
-from .providers import binance, crypto, crypto_news, gdelt
+from .providers import asset_catalog, binance, crypto, crypto_news, gdelt
 from .providers import fundamentals as fundamentals_provider
 from .providers import translate, worldnews
 from .providers import gold as gold_provider
@@ -95,6 +95,7 @@ class MarketScheduler:
         self._tw_dynamic: dict[str, str] = {}
         self._tw_ensure_locks: dict[str, asyncio.Lock] = {}
         self._tw_dynamic_limit = 60
+        self._asset_ensure_locks: dict[str, asyncio.Lock] = {}
         self.crypto_symbols = [s["symbol"] for s in self.cfg.get("crypto", [])]
         self.us_symbols = [(s["code"].upper(), s.get("name") or s["code"].upper()) for s in self.cfg.get("us", [])]
         self.gold_items = [s for s in self.cfg.get("gold", []) if s.get("symbol")]
@@ -197,6 +198,199 @@ class MarketScheduler:
             if quote_row:
                 db.upsert_quotes([quote_row])
                 await broadcaster.publish("quote", quote_row)
+
+    async def ensure_asset(
+        self,
+        symbol: str,
+        market: str,
+        need_candles: bool = True,
+        interval: str = "1d",
+    ) -> None:
+        """目錄搜尋選到的標的若尚無快取，即時補抓報價與 K 線（台股沿用 MIS 群組輪詢）。"""
+        key = str(symbol or "").strip().upper()
+        if not key:
+            return
+        if market == "twse":
+            if interval == "1d":
+                await self.ensure_tw(key, need_candles=need_candles)
+            return
+        lock = self._asset_ensure_locks.setdefault(f"{market}:{key}", asyncio.Lock())
+        async with lock:
+            existing_quote = db.get_quote(key)
+            need_quote = existing_quote is None or existing_quote.get("price") is None
+            need_bars = need_candles and not db.get_candles(key, interval, 1)
+            if not need_quote and not need_bars:
+                return
+            if market == "us":
+                await self._ensure_us(key, need_candles=need_bars)
+            elif market == "crypto":
+                await self._ensure_crypto(key, interval, need_candles=need_bars)
+            elif market == "gold":
+                await self._ensure_gold(key, need_candles=need_bars)
+
+    async def _ensure_us(self, key: str, need_candles: bool = True) -> None:
+        meta = asset_catalog.us_get(key)
+        names = dict(self.us_symbols)
+        name = (meta or {}).get("name") or names.get(key) or key
+        months = 6 if need_candles else 1
+        try:
+            bars, source = await us.fetch_daily(
+                asset_catalog.yahoo_ticker_for_us(key), months
+            )
+        except Exception as exc:  # noqa: BLE001
+            db.log_fetch(f"us:{key}", False, repr(exc))
+            return
+        if not bars:
+            db.log_fetch(f"us:{key}", False, "0 bars")
+            return
+        if need_candles:
+            db.upsert_candles(key, "1d", bars)
+            await broadcaster.publish("candles", {"symbol": key, "interval": "1d"})
+        try:
+            quote = us.quote_from_bars(key, name, bars, source)
+        except Exception as exc:  # noqa: BLE001
+            db.log_fetch(f"us:{key}", False, repr(exc))
+            return
+        db.upsert_quotes([quote])
+        db.log_fetch(f"us:{key}", True, f"{len(bars)} bars（搜尋即時補抓）")
+        await broadcaster.publish("quote", quote)
+
+    async def _ensure_crypto(self, key: str, interval: str, need_candles: bool = True) -> None:
+        meta = asset_catalog.crypto_get(key)
+        name = (meta or {}).get("name") or key
+        quote_row: dict | None = None
+        try:
+            rows, _source, errors = await crypto.fetch_quotes(self.client, [key])
+        except Exception as exc:  # noqa: BLE001
+            db.log_fetch(f"crypto:{key}", False, repr(exc))
+            rows, errors = [], []
+        if rows:
+            quote_row = dict(rows[0])
+            if not quote_row.get("name") or quote_row.get("name") == key:
+                quote_row["name"] = name
+        source_label = ""
+        if need_candles:
+            try:
+                bars, source_label, kline_errors = await crypto.fetch_klines(
+                    self.client, key, interval, 300
+                )
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch(f"klines:{key}:{interval}", False, repr(exc))
+                bars, kline_errors = [], []
+            if bars:
+                db.upsert_candles(key, interval, bars)
+                db.log_fetch(
+                    f"klines:{key}:{interval}",
+                    True,
+                    f"{len(bars)} bars（{source_label}；搜尋即時補抓）",
+                )
+                await broadcaster.publish("candles", {"symbol": key, "interval": interval})
+                if quote_row is None:
+                    last = bars[-1]
+                    prev = bars[-2]["close"] if len(bars) >= 2 and bars[-2].get("close") else last.get("open")
+                    price = float(last["close"]) if last.get("close") is not None else None
+                    change = price - float(prev) if price is not None and prev else 0.0
+                    quote_row = {
+                        "symbol": key,
+                        "market": "crypto",
+                        "name": name,
+                        "price": price,
+                        "prev_close": float(prev) if prev else None,
+                        "change": change,
+                        "change_pct": (change / float(prev) * 100.0) if prev else 0.0,
+                        "open": last.get("open"),
+                        "high": last.get("high"),
+                        "low": last.get("low"),
+                        "volume": last.get("volume"),
+                        "turnover": None,
+                        "ts": int(last["ts"]),
+                        "source": f"{source_label}.klines",
+                    }
+            else:
+                db.log_fetch(
+                    f"klines:{key}:{interval}",
+                    False,
+                    "；".join(kline_errors) or "沒有資料",
+                )
+        if quote_row:
+            db.upsert_quotes([quote_row])
+            db.log_fetch(f"crypto:{key}", True, str(quote_row.get("price")))
+            await broadcaster.publish("quote", quote_row)
+        elif not need_candles:
+            db.log_fetch(f"crypto:{key}", False, "；".join(errors) or "沒有資料")
+
+    async def _ensure_gold(self, key: str, need_candles: bool = True) -> None:
+        item = next(
+            (
+                row
+                for row in self.gold_items
+                if str(row.get("symbol") or "").upper() == key
+            ),
+            None,
+        )
+        if not item:
+            return
+        kind = gold_provider.item_kind(item)
+        name = item.get("name") or key
+        if kind == "proxy":
+            quote_row = None
+            try:
+                quote_row = await gold_provider.fetch_proxy_quote(self.client, key, name)
+            except Exception as exc:  # noqa: BLE001
+                db.log_fetch(f"gold:{key}", False, repr(exc))
+            bars: list[dict] = []
+            if need_candles:
+                try:
+                    bars, _source = await gold_provider.fetch_proxy_daily(self.client, key, 400)
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(f"gold:{key}_candles", False, repr(exc))
+                if bars:
+                    db.upsert_candles(key, "1d", bars)
+                    await broadcaster.publish("candles", {"symbol": key, "interval": "1d"})
+            if quote_row:
+                db.upsert_quotes([quote_row])
+                await broadcaster.publish("quote", quote_row)
+            return
+        try:
+            bars, source = await gold_provider.fetch_yahoo_daily(
+                gold_provider.yahoo_symbol(item), 6 if need_candles else 1
+            )
+        except Exception as exc:  # noqa: BLE001
+            db.log_fetch(f"gold:{key}", False, repr(exc))
+            return
+        if need_candles and bars:
+            db.upsert_candles(key, "1d", bars)
+            await broadcaster.publish("candles", {"symbol": key, "interval": "1d"})
+        try:
+            quote_row = gold_provider.quote_from_asset_bars(key, name, bars, source, kind)
+        except Exception as exc:  # noqa: BLE001
+            db.log_fetch(f"gold:{key}", False, repr(exc))
+            return
+        db.upsert_quotes([quote_row])
+        await broadcaster.publish("quote", quote_row)
+
+    async def refresh_asset_catalogs(self, force: bool = False) -> None:
+        """更新美股（SEC）與加密貨幣（Binance）完整目錄；失敗保留舊目錄。"""
+        if self._catalog_lock.locked():
+            return
+        async with self._catalog_lock:
+            targets = (
+                ("us_catalog", asset_catalog.refresh_us_catalog, asset_catalog.us_is_stale()),
+                (
+                    "crypto_catalog",
+                    asset_catalog.refresh_crypto_catalog,
+                    asset_catalog.crypto_is_stale(),
+                ),
+            )
+            for name, runner, stale in targets:
+                if not force and not stale:
+                    continue
+                try:
+                    meta = await runner(self.client)
+                except Exception as exc:  # noqa: BLE001
+                    db.log_fetch(name, False, repr(exc))
+                    continue
+                db.log_fetch(name, True, f"{meta.get('counts', {}).get('total', 0)} 檔")
 
     async def refresh_tw_catalog(self) -> None:
         if self._catalog_lock.locked():
@@ -437,13 +631,21 @@ class MarketScheduler:
         if self._sentiment_lock.locked():
             return
         async with self._sentiment_lock:
-            symbols = [c for c, _ in self.us_symbols][:US_SENTIMENT_LIMIT]
-            rows = await sentiment_provider.fetch_all(symbols)
+            symbols = [c for c, _ in self.us_symbols]
+            rows, stats = await sentiment_provider.fetch_all_with_stats(symbols)
             if not rows:
-                db.log_fetch("sentiment", False, "empty payload")
+                db.log_fetch(
+                    "sentiment",
+                    False,
+                    "empty payload"
+                    + (f"（失敗 {stats['failed']} 檔）" if stats.get("failed") else ""),
+                )
                 return
             db.upsert_sentiment(rows)
-            db.log_fetch("sentiment", True, f"{len(rows)} messages")
+            detail = f"{len(rows)} messages／{stats.get('ok', 0)}/{len(symbols)} 檔"
+            if stats.get("failed"):
+                detail += f"；失敗 {stats['failed']} 檔"
+            db.log_fetch("sentiment", True, detail)
             await broadcaster.publish("sentiment", {"symbol": "us", "count": len(rows)})
 
     # ---------- 全球事件（GDELT） ----------
@@ -827,6 +1029,15 @@ class MarketScheduler:
             next_run_time=datetime.now(ZoneInfo("Asia/Taipei")) + timedelta(seconds=45),
         )
         self.scheduler.add_job(
+            self.refresh_asset_catalogs,
+            "interval",
+            minutes=ASSET_CATALOG_REFRESH_MINUTES,
+            id="asset_catalogs",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Asia/Taipei")) + timedelta(seconds=60),
+        )
+        self.scheduler.add_job(
             self.refresh_crypto_candles,
             "interval",
             seconds=CANDLE_REFRESH_SECONDS,
@@ -998,6 +1209,8 @@ class MarketScheduler:
             with contextlib.suppress(Exception):
                 await self.refresh_tw_catalog()
         with contextlib.suppress(Exception):
+            await self.refresh_asset_catalogs()
+        with contextlib.suppress(Exception):
             await self.crypto_rest()
         # 總覽頁的風向球先抓，不要卡在後面的日線回填（台股日線要數分鐘）
         with contextlib.suppress(Exception):
@@ -1028,3 +1241,41 @@ class MarketScheduler:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._ws_task
         await self.client.aclose()
+
+
+_default_scheduler: MarketScheduler | None = None
+
+
+def set_default_scheduler(instance: MarketScheduler) -> None:
+    global _default_scheduler
+    _default_scheduler = instance
+
+
+def _shared_scheduler() -> MarketScheduler:
+    global _default_scheduler
+    if _default_scheduler is None:
+        _default_scheduler = MarketScheduler()
+    return _default_scheduler
+
+
+async def ensure_symbol_data(
+    symbol: str,
+    market: str,
+    need_candles: bool = True,
+    interval: str = "1d",
+    timeout: float = 25.0,
+) -> bool:
+    """供 AI 代理／CLI 即時補抓目錄標的；委派給執行中的排程器以共用鎖與即時輪詢。"""
+    if not symbol:
+        return False
+    try:
+        await asyncio.wait_for(
+            _shared_scheduler().ensure_asset(
+                symbol, market, need_candles=need_candles, interval=interval
+            ),
+            timeout=timeout,
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("ensure_symbol_data %s/%s 失敗：%r", market, symbol, exc)
+        return False
+    return True

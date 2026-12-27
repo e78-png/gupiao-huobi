@@ -61,28 +61,73 @@ def parse_messages(payload: dict, symbol: str) -> list[dict]:
     return rows
 
 
+_HEADERS = {"User-Agent": "guba-market/1.0", "Accept": "application/json"}
+
+
 async def fetch_symbol(symbol: str) -> list[dict]:
-    url = STREAMS.format(symbol=symbol.upper())
-    headers = {"User-Agent": "guba-market/1.0", "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-        resp = await client.get(url, headers=headers)
-        if resp.status_code != 200:
-            raise RuntimeError(f"Stocktwits 回 {resp.status_code}")
-        payload = resp.json()
-    return parse_messages(payload, symbol)
+        return await _fetch_symbol_with_client(client, symbol)
+
+
+async def _fetch_symbol_with_client(client: httpx.AsyncClient, symbol: str) -> list[dict]:
+    url = STREAMS.format(symbol=symbol.upper())
+    resp = await client.get(url, headers=_HEADERS)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Stocktwits 回 {resp.status_code}")
+    return parse_messages(resp.json(), symbol)
+
+
+async def fetch_all_with_stats(
+    symbols: list[str], concurrency: int = 4
+) -> tuple[list[dict], dict]:
+    """並行抓取所有美股 Stocktwits 貼文；回傳 (貼文, 成功／失敗統計)。
+
+    單檔失敗（例如罕見代號 404 或暫時 429）只記在統計，不影響其他標的。
+    """
+    unique = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
+    stats: dict = {"requested": len(unique), "ok": 0, "failed": 0, "errors": []}
+    if not unique:
+        return [], stats
+    sem = asyncio.Semaphore(max(1, concurrency))
+    reddit_enabled = _reddit_config() is not None
+
+    async def one(client: httpx.AsyncClient, symbol: str) -> tuple[list[dict], bool, str | None]:
+        async with sem:
+            local: list[dict] = []
+            ok = False
+            error: str | None = None
+            try:
+                local.extend(await _fetch_symbol_with_client(client, symbol))
+                ok = True
+            except Exception as exc:  # noqa: BLE001
+                error = f"{symbol}: {type(exc).__name__}: {exc}"
+            if reddit_enabled:
+                try:
+                    local.extend(await fetch_reddit(symbol))
+                except Exception:  # noqa: BLE001
+                    pass
+            return local, ok, error
+
+    rows: list[dict] = []
+    async with httpx.AsyncClient(
+        timeout=20.0,
+        follow_redirects=True,
+        limits=httpx.Limits(max_connections=max(4, concurrency * 2)),
+    ) as client:
+        results = await asyncio.gather(*(one(client, symbol) for symbol in unique))
+    for local, ok, error in results:
+        rows.extend(local)
+        if ok:
+            stats["ok"] += 1
+        else:
+            stats["failed"] += 1
+            if error and len(stats["errors"]) < 8:
+                stats["errors"].append(error)
+    return rows, stats
 
 
 async def fetch_all(symbols: list[str]) -> list[dict]:
-    rows: list[dict] = []
-    for symbol in symbols:
-        try:
-            rows.extend(await fetch_symbol(symbol))
-        except Exception:  # noqa: BLE001
-            continue
-        try:
-            rows.extend(await fetch_reddit(symbol))
-        except Exception:  # noqa: BLE001
-            continue
+    rows, _stats = await fetch_all_with_stats(symbols)
     return rows
 
 

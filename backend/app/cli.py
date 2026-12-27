@@ -137,15 +137,18 @@ def _client():
 
 
 def refresh_quote(symbol: str) -> dict:
-    from .providers import binance, twse, us
+    from .providers import asset_catalog, binance, gold as gold_provider, twse, us
 
     market = query.market_of(symbol)
     key = query.canonical_symbol(symbol)
+    meta = query.symbol_meta(key, market) or {}
 
     if market == "us":
         # 美股為非即時資料（yfinance 每日收盤）；--refresh 是重抓，不是即時價
         try:
-            bars, source = asyncio.run(us.fetch_daily(key, 6))
+            bars, source = asyncio.run(
+                us.fetch_daily(asset_catalog.yahoo_ticker_for_us(key), 6)
+            )
         except Exception as exc:
             raise QueryError(
                 "data_not_available",
@@ -153,7 +156,7 @@ def refresh_quote(symbol: str) -> dict:
                 {"symbol": key, "market": "us"},
             ) from exc
         db.upsert_candles(key, "1d", bars)
-        row = us.quote_from_bars(key, key, bars, source)
+        row = us.quote_from_bars(key, meta.get("name") or key, bars, source)
         db.upsert_quotes([row])
         return row
 
@@ -162,16 +165,40 @@ def refresh_quote(symbol: str) -> dict:
     async def run():
         try:
             if market == "twse":
-                meta = query.tw_meta(key) or {}
+                tw_meta = query.tw_meta(key) or {}
                 row = await twse.fetch_quote_with_fallback(
                     client,
                     key,
-                    meta.get("market", "tse"),
-                    meta.get("name"),
+                    tw_meta.get("market", "tse"),
+                    tw_meta.get("name"),
                     months=1,
                 )
                 return [row] if row else []
+            if market == "gold":
+                if not meta:
+                    raise QueryError(
+                        "data_not_available",
+                        f"黃金目錄沒有這個標的：{key}",
+                        {"symbol": key, "market": "gold"},
+                    )
+                name = meta.get("name") or key
+                kind = gold_provider.item_kind(meta)
+                if kind == "proxy":
+                    row = await gold_provider.fetch_proxy_quote(client, key, name)
+                    return [row]
+                bars, source = await gold_provider.fetch_yahoo_daily(
+                    gold_provider.yahoo_symbol(meta), 6
+                )
+                db.upsert_candles(key, "1d", bars)
+                row = gold_provider.quote_from_asset_bars(
+                    key, name, bars, source, kind
+                )
+                return [row]
             rows = await binance.fetch_24hr(client, [key])
+            name = meta.get("name") or key
+            for row in rows:
+                if not row.get("name") or row.get("name") == key:
+                    row["name"] = name
             return rows
         finally:
             await client.aclose()
@@ -188,14 +215,17 @@ def refresh_quote(symbol: str) -> dict:
 
 
 def refresh_candles(symbol: str, interval: str, limit: int) -> int:
-    from .providers import binance, twse, us
+    from .providers import asset_catalog, binance, gold as gold_provider, twse, us
 
     market = query.market_of(symbol)
     key = query.canonical_symbol(symbol)
+    meta = query.symbol_meta(key, market) or {}
 
     if market == "us":
         try:
-            bars, _source = asyncio.run(us.fetch_daily(key, 6))
+            bars, _source = asyncio.run(
+                us.fetch_daily(asset_catalog.yahoo_ticker_for_us(key), 6)
+            )
         except Exception as exc:
             raise QueryError(
                 "data_not_available",
@@ -210,12 +240,29 @@ def refresh_candles(symbol: str, interval: str, limit: int) -> int:
     async def run():
         try:
             if market == "twse":
-                meta = query.tw_meta(key) or {}
+                tw_meta = query.tw_meta(key) or {}
                 bars, _source = await twse.fetch_daily_for_meta(
                     client,
                     key,
-                    meta.get("market", "tse"),
+                    tw_meta.get("market", "tse"),
                     months=5,
+                )
+                return bars
+            if market == "gold":
+                if not meta:
+                    raise QueryError(
+                        "data_not_available",
+                        f"黃金目錄沒有這個標的：{key}",
+                        {"symbol": key, "market": "gold"},
+                    )
+                kind = gold_provider.item_kind(meta)
+                if kind == "proxy":
+                    bars, _source = await gold_provider.fetch_proxy_daily(
+                        client, key, max(limit, 400)
+                    )
+                    return bars
+                bars, _source = await gold_provider.fetch_yahoo_daily(
+                    gold_provider.yahoo_symbol(meta), 6
                 )
                 return bars
             return await binance.fetch_klines(client, key, interval, limit)
@@ -254,24 +301,40 @@ def human_quote(row: dict) -> str:
 
 def human_search(payload: dict) -> str:
     filters = payload.get("filters") or {}
+    market_key = filters.get("market") or "twse"
+    market_label = {
+        "twse": "台股",
+        "us": "美股",
+        "crypto": "加密貨幣",
+        "gold": "黃金",
+        "all": "全部市場",
+    }.get(market_key, market_key)
     parts = [f"關鍵字={payload.get('query') or '—'}"]
+    if market_key != "twse":
+        parts.append(f"市場={market_label}")
     if filters.get("exchange"):
-        parts.append("市場=" + {"twse": "上市", "tpex": "上櫃"}.get(filters["exchange"], filters["exchange"]))
+        parts.append("交易所=" + {"twse": "上市", "tpex": "上櫃"}.get(filters["exchange"], filters["exchange"]))
     if filters.get("category"):
         parts.append("分類=" + {"stock": "股票", "etf": "ETF"}.get(filters["category"], filters["category"]))
     if filters.get("industry"):
         parts.append(f"產業={filters['industry']}")
     lines = [
-        "股鰾貨幣 · 台股標的搜尋",
+        f"股鰾貨幣 · {market_label}標的搜尋",
         "  " + "　".join(parts),
         f"  符合 {payload.get('count')} / 目錄 {payload.get('total')} 檔",
     ]
     for item in payload.get("items") or []:
-        lines.append(
-            f"  {item.get('symbol'):<8}{item.get('name') or ''}　"
-            f"{item.get('exchange_label') or ''}・{item.get('category_label') or ''}　"
-            f"{item.get('industry') or item.get('etf_type') or ''}"
+        meta = "・".join(
+            value
+            for value in (
+                item.get("market_label") if market_key != "twse" else None,
+                item.get("exchange_label"),
+                item.get("category_label"),
+                item.get("industry") or item.get("etf_type"),
+            )
+            if value
         )
+        lines.append(f"  {item.get('symbol'):<8}{item.get('name') or ''}　{meta}")
     if not payload.get("items"):
         lines.append("  （沒有符合條件的標的，可放寬篩選條件）")
     lines.append(f"  {payload.get('disclaimer')}")
@@ -774,9 +837,15 @@ def build_parser() -> argparse.ArgumentParser:
     w = sub.add_parser("watchlist", help="自選清單與最新報價")
     w.add_argument("--market", choices=["twse", "us", "crypto"], help="只顯示某個市場")
 
-    fs = sub.add_parser("search", help="搜尋台股上市／上櫃股票與 ETF（代號、名稱、產業分類）")
-    fs.add_argument("query", nargs="?", default="", help="關鍵字，例如 2330、半導體、債券")
-    fs.add_argument("--exchange", default="", choices=["", "twse", "tpex"], help="twse=上市、tpex=上櫃")
+    fs = sub.add_parser("search", help="搜尋市場目錄（台股／美股／加密貨幣／黃金）")
+    fs.add_argument("query", nargs="?", default="", help="關鍵字，例如 2330、半導體、AAPL、BTC")
+    fs.add_argument(
+        "--market",
+        default="twse",
+        choices=["twse", "us", "crypto", "gold", "all"],
+        help="twse=台股、us=美股、crypto=加密貨幣、gold=黃金、all=全部",
+    )
+    fs.add_argument("--exchange", default="", choices=["", "twse", "tpex"], help="twse=上市、tpex=上櫃（僅台股）")
     fs.add_argument("--category", default="", choices=["", "stock", "etf"], help="stock=股票、etf=ETF")
     fs.add_argument("--industry", default="", help="產業代碼或名稱，例如 24 或 半導體")
     fs.add_argument("--limit", type=int, default=30)
@@ -916,6 +985,7 @@ def main(argv: list[str] | None = None) -> int:
                 category=args.category,
                 industry=args.industry,
                 limit=args.limit,
+                market=args.market,
             )
             emit_json({"ok": True, "command": "search", "data": payload}) if as_json else emit_human(human_search(payload))
             return EXIT_OK

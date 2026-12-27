@@ -76,6 +76,29 @@ export async function fetchData(path: string): Promise<Record<string, unknown>> 
   return (await response.json()) as Record<string, unknown>;
 }
 
+export interface StaticCatalog {
+  generated_at?: number;
+  counts?: Record<string, number>;
+  note?: string;
+  markets?: Record<
+    string,
+    {
+      meta?: Record<string, unknown>;
+      items?: Record<string, unknown>[];
+    }
+  >;
+}
+
+let catalogPromise: Promise<StaticCatalog> | null = null;
+
+/** 讀取完整市場目錄（catalog.json；靜態版搜尋用）。 */
+export function loadCatalog(): Promise<StaticCatalog> {
+  if (!catalogPromise) {
+    catalogPromise = fetchData("/catalog.json").then((data) => data as StaticCatalog);
+  }
+  return catalogPromise;
+}
+
 let metaPromise: Promise<StaticMeta> | null = null;
 
 /** 讀取快照的 meta.json（市場狀態、來源狀態、資料時間、更新頻率）。 */

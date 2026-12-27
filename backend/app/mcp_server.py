@@ -171,19 +171,20 @@ def list_watchlist(market: str = "") -> dict:
 @server.tool(
     name="search_symbols",
     description=(
-        "搜尋台股目錄（上市股票／上櫃股票／上市 ETF／上櫃 ETF）：可用代號、名稱、產業或 ETF 類型關鍵字，"
-        "並以 exchange（twse=上市、tpex=上櫃）、category（stock／etf）、industry（產業代碼或名稱）篩選。"
-        "回傳 items 與 facets（各市場／分類／產業筆數）。"
+        "搜尋市場目錄：market 省略或 twse＝台股上市／上櫃／ETF（支援 exchange、category、industry 篩選）；"
+        "us＝美股完整目錄（SEC 10,000+ 檔）；crypto＝Binance USDT 現貨；gold＝黃金代理／期貨／ETF；all＝全部。"
+        "可用代號、名稱、產業或分類關鍵字搜尋，回傳 items 與 facets。"
     ),
 )
 def search_symbols(
     query: str = "",
+    market: str = "",
     exchange: str = "",
     category: str = "",
     industry: str = "",
     limit: int = 50,
 ) -> dict:
-    """query：關鍵字（如 2330、半導體、債券）；exchange／category／industry 為選填篩選；limit 1–200。"""
+    """query：關鍵字（如 2330、AAPL、BTC）；market：twse／us／crypto／gold／all；exchange／category／industry 僅台股；limit 1–200。"""
     try:
         payload = _query.search_symbols(
             query,
@@ -191,6 +192,7 @@ def search_symbols(
             category=category,
             industry=industry,
             limit=limit,
+            market=market,
         )
     except QueryError as err:
         raise _fail(err)
@@ -203,10 +205,12 @@ def search_symbols(
         "facets": payload["facets"],
         "catalog": payload["catalog"],
         "fields": {
-            "symbol": "台股代號（市場鍵固定為 twse，實際交易所看 exchange）",
-            "exchange": "twse=上市、tpex=上櫃",
-            "category": "stock=股票、etf=ETF",
-            "industry": "產業分類（股票）",
+            "symbol": "標的代號（台股市場鍵固定為 twse，實際交易所看 exchange）",
+            "market": "twse／us／crypto／gold；all 搜尋時逐筆標示",
+            "market_label": "市場中文標籤",
+            "exchange": "台股 twse=上市、tpex=上櫃；其他市場為交易所代碼",
+            "category": "stock=股票、etf=ETF、crypto=加密貨幣",
+            "industry": "產業分類（台股股票）",
             "etf_type": "ETF 類型（國內成分／國外成分／債券等）",
             "quote": "本機已快取的報價；尚未快取時為 null",
         },

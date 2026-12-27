@@ -16,9 +16,9 @@ type Props = {
   items: ListItem[];
   selected: string;
   onSelect: (symbol: string) => void;
-  /** 從台股目錄搜尋結果選取（可能不在自選清單內） */
+  /** 從市場目錄搜尋結果選取（可能不在自選清單內） */
   onPickItem?: (item: ListItem) => void;
-  /** 目前市場；twse 會啟用完整台股目錄搜尋（上市／上櫃／ETF／產業） */
+  /** 目前市場；啟用該市場完整目錄搜尋（台股另含上市／上櫃／ETF／產業） */
   market?: string;
   /** 自選清單分組（沿用設定面板的分組；空字串＝全部） */
   groups?: WatchGroupOption[];
@@ -27,6 +27,13 @@ type Props = {
 };
 
 type SortKey = "default" | "change";
+
+const SEARCH_PLACEHOLDER: Record<string, string> = {
+  twse: "搜尋代號、名稱、產業（如 0050、半導體）",
+  us: "搜尋美股代號或公司名稱（如 AAPL、Tesla）",
+  crypto: "搜尋幣種代號或名稱（如 BTC、ETH）",
+  gold: "搜尋黃金標的（如 PAXG、黃金 ETF）",
+};
 
 const BOARD_FALLBACK = [
   { key: "twse_stock", label: "上市股票", exchange: "twse", category: "stock", count: 0 },
@@ -76,20 +83,34 @@ export function Watchlist({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  const catalogSearch = market === "twse";
+  const catalogSearch = ["twse", "us", "crypto", "gold"].includes(market ?? "");
+  const twCatalog = market === "twse";
   const [boardExchange, boardCategory] = boardKey ? boardKey.split("_") : ["", ""];
   const trimmedQuery = query.trim();
   const searchActive =
-    catalogSearch && (Boolean(trimmedQuery) || Boolean(boardKey) || Boolean(industry));
+    catalogSearch &&
+    (twCatalog
+      ? Boolean(trimmedQuery) || Boolean(boardKey) || Boolean(industry)
+      : Boolean(trimmedQuery));
+
+  useEffect(() => {
+    setQuery("");
+    setDebouncedQuery("");
+    setBoardKey("");
+    setIndustry("");
+    setCatalog(null);
+    setSearchError(null);
+  }, [market]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(trimmedQuery), 220);
     return () => window.clearTimeout(timer);
   }, [trimmedQuery]);
 
-  // 即使還沒輸入關鍵字也先取一次 facets，讓分類與產業選單有實際筆數可選。
+  // 台股即使還沒輸入關鍵字也先取一次 facets，讓分類與產業選單有實際筆數可選；
+  // 其他市場等輸入關鍵字才查目錄，避免一次列出整份清單。
   useEffect(() => {
-    if (!catalogSearch) {
+    if (!catalogSearch || (!twCatalog && !debouncedQuery)) {
       setCatalog(null);
       setSearching(false);
       setSearchError(null);
@@ -101,9 +122,10 @@ export function Watchlist({
     api
       .searchSymbols({
         query: debouncedQuery,
-        exchange: boardExchange,
-        category: boardCategory,
-        industry: boardCategory === "etf" ? "" : industry,
+        market,
+        exchange: twCatalog ? boardExchange : "",
+        category: twCatalog ? boardCategory : "",
+        industry: twCatalog && boardCategory !== "etf" ? industry : "",
         limit: 200,
       })
       .then((data) => {
@@ -121,7 +143,15 @@ export function Watchlist({
     return () => {
       alive = false;
     };
-  }, [catalogSearch, debouncedQuery, boardExchange, boardCategory, industry]);
+  }, [
+    catalogSearch,
+    twCatalog,
+    market,
+    debouncedQuery,
+    boardExchange,
+    boardCategory,
+    industry,
+  ]);
 
   const visibleGroups = useMemo(() => {
     const list = (groups ?? []).filter((group) => group.symbols.length > 0);
@@ -155,7 +185,8 @@ export function Watchlist({
 
   const boards = catalog?.facets.boards?.length ? catalog.facets.boards : BOARD_FALLBACK;
   const industries = catalog?.facets.industries ?? [];
-  const pending = catalogSearch && (searching || trimmedQuery !== debouncedQuery);
+  const pending =
+    searchActive && (searching || trimmedQuery !== debouncedQuery);
   const searchRows = catalog?.items ?? [];
   const shownRows = searchActive ? searchRows : rows;
 
@@ -226,7 +257,11 @@ export function Watchlist({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={catalogSearch ? "搜尋代號、名稱、產業（如 0050、半導體）" : "搜尋名稱或代號"}
+          placeholder={
+            catalogSearch
+              ? SEARCH_PLACEHOLDER[market ?? ""] ?? "搜尋名稱或代號"
+              : "搜尋名稱或代號"
+          }
           aria-label="搜尋標的"
           className="mono min-w-0 flex-1 rounded-[6px] border border-line bg-ink-900 px-2 py-1 text-label text-fg placeholder:text-fg-3"
         />
@@ -249,7 +284,7 @@ export function Watchlist({
       </div>
 
       {/* 台股目錄：市場／分類篩選 */}
-      {catalogSearch ? (
+      {twCatalog ? (
         <div className="border-b border-line">
           <div
             className="scroll-compact flex gap-1 overflow-x-auto px-3 py-1.5"
@@ -315,6 +350,16 @@ export function Watchlist({
       ) : null}
 
       {/* 分組頁籤（只作用於自選清單，搜尋台股目錄時不套用） */}
+      {!searchActive && !twCatalog ? (
+        <p className="border-b border-line px-3 py-1.5 text-label text-fg-3">
+          {market === "us"
+            ? "輸入代號或公司名稱可搜尋完整美股目錄（SEC 10,000+ 檔，選取後即時補抓日線）"
+            : market === "crypto"
+              ? "輸入幣種代號可搜尋 Binance 全部 USDT 現貨交易對（選取後即時補抓報價與 K 線）"
+              : "輸入代號可搜尋黃金現貨代理、期貨與黃金 ETF 目錄"}
+        </p>
+      ) : null}
+
       {!searchActive && visibleGroups.length > 1 ? (
         <div
           className="scroll-compact flex gap-1 overflow-x-auto border-b border-line px-3 py-1.5"

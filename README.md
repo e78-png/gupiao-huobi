@@ -144,7 +144,8 @@ macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && 
 | 台股（上市・上櫃・ETF） | `mis.twse.com.tw`（官方，`ex_ch` 支援 `tse_`／`otc_`，盤中 3–5 秒延遲） | 排程輪詢（間隔見 `/api/meta`）＋搜尋標的即時補抓 |
 | 台股上市日線 | `www.twse.com.tw/exchangeReport/STOCK_DAY` | 開機回填 ＋ 盤後增量 |
 | 台股上櫃日線 | yfinance `.TWO`（每日收盤，成交量由股換算成張） | 開機回填 ＋ 盤後增量 |
-| 台股證券主檔 | TWSE／TPEx OpenAPI（上市／上櫃公司與 ETF 清單） | 內建種子＋排程更新；`/api/symbols/search` 可依代號、名稱、上市櫃、股票／ETF、產業搜尋（約 2,380 檔） |
+| 台股證券主檔 | TWSE／TPEx OpenAPI（上市／上櫃公司與 ETF 清單） | 內建種子＋排程更新；`/api/symbols/search?market=twse` 可依代號、名稱、上市櫃、股票／ETF、產業搜尋（約 2,380 檔） |
+| 美股完整目錄 | SEC `company_tickers.json`（約 10,300 檔） | 內建種子＋排程更新；`/api/symbols/search?market=us` 搜尋，選取後即時補抓日線 |
 | 美股 | yfinance（Yahoo Finance **每日收盤**，非即時） | 排程輪詢；每筆報價附 `as_of` 資料時間 |
 | 台股月營收 | TWSE OpenAPI `t187ap05_L`（上市）、TPEx OpenAPI `mopsfin_t187ap05_O`（上櫃）；當月營收、月增、年增、累計年增 | 排程每 12 小時抓一次，寫入 SQLite `tw_revenue` |
 | 台股季度財報 | TWSE／TPEx OpenAPI `t187ap06_*`（綜合損益表）、`t187ap07_*`（資產負債表）；營收、毛利率、營益率、淨利率、EPS、年化 ROE、負債比、每股淨值 | 排程每 12 小時抓一次，寫入 SQLite `tw_financials`；金融／證券業欄位不同，缺值保留 NULL |
@@ -152,6 +153,8 @@ macOS／Linux 可分別執行 `sh scripts/start-backend.sh` 與 `cd frontend && 
 | 美股備援 | FinMind `USStockPrice`（需 token，免 token 會回 400，失敗時回明確錯誤） | 僅在主來源失敗時嘗試 |
 | 加密貨幣 | Binance WebSocket `wss://stream.binance.com/stream` ＋ REST；REST 走備援鏈：`api.binance.com` → `data-api.binance.vision` → `api.kraken.com` → `api.exchange.coinbase.com` → `api.coingecko.com` | WS tick ＋ REST 快取 |
 | 加密 K 線 | Binance REST `/api/v3/klines`（1m／1h／1d），同樣走上面那條備援鏈（K 線備援到 Kraken／Coinbase） | 排程回填 |
+| 加密完整目錄 | Binance `exchangeInfo`（USDT 現貨交易對，約 540 檔） | 內建種子＋排程更新；`/api/symbols/search?market=crypto` 搜尋，選取後即時補抓 |
+| 黃金目錄 | 現貨代理 PAXG／XAUT、COMEX 期貨、黃金 ETF | `/api/symbols/search?market=gold` 搜尋（8 檔），選取後即時補抓 |
 | 台股新聞 | 鉅亨（headline／tw_stock）、MoneyDJ（即時／財經）、中央社財經、Yahoo 股市 | RSS 排程輪詢 |
 | 美股新聞 | CNBC、MarketWatch、Investing.com | RSS 排程輪詢 |
 | 美股社群情緒 | Stocktwits API v2（免 key） | 排程輪詢 |
@@ -260,7 +263,7 @@ cd backend
 
 工具（24 個）：`get_quote(symbol)`、`get_candles(symbol, interval, limit)`、
 `get_indicators(symbol, interval, limit)`、`list_watchlist(market)`、
-`search_symbols(query, exchange, category, industry, limit)`（台股目錄搜尋：代號／名稱／上市櫃／股票與 ETF／產業）、
+`search_symbols(query, market, exchange, category, industry, limit)`（完整目錄搜尋：market＝twse／us／crypto／gold／all；台股另支援上市櫃／股票與 ETF／產業）、
 `check_service_health()`、
 `get_news(market, limit)`（台股／美股 RSS）、`get_sentiment(symbol, limit)`（Stocktwits）、
 `get_events(query, limit)`（GDELT 事件）、`get_gold()`、`get_macro()`、`get_overview()`、
@@ -487,9 +490,10 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
   `mis.twse.com.tw` 仍接受 `ex_ch=otc_XXXX.tw`，所以上櫃股票與 ETF（如 6488 環球晶）
   **有盤中即時報價**；日線因為 TWSE `STOCK_DAY` 不涵蓋上櫃，改抓 yfinance `.TWO`
   的每日收盤並把成交量由股換算成張，非盤中逐筆。
-- **搜尋目錄即時補抓**：從搜尋選到預設自選清單以外的台股時，後端會即時補抓報價與日線
-  （上櫃走 `.TWO`，可能需要數秒），並暫時納入 MIS 輪詢；靜態 GitHub Pages 版只能搜尋
-  快照內收錄的標的。
+- **搜尋目錄即時補抓**：從完整目錄（台股、美股、加密貨幣、黃金）選到預設自選清單以外的標的時，
+  本機／容器版後端與 AI 代理會即時補抓報價與日線（可能需要數秒），台股並暫時納入 MIS 輪詢；
+  靜態 GitHub Pages 版可用 `catalog.json` 搜尋完整目錄，但沒有後端可補抓，只有快照內收錄的標的
+  有完整走勢與策略分析。
 - **TWSE 憑證**：本機 Python/OpenSSL 對 TWSE 憑證鏈報
   `Missing Subject Key Identifier`。`net.py` 保留一般 CA 驗證，只關閉
   `VERIFY_X509_STRICT`，不做完全略過驗證。
@@ -518,5 +522,6 @@ CC BY 4.0，說明頁 https://awesomeclaude.ai/unslop）的九輪流程重整：
 
 ## 設定
 
-改 `backend/config/symbols.json` 即可增減標的（`twse` / `us` / `crypto` / `gold` 四段）。預設清單：台股 100 檔（成交熱門個股與 ETF）、美股 118 檔（以 NASDAQ-100 成分股為主並保留熱門個股與 ETF）、加密貨幣 70 檔（Binance 主要 USDT 交易對）、黃金 8 檔（PAXG／XAUT 現貨代理、COMEX 期貨 GCF／MGC、黃金 ETF GLD／IAU／SGOL／GLDM）。
-改完重啟後端；後端啟動時會自動補抓缺少的歷史 K 線。
+改 `backend/config/symbols.json` 即可增減預設追蹤／快照用的自選清單（`twse` / `us` / `crypto` / `gold` 四段）：台股 100 檔、美股 118 檔（以 NASDAQ-100 成分股為主並保留熱門個股與 ETF）、加密貨幣 70 檔（Binance 主要 USDT 交易對）、黃金 8 檔（PAXG／XAUT 現貨代理、COMEX 期貨 GCF／MGC、黃金 ETF GLD／IAU／SGOL／GLDM）。
+完整市場目錄另存於 `backend/config/{tw,us,crypto}_catalog.json`（排程更新），搜尋選到清單以外的標的時即時補抓；
+改完自選清單後重啟後端，啟動時會自動補抓缺少的歷史 K 線。

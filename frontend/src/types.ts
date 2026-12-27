@@ -64,6 +64,9 @@ export interface ListItem {
   industry_code?: string;
   industry?: string;
   etf_type?: string;
+  market_label?: string;
+  base_asset?: string;
+  quote_asset?: string;
 }
 
 export interface SymbolsPayload {
@@ -92,6 +95,7 @@ export interface SearchIndustryFacet {
 export interface SearchSymbolsPayload {
   query: string;
   filters: {
+    market?: string;
     exchange: string;
     category: string;
     industry: string;
@@ -107,11 +111,14 @@ export interface SearchSymbolsPayload {
     boards: SearchBoardFacet[];
     industries: SearchIndustryFacet[];
   };
+  catalog?: Record<string, unknown> | null;
   disclaimer?: string;
 }
 
 export interface SearchSymbolsParams {
   query?: string;
+  /** twse｜us｜crypto｜gold｜all（省略＝台股） */
+  market?: string;
   exchange?: string;
   category?: string;
   industry?: string;

@@ -1224,9 +1224,9 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "除了網頁介面，本專案還提供：\n"
-            "・CLI：scripts/cli.bat（或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測，也能用 search 搜尋台股上市／上櫃股票與 ETF。\n"
-            "・MCP server：backend/app/mcp_server.py 提供 24 個唯讀工具（含 search_symbols），可接支援 MCP 的 AI 客戶端。\n"
-            "・HTTP API：GET /api/health、/api/overview、/api/quote?symbol=2330、/api/strategies、/api/signals、/api/backtest、/api/screener 等；AI 諮詢在 /api/agent/chat。\n"
+            "・CLI：scripts/cli.bat（或 python -m app.cli）可查詢行情、K 線、新聞、事件、策略訊號與回測；search 可用 --market 指定 twse／us／crypto／gold／all 搜尋對應市場完整目錄。\n"
+            "・MCP server：backend/app/mcp_server.py 提供 24 個唯讀工具（含 search_symbols，支援 market 參數），可接支援 MCP 的 AI 客戶端。\n"
+            "・HTTP API：GET /api/health、/api/overview、/api/quote?symbol=2330、/api/symbols/search?market=us&q=AAPL、/api/strategies、/api/signals、/api/backtest、/api/screener 等；AI 諮詢在 /api/agent/chat。\n"
             "所有工具都是唯讀，不會修改資料庫或下單。"
         ),
         "keywords": ["cli", "mcp", "api", "指令", "工具", "自動化", "串接", "端點", "endpoint", "agent", "諮詢"],
@@ -1258,10 +1258,10 @@ FAQ: list[dict] = [
         "title": "各市場資料來源與更新頻率",
         "tab": "總覽",
         "text": (
-            "・台股：上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI。\n"
-            "・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時；清單每 10 分鐘更新。\n"
-            "・加密貨幣：Binance WebSocket 逐筆即時，REST 每 10 秒更新；黃金 PAXGUSDT／XAUTUSDT 為 24 小時加密市場代理報價，GCF／MGC 為 COMEX 期貨、GLD／IAU／SGOL／GLDM 為黃金 ETF 收盤資料。\n"
-            "・新聞：台股與美股 RSS（鉅亨、MoneyDJ、中央社財經、Yahoo 等）；全球事件：GDELT DOC 2.0（免 key，每 5 秒限 1 次）；美股情緒：Stocktwits API v2。\n"
+            "・台股：上市盤中報價取自 mis.twse.com.tw（約 3–5 秒延遲、後端每 3 秒輪詢）；日線與基本面前往 TWSE／TPEx OpenAPI；目錄來自 TWSE／TPEx OpenAPI（約 2,380 檔）。\n"
+            "・美股：報價、日線與基本面由 yfinance 取得，每日收盤為準、非即時；自選清單每 10 分鐘更新，完整目錄來自 SEC company_tickers.json（約 10,300 檔，每日檢查更新），搜尋選取其他標的時即時補抓日線。\n"
+            "・加密貨幣：Binance WebSocket 逐筆即時，REST 每 10 秒更新；完整目錄為 Binance exchangeInfo 全部 USDT 現貨交易對（約 540 檔，每日檢查更新）；黃金 PAXGUSDT／XAUTUSDT 為 24 小時加密市場代理報價，GCF／MGC 為 COMEX 期貨、GLD／IAU／SGOL／GLDM 為黃金 ETF 收盤資料。\n"
+            "・新聞：台股與美股 RSS（鉅亨、MoneyDJ、中央社財經、Yahoo 等）；全球事件：GDELT DOC 2.0（免 key，每 5 秒限 1 次）；美股情緒：Stocktwits API v2（並行抓取全部美股自選標的，選填 Reddit OAuth 補充）。\n"
             "・大盤指數：台股加權即時、美股指數收盤，每 2 分鐘更新；各資料延遲、限流與可用狀態以 /api/health、/api/meta 與畫面標示為準。"
         ),
         "keywords": ["資料來源", "來源", "更新頻率", "排程", "twse", "tpex", "mis", "yfinance", "binance", "paxg", "xaut", "gcf", "gld", "gdelt", "stocktwits", "rss", "抓資料"],
@@ -1298,10 +1298,11 @@ FAQ: list[dict] = [
         "tab": "總覽",
         "text": (
             "本專案支援：\n"
-            "・台股：完整目錄涵蓋上市／上櫃股票與 ETF（約 2,380 檔，可用代號或中文名稱搜尋，如 2330 台積電、6488 環球晶、0050 元大台灣50、00679B 元大美債20年）；backend/config/symbols.json 另有預設自選清單（100 檔台股／ETF，含成交熱門個股與 ETF）。\n"
-            "・美股：以 NASDAQ-100 成分股為主並保留熱門個股與 ETF，共約 118 檔（如 AAPL、MSFT、NVDA、TSLA、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX。\n"
-            "・加密貨幣與黃金：70 檔 Binance 主要 USDT 交易對（如 BTCUSDT、ETHUSDT、SOLUSDT、BNBUSDT）；黃金含 PAXGUSDT、XAUTUSDT 現貨代理，GCF、MGC 期貨與 GLD、IAU、SGOL、GLDM 等 ETF。\n"
-            "・輸入中文名稱（台積電、比特幣、黃金）也能辨識；自訂清單可改 symbols.json 後重啟後端。"
+            "・台股：完整目錄涵蓋上市／上櫃股票與 ETF（約 2,380 檔，可用代號或中文名稱搜尋，如 2330 台積電、6488 環球晶、0050 元大台灣50、00679B 元大美債20年）；backend/config/symbols.json 另有預設自選清單（100 檔台股／ETF）。\n"
+            "・美股：完整目錄來自 SEC company_tickers.json（約 10,300 檔，如 AAPL、MSFT、NVDA、TSLA、XEL、SPY、QQQ），以及指數 TWII、SPX、IXIC、DJI、SOX、VIX；自選清單預設約 118 檔熱門個股與 ETF。\n"
+            "・加密貨幣：完整目錄為 Binance exchangeInfo 全部 USDT 現貨交易對（約 540 檔，如 BTCUSDT、ETHUSDT、SOLUSDT、FETUSDT）；自選清單預設 70 檔。\n"
+            "・黃金：PAXGUSDT、XAUTUSDT 現貨代理，GCF、MGC 期貨與 GLD、IAU、SGOL、GLDM 等 ETF。\n"
+            "・在網頁搜尋框、CLI search 或 MCP search_symbols 輸入代號即可查詢完整目錄；目錄內未在自選清單的標的選取後會即時補抓報價與 K 線。輸入中文名稱（台積電、比特幣、黃金）也能辨識；自訂清單可改 symbols.json 後重啟後端。"
         ),
         "keywords": ["標的", "代號", "股票代碼", "支援", "哪些股票", "清單", "symbols", "2330", "台積電", "比特幣", "黃金", "指數", "paxg", "xaut", "gcf", "gld"],
     },
@@ -1447,6 +1448,8 @@ def detect_strategies(text: str) -> list[str]:
 
 def _symbol_lookup() -> tuple[dict[str, str], list[tuple[str, str]], set[str]]:
     """回傳 (ASCII token→symbol, 中文/多字 alias 長到短, 已知代號集合)。"""
+    from .providers import tw_catalog
+
     cfg = load_symbols()
     token_map: dict[str, str] = {}
     text_aliases: list[tuple[str, str]] = []
@@ -1458,6 +1461,15 @@ def _symbol_lookup() -> tuple[dict[str, str], list[tuple[str, str]], set[str]]:
             continue
         known.add(code)
         token_map[code] = code
+        if item.get("name"):
+            text_aliases.append((str(item["name"]), code))
+    for item in tw_catalog.all_items():
+        code = str(item.get("code") or "").upper()
+        if not code:
+            continue
+        if code not in known:
+            known.add(code)
+            token_map[code] = code
         if item.get("name"):
             text_aliases.append((str(item["name"]), code))
     for item in cfg.get("us", []):
@@ -1521,11 +1533,37 @@ def detect_symbols(text: str) -> list[str]:
             add(symbol)
             working = working.replace(alias, " ")
 
-    for match in re.finditer(r"[A-Za-z0-9]+|[\^][A-Za-z0-9]+", raw):
+    from .providers import asset_catalog, tw_catalog
+
+    def catalog_symbol_for(token: str, upper: str) -> str | None:
+        """完整目錄（台股代號／美股 SEC／加密 USDT 交易對）的即時代號辨識。"""
+        if token.isdigit() and len(token) >= 4:
+            meta = tw_catalog.get(token)
+            return str(meta["code"]) if meta else None
+        if re.fullmatch(r"[A-Z]{1,5}\.[A-Z]{1,2}", upper):
+            try:
+                return query.canonical_symbol(upper)
+            except QueryError:
+                return None
+        if not (token.isalpha() and token.isascii() and token.isupper() and len(token) >= 3):
+            return None
+        try:
+            return query.canonical_symbol(upper)
+        except QueryError:
+            pass
+        if asset_catalog.crypto_get(upper + "USDT"):
+            return upper + "USDT"
+        return None
+
+    for match in re.finditer(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*|[\^][A-Za-z0-9]+", raw):
         token = match.group(0)
         start, end = match.start(), match.end()
         upper = token.lstrip("^").upper()
-        if upper in ("USDT", "USD", "TW", "TWO", "AI", "PE", "PB", "RSI", "SMA", "DCA", "MA", "OK", "API", "URL", "KEY"):
+        if upper in (
+            "USDT", "USD", "TW", "TWO", "AI", "PE", "PB", "RSI", "SMA", "DCA", "MA",
+            "OK", "API", "URL", "KEY", "ETF", "EPS", "ROE", "ROA", "GDP", "CPI", "FED",
+            "IPO", "SEC", "RSS", "CLI", "MCP", "LLM", "JSON", "HTTP", "HTTPS",
+        ):
             continue
         if upper in token_map:
             # 短美股代號（<=2 字）只在全大寫且不緊鄰中文時採用，避免把「MA均線」「V」誤判
@@ -1538,6 +1576,10 @@ def detect_symbols(text: str) -> list[str]:
             if prev_ch and re.match(r"[\u4e00-\u9fff]", prev_ch) and len(upper) <= 3 and token != token.upper():
                 continue
             add(token_map[upper])
+            continue
+        catalog_symbol = catalog_symbol_for(token, upper)
+        if catalog_symbol:
+            add(catalog_symbol)
     # 保持輸入中出現的順序（文字別名先加可能超前，重排一次）
     positions: dict[str, int] = {}
     lower_raw = raw.lower()
@@ -1572,6 +1614,24 @@ def resolve_symbol_arg(raw: str) -> str:
     if detected:
         return detected[0]
     raise QueryError("symbol_not_found", f"自選清單找不到標的「{text}」；可用台股代號（2330）、美股代碼（AAPL）、加密貨幣（BTCUSDT）或黃金（PAXGUSDT／GCF／GLD）")
+
+
+async def _ensure_symbol_data(symbol: str, need_candles: bool = False, interval: str = "1d") -> bool:
+    """目錄搜尋到的標的若不在自選清單，查詢前先請排程器即時補抓快取。"""
+    if not symbol or _is_index(symbol):
+        return False
+    try:
+        market = query.market_of(symbol)
+        key = query.canonical_symbol(symbol)
+    except QueryError:
+        return False
+    if market == "twse" and interval != "1d":
+        return False
+    from . import scheduler as scheduler_module
+
+    return await scheduler_module.ensure_symbol_data(
+        key, market, need_candles=need_candles, interval=interval
+    )
 
 
 def _quote_any(symbol: str) -> dict:
@@ -2160,11 +2220,32 @@ def _is_index(symbol: str) -> bool:
     return any(str(item.get("id") or "").upper() == idx for item in cfg.get("indices", []))
 
 
+_SYMBOL_TOOL_NEEDS_CANDLES = {
+    "get_quote": False,
+    "get_signals": True,
+    "get_analysis": True,
+    "run_backtest": True,
+    "get_strategy_tutorial": True,
+}
+
+
 async def _execute_tool(name: str, args: dict) -> tuple[dict, dict | None]:
     handler = TOOL_HANDLERS.get(name)
     if not handler:
         return {"error": f"不存在的工具 {name}"}, None
     try:
+        if name in _SYMBOL_TOOL_NEEDS_CANDLES and isinstance(args, dict):
+            raw_symbol = str(args.get("symbol") or "")
+            if name == "get_strategy_tutorial" and str(args.get("strategy_id") or "") == "rebalance_allocation":
+                raw_symbol = ""
+            if raw_symbol:
+                symbol = await asyncio.to_thread(resolve_symbol_arg, raw_symbol)
+                interval = str(args.get("interval") or "1d").strip() or "1d"
+                await _ensure_symbol_data(
+                    symbol,
+                    need_candles=_SYMBOL_TOOL_NEEDS_CANDLES[name],
+                    interval=interval,
+                )
         result = await asyncio.to_thread(handler, args or {})
         return result["data"], result["source"]
     except QueryError as exc:
@@ -2518,6 +2599,13 @@ async def _prefetch_context(
     sources: list[dict] = []
     covered: set[str] = set()
     low = (message or "").lower()
+
+    if symbols:
+        need_candles = any(
+            intents.get(key) for key in ("signals", "analysis", "backtest", "tutorial")
+        )
+        for symbol in symbols[:2]:
+            await _ensure_symbol_data(symbol, need_candles=need_candles)
 
     if intents.get("quote") and symbols:
         for symbol in symbols[:2]:
@@ -3028,6 +3116,7 @@ async def _builtin_answer(message: str, symbols: list[str], strategy_ids: list[s
 
     if primary_symbol and wants_quote:
         try:
+            await _ensure_symbol_data(primary_symbol, need_candles=False)
             q = await asyncio.to_thread(_quote_any, primary_symbol)
             sections.append(
                 f"**{q.get('symbol')} {q.get('name') or ''}**\n"

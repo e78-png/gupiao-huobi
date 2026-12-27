@@ -60,6 +60,8 @@ DATA_DIR = _env_path("GUP_DATA_DIR", _default_data_dir())
 FRONTEND_DIST = _env_path("GUP_FRONTEND_DIST", ROOT / "frontend" / "dist")
 SYMBOLS_FILE = BACKEND_DIR / "config" / "symbols.json"
 TW_CATALOG_FILE = BACKEND_DIR / "config" / "tw_catalog.json"
+US_CATALOG_FILE = BACKEND_DIR / "config" / "us_catalog.json"
+CRYPTO_CATALOG_FILE = BACKEND_DIR / "config" / "crypto_catalog.json"
 DB_PATH = _env_path("GUP_DB_PATH", DATA_DIR / "market.db")
 
 # 監聽位址與埠：容器與 PaaS 一定要 0.0.0.0，由平台注入的 PORT 決定。
@@ -89,6 +91,9 @@ TWSE_ETF_FOREIGN_URL = "https://www.twse.com.tw/rwd/zh/ETF/foreign?response=json
 TPEX_COMPANIES_URL = "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"
 TPEX_SECURITIES_URL = "https://www.tpex.org.tw/openapi/v1/tpex_securities"
 TW_CATALOG_REFRESH_MINUTES = 720
+# 美股（SEC company_tickers.json）與加密貨幣（Binance exchangeInfo）目錄更新頻率
+ASSET_CATALOG_REFRESH_MINUTES = 720
+SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 
 # Binance 公開市場資料端點（依序嘗試）。
 # api.binance.com 對部分地區／雲端 IP 回 HTTP 451（restricted location），
@@ -115,8 +120,6 @@ FETCH_THROTTLE_SECONDS = 0.25
 
 # 擴充資料的更新頻率（排程器與 /api/meta 共用同一組值，前端不寫死）
 US_REFRESH_MINUTES = 10
-# 社群情緒（Stocktwits）逐一抓取成本高，僅覆蓋自選清單前幾檔，其餘標的仍可正常看行情與訊號。
-US_SENTIMENT_LIMIT = 48
 # 大盤指數（加權指數即時＋美股指數收盤）：總覽頁風向球，2 分鐘更新一次
 INDICES_REFRESH_MINUTES = 2
 NEWS_REFRESH_MINUTES = 5

@@ -7,6 +7,7 @@
 輸出（形狀與 /api/… 一致，前端正規化層不用改）：
 
     meta.json                 市場狀態、各來源狀態、資料時間、更新頻率、策略目錄、自選清單
+    catalog.json              完整市場目錄（台股／美股／加密貨幣／黃金），供靜態版即時搜尋
     overview.json             市場總覽：台股／美股／黃金／加密貨幣（含大盤風向球與近 30 日走勢）
     symbol/<symbol>.json      單一標的：報價、K 線、指標、策略訊號、圖表疊加、回測、教學步驟
     screener.json             機會雷達：跨市場多因子評分排名（快照版不含基本面）
@@ -36,9 +37,10 @@ from typing import Any
 from . import backtest as backtest_mod
 from . import engine, indicators, news_intel, overlays, screener, tech
 from . import tutorial as tutorial_mod
-from .config import SEC_FILINGS_REFRESH_MINUTES, US_SENTIMENT_LIMIT, load_symbols
+from .config import SEC_FILINGS_REFRESH_MINUTES, load_symbols
 from .knowledge import teaching_fields
 from .net import make_client
+from .providers import asset_catalog
 from .providers import binance, crypto, crypto_news, gdelt, gold as gold_provider, indices, worldnews
 from .providers import news as news_provider
 from .providers import sec_edgar as sec_edgar_provider
@@ -706,16 +708,27 @@ async def run(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001
             sources["sec_edgar"] = _fail(f"{type(exc).__name__}: {exc}")
 
-        # 社群情緒（Stocktwits，美股；只抓前幾檔，避免拖慢快照）
+        # 社群情緒（Stocktwits，美股全部；並行抓取，單檔失敗不影響其他標的）
         sentiment_rows: list[dict] = []
         sentiment_symbols = [
             row["code"] for row in us_items if row.get("code")
-        ][:US_SENTIMENT_LIMIT]
+        ]
         try:
-            sentiment_rows = await sentiment_provider.fetch_all(sentiment_symbols)
-            sources["stocktwits"] = _ok(
-                f"{len(sentiment_rows)} 則（前 {len(sentiment_symbols)} 檔美股）"
+            sentiment_rows, sentiment_stats = await sentiment_provider.fetch_all_with_stats(
+                sentiment_symbols
             )
+            detail = (
+                f"{len(sentiment_rows)} 則（{sentiment_stats.get('ok', 0)}/"
+                f"{len(sentiment_symbols)} 檔美股）"
+            )
+            if sentiment_stats.get("failed"):
+                detail += f"；失敗 {sentiment_stats['failed']} 檔"
+            if sentiment_rows or not sentiment_stats.get("failed"):
+                sources["stocktwits"] = _ok(detail)
+            else:
+                sources["stocktwits"] = _fail(
+                    "；".join(sentiment_stats.get("errors") or [])[:300] or "沒有情緒資料"
+                )
         except Exception as exc:  # noqa: BLE001
             sources["stocktwits"] = _fail(f"{type(exc).__name__}: {exc}")
 
@@ -954,7 +967,7 @@ async def run(args: argparse.Namespace) -> int:
             "market": "us",
             "source": "stocktwits",
             "counts": counts,
-            "items": sentiment_items[:120],
+            "items": sentiment_items,
             "generated_at": int(time.time() * 1000),
         },
     )
@@ -1078,6 +1091,61 @@ async def run(args: argparse.Namespace) -> int:
         ),
     }
 
+    # 完整市場目錄（搜尋用；單檔分析快照仍只收錄自選清單標的）
+    tw_catalog_meta = tw_catalog.meta()
+    us_catalog_meta = asset_catalog.us_meta()
+    crypto_catalog_meta = asset_catalog.crypto_meta()
+    gold_catalog_meta = asset_catalog.gold_meta()
+
+    def _catalog_items(market: str, rows: list[dict]) -> list[dict]:
+        out: list[dict] = []
+        for row in rows:
+            code = str(row.get("code") or row.get("symbol") or "").strip().upper()
+            if not code:
+                continue
+            item = dict(row)
+            item["code"] = code
+            item["symbol"] = code
+            item["market"] = market
+            item.setdefault("name", code)
+            item.setdefault("market_label", MARKET_LABEL.get(market, market))
+            out.append(item)
+        return out
+
+    catalog_markets = {
+        "twse": {
+            "meta": tw_catalog_meta,
+            "items": _catalog_items("twse", tw_catalog.all_items()),
+        },
+        "us": {
+            "meta": us_catalog_meta,
+            "items": _catalog_items("us", asset_catalog.us_all_items()),
+        },
+        "crypto": {
+            "meta": crypto_catalog_meta,
+            "items": _catalog_items("crypto", asset_catalog.crypto_all_items()),
+        },
+        "gold": {
+            "meta": gold_catalog_meta,
+            "items": _catalog_items("gold", asset_catalog.gold_catalog()),
+        },
+    }
+    catalog_counts = {
+        key: len(value["items"]) for key, value in catalog_markets.items()
+    }
+    _write(
+        out_dir / "catalog.json",
+        {
+            "generated_at": int(time.time() * 1000),
+            "counts": catalog_counts,
+            "markets": catalog_markets,
+            "note": (
+                "完整市場目錄供靜態版搜尋；單檔分析快照只收錄自選清單標的，"
+                "目錄內其他標的在靜態版需切換本機後端才能即時補抓。"
+            ),
+        },
+    )
+
     meta = {
         "generated_at": int(time.time() * 1000),
         "started_at": started,
@@ -1126,6 +1194,15 @@ async def run(args: argparse.Namespace) -> int:
             "symbols": len(symbol_files),
             "screener": len(screener_items),
             "sec_filings": len(sec_rows),
+            "catalog": catalog_counts,
+        },
+        "catalogs": {
+            key: {
+                "source": (value.get("meta") or {}).get("source"),
+                "generated_at": (value.get("meta") or {}).get("generated_at"),
+                "count": catalog_counts[key],
+            }
+            for key, value in catalog_markets.items()
         },
         "symbols": {
             "twse": [

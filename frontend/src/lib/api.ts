@@ -47,7 +47,7 @@ import {
   normalizeStrategies,
   normalizeTutorial,
 } from "./overlays";
-import { STATIC_MODE, loadMeta, loadSymbolFile } from "./static";
+import { STATIC_MODE, loadCatalog, loadMeta, loadSymbolFile } from "./static";
 import { fetchData } from "./static-data";
 import { staticAgentApi } from "./agent-static";
 import { staticDailyReport, staticGenerateDailyReport } from "./daily-static";
@@ -172,6 +172,7 @@ const liveApi = {
   searchSymbols: (params: SearchSymbolsParams = {}) => {
     const parts: string[] = [];
     if (params.query) parts.push("q=" + encodeURIComponent(params.query));
+    if (params.market) parts.push("market=" + encodeURIComponent(params.market));
     if (params.exchange) parts.push("exchange=" + encodeURIComponent(params.exchange));
     if (params.category) parts.push("category=" + encodeURIComponent(params.category));
     if (params.industry) parts.push("industry=" + encodeURIComponent(params.industry));
@@ -509,26 +510,94 @@ const staticApi: ApiClient = {
   },
   searchSymbols: async (params: SearchSymbolsParams = {}): Promise<SearchSymbolsPayload> => {
     const meta = await loadMeta();
-    const rows = meta.symbols?.twse ?? [];
-    const watchRows = (meta.watchlist?.twse ?? []) as Record<string, unknown>[];
+    const marketAliases: Record<string, string> = {
+      "": "twse",
+      tw: "twse",
+      tse: "twse",
+      twse: "twse",
+      us: "us",
+      usa: "us",
+      gold: "gold",
+      xau: "gold",
+      crypto: "crypto",
+      binance: "crypto",
+      all: "all",
+    };
+    const marketRaw = (params.market ?? "").trim().toLowerCase();
+    const marketKey = marketAliases[marketRaw];
+    if (!marketKey) {
+      throw new Error(`market 只接受 twse、us、crypto、gold 或 all，收到 ${params.market}`);
+    }
+    const exchange = (params.exchange ?? "").trim().toLowerCase();
+    const category = (params.category ?? "").trim().toLowerCase();
+    const industryRaw = (params.industry ?? "").trim();
+    if (marketKey !== "twse" && (exchange || category || industryRaw)) {
+      throw new Error("exchange／category／industry 篩選僅適用台股目錄");
+    }
+    const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
     const needle = (params.query ?? "").trim().toLowerCase();
     const tokens = needle.split(/\s+/).filter(Boolean);
-    const exchange = (params.exchange ?? "").toLowerCase();
-    const category = (params.category ?? "").toLowerCase();
-    const industryRaw = (params.industry ?? "").trim().toLowerCase();
-    const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
+    const variantsOf = (value: string) => [
+      ...new Set([value, value.replaceAll(".", "-"), value.replaceAll("-", ".")]),
+    ];
+    const tokenVariants = tokens.map(variantsOf);
+    const needleVariants = variantsOf(needle);
+    const marketLabels: Record<string, string> = {
+      twse: "台股",
+      us: "美股",
+      gold: "黃金",
+      crypto: "加密貨幣",
+    };
+    const marketOrder: Record<string, number> = { twse: 0, us: 1, gold: 2, crypto: 3 };
+
+    let catalogMarkets: Record<
+      string,
+      { meta?: Record<string, unknown>; items?: Record<string, unknown>[] }
+    > = {};
+    try {
+      const catalog = await loadCatalog();
+      catalogMarkets = catalog.markets ?? {};
+    } catch (error) {
+      if (marketKey !== "twse") throw error;
+    }
+    const rowsFor = (key: string): Record<string, unknown>[] => {
+      const fromCatalog = catalogMarkets[key]?.items;
+      if (Array.isArray(fromCatalog) && fromCatalog.length > 0) return fromCatalog;
+      const fallback = meta.symbols?.[key];
+      return Array.isArray(fallback) ? (fallback as unknown as Record<string, unknown>[]) : [];
+    };
+    const entries: [string, Record<string, unknown>][] = [];
+    if (marketKey === "all") {
+      for (const key of ["twse", "us", "gold", "crypto"]) {
+        for (const row of rowsFor(key)) entries.push([key, row]);
+      }
+    } else {
+      for (const row of rowsFor(marketKey)) entries.push([marketKey, row]);
+    }
+    if (!entries.length) {
+      throw new Error(`${marketLabels[marketKey] ?? "標的"}目錄尚未載入；請先產生 catalog.json`);
+    }
+
     const matchesIndustry = (item: Record<string, unknown>) => {
       if (!industryRaw) return true;
       if (item.category !== "stock") return false;
       if (/^\d+$/.test(industryRaw)) {
-        return String(item.industry_code ?? "").padStart(2, "0") === industryRaw.padStart(2, "0");
+        return (
+          String(item.industry_code ?? "").padStart(2, "0") === industryRaw.padStart(2, "0")
+        );
       }
-      return String(item.industry ?? "").toLowerCase().includes(industryRaw);
+      return String(item.industry ?? "").toLowerCase().includes(industryRaw.toLowerCase());
     };
-    const matches = (item: Record<string, unknown>, skipCategory = false) => {
-      if (exchange && item.exchange !== exchange) return false;
-      if (!skipCategory && category && item.category !== category) return false;
-      if (!matchesIndustry(item)) return false;
+    const matches = (
+      item: Record<string, unknown>,
+      key: string,
+      options: { skipCategory?: boolean; skipIndustry?: boolean } = {},
+    ) => {
+      if (key === "twse") {
+        if (exchange && item.exchange !== exchange) return false;
+        if (!options.skipCategory && category && item.category !== category) return false;
+        if (!options.skipIndustry && !matchesIndustry(item)) return false;
+      }
       if (!tokens.length) return true;
       const hay = [
         item.code,
@@ -539,91 +608,101 @@ const staticApi: ApiClient = {
         item.industry,
         item.industry_code,
         item.etf_type,
+        item.base_asset,
+        item.quote_asset,
+        item.market_label,
+        marketLabels[key],
       ]
         .map((value) => String(value ?? "").toLowerCase())
         .join(" ");
-      return tokens.every((token) => hay.includes(token));
+      return tokenVariants.every((group) => group.some((token) => hay.includes(token)));
     };
-    const scored = rows
-      .filter((item) => matches(item as Record<string, unknown>))
-      .map((item) => {
-        const code = String(item.code ?? item.symbol ?? "").toLowerCase();
-        const name = String(item.name ?? "").toLowerCase();
-        let score = 0;
-        if (needle && code === needle) score += 1000;
-        else if (needle && code.startsWith(needle)) score += 500;
-        else if (needle && code.includes(needle)) score += 200;
-        if (needle && name === needle) score += 800;
-        else if (needle && name.startsWith(needle)) score += 300;
-        else if (needle && name.includes(needle)) score += 150;
-        if (item.category === "stock") score += 5;
-        return { item, score };
-      })
+    const scoreOf = (item: Record<string, unknown>) => {
+      if (!needle) return 0;
+      const code = String(item.code ?? item.symbol ?? "").toLowerCase();
+      const name = String(item.name ?? "").toLowerCase();
+      let score = 0;
+      if (needleVariants.includes(code)) score += 1000;
+      else if (needleVariants.some((variant) => code.startsWith(variant))) score += 500;
+      else if (needleVariants.some((variant) => code.includes(variant))) score += 200;
+      if (name === needle) score += 800;
+      else if (name.startsWith(needle)) score += 300;
+      else if (name.includes(needle)) score += 150;
+      if (item.category === "stock") score += 5;
+      return score;
+    };
+    const matched = entries
+      .filter(([key, item]) => matches(item, key))
+      .map(([key, item]) => ({ key, item, score: scoreOf(item) }))
       .sort(
         (a, b) =>
           b.score - a.score ||
+          (marketOrder[a.key] ?? 9) - (marketOrder[b.key] ?? 9) ||
           String(a.item.code ?? a.item.symbol ?? "").localeCompare(
             String(b.item.code ?? b.item.symbol ?? ""),
           ),
-      )
-      .map(({ item }) => item);
-    const boardOrder: [string, string, string][] = [
-      ["twse", "stock", "上市股票"],
-      ["tpex", "stock", "上櫃股票"],
-      ["twse", "etf", "上市 ETF"],
-      ["tpex", "etf", "上櫃 ETF"],
-    ];
-    const industryCounts = new Map<string, { code: string; name: string; count: number }>();
-    rows.forEach((item) => {
-      if (item.category !== "stock") return;
-      const raw = item as Record<string, unknown>;
-      if (!matches(raw, true)) return;
-      const code = String(raw.industry_code ?? "");
-      const name = String(raw.industry ?? "未分類");
-      const key = code + "|" + name;
-      const entry = industryCounts.get(key) ?? { code, name, count: 0 };
-      entry.count += 1;
-      industryCounts.set(key, entry);
-    });
-    const items = scored.slice(0, limit).map((item) => {
+      );
+
+    const quoteFor = (key: string, code: string, name: string) => {
+      const watchRows = (meta.watchlist?.[key] ?? []) as Record<string, unknown>[];
+      const quoteRow = watchRows.find(
+        (row) => row.symbol === code || row.code === code,
+      );
+      if (!quoteRow) return null;
+      return {
+        symbol: code,
+        market: key,
+        name,
+        price: quoteRow.price ?? null,
+        prev_close: quoteRow.prev_close ?? null,
+        change: quoteRow.change ?? null,
+        change_pct: quoteRow.change_pct ?? null,
+        open: quoteRow.open ?? null,
+        high: quoteRow.high ?? null,
+        low: quoteRow.low ?? null,
+        volume: quoteRow.volume ?? null,
+        turnover: quoteRow.turnover ?? null,
+        ts: quoteRow.ts ?? null,
+        source: quoteRow.source ?? null,
+        delayed: quoteRow.delayed ?? null,
+        as_of: quoteRow.as_of ?? null,
+      };
+    };
+    const items = matched.slice(0, limit).map(({ key, item }) => {
       const code = String(item.code ?? item.symbol ?? "");
-      const quoteRow = watchRows.find((row) => row.symbol === code);
-      const quote = quoteRow
-        ? {
-            symbol: code,
-            market: "twse",
-            name: item.name ?? code,
-            price: quoteRow.price ?? null,
-            prev_close: quoteRow.prev_close ?? null,
-            change: quoteRow.change ?? null,
-            change_pct: quoteRow.change_pct ?? null,
-            open: quoteRow.open ?? null,
-            high: quoteRow.high ?? null,
-            low: quoteRow.low ?? null,
-            volume: quoteRow.volume ?? null,
-            turnover: quoteRow.turnover ?? null,
-            ts: quoteRow.ts ?? null,
-            source: quoteRow.source ?? null,
-            delayed: quoteRow.delayed ?? null,
-            as_of: quoteRow.as_of ?? null,
-          }
-        : null;
+      const name = String(item.name ?? code);
       return {
         ...item,
         code,
         symbol: code,
-        name: item.name ?? code,
-        market: "twse",
-        quote,
+        name,
+        market: key,
+        market_label: item.market_label ?? marketLabels[key] ?? key,
+        quote: quoteFor(key, code, name),
       } as ListItem;
     });
-    return {
-      query: params.query ?? "",
-      filters: { exchange, category, industry: params.industry ?? "", limit },
-      count: items.length,
-      total: scored.length,
-      items,
-      facets: {
+
+    const rows = entries.map(([, row]) => row);
+    let facets: SearchSymbolsPayload["facets"];
+    if (marketKey === "twse") {
+      const boardOrder: [string, string, string][] = [
+        ["twse", "stock", "上市股票"],
+        ["tpex", "stock", "上櫃股票"],
+        ["twse", "etf", "上市 ETF"],
+        ["tpex", "etf", "上櫃 ETF"],
+      ];
+      const industryCounts = new Map<string, { code: string; name: string; count: number }>();
+      rows.forEach((raw) => {
+        if (raw.category !== "stock") return;
+        if (!matches(raw, "twse", { skipCategory: true, skipIndustry: true })) return;
+        const code = String(raw.industry_code ?? "");
+        const name = String(raw.industry ?? "未分類");
+        const key = code + "|" + name;
+        const entry = industryCounts.get(key) ?? { code, name, count: 0 };
+        entry.count += 1;
+        industryCounts.set(key, entry);
+      });
+      facets = {
         total: rows.length,
         exchange: [
           { key: "twse", label: "上市", count: rows.filter((r) => r.exchange === "twse").length },
@@ -643,7 +722,67 @@ const staticApi: ApiClient = {
         industries: [...industryCounts.values()].sort((a, b) =>
           a.code.localeCompare(b.code),
         ),
+      };
+    } else if (marketKey === "all") {
+      const orderedKeys = ["twse", "us", "gold", "crypto"].filter((key) =>
+        entries.some(([entryKey]) => entryKey === key),
+      );
+      const facetRows = orderedKeys.map((key) => ({
+        key,
+        label: marketLabels[key] ?? key,
+        count: entries.filter(([entryKey]) => entryKey === key).length,
+      }));
+      facets = {
+        total: rows.length,
+        exchange: facetRows,
+        category: facetRows,
+        boards: [],
+        industries: [],
+      };
+    } else {
+      const byExchange = new Map<string, { key: string; label: string; count: number }>();
+      const byCategory = new Map<string, { key: string; label: string; count: number }>();
+      rows.forEach((row) => {
+        const exKey = String(row.exchange ?? "");
+        const exLabel = String(row.exchange_label ?? exKey);
+        const ex = byExchange.get(exKey) ?? { key: exKey, label: exLabel, count: 0 };
+        ex.count += 1;
+        byExchange.set(exKey, ex);
+        const catKey = String(row.category ?? "");
+        const catLabel = String(row.category_label ?? catKey);
+        const cat = byCategory.get(catKey) ?? { key: catKey, label: catLabel, count: 0 };
+        cat.count += 1;
+        byCategory.set(catKey, cat);
+      });
+      facets = {
+        total: rows.length,
+        exchange: [...byExchange.values()].sort((a, b) => a.key.localeCompare(b.key)),
+        category: [...byCategory.values()].sort((a, b) => a.key.localeCompare(b.key)),
+        boards: [],
+        industries: [],
+      };
+    }
+
+    return {
+      query: params.query ?? "",
+      filters: {
+        market: marketKey,
+        exchange,
+        category,
+        industry: industryRaw,
+        limit,
       },
+      count: items.length,
+      total: matched.length,
+      items,
+      facets,
+      catalog:
+        marketKey === "all"
+          ? { counts: Object.fromEntries(entries.reduce((acc, [key]) => {
+              acc.set(key, (acc.get(key) ?? 0) + 1);
+              return acc;
+            }, new Map<string, number>())) }
+          : (catalogMarkets[marketKey]?.meta ?? null),
       disclaimer: "輔助判讀・非投資建議；本專案不做自動下單。",
     };
   },
